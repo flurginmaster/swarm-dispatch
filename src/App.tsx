@@ -1,0 +1,86 @@
+import { useEffect } from 'react';
+import { LEVELS } from './sim';
+import { useGame } from './game/useGame';
+import type { Speed } from './game/useGame';
+import { MissionBar } from './components/MissionBar';
+import { Hud } from './components/Hud';
+import { MapCanvas } from './components/MapCanvas';
+import { ChatterLog } from './components/ChatterLog';
+import { Debrief } from './components/Debrief';
+import { BriefPanel, CommsPanel, FleetPanel, Inspector, PolicyPanel } from './components/Panels';
+
+const SPEEDS: Speed[] = [1, 2, 4];
+
+export default function App() {
+  const g = useGame();
+  const { sim } = g;
+
+  // Space bar starts and pauses, unless focus is on a control that uses the key itself.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (document.activeElement?.tagName ?? '').toUpperCase();
+      if (e.code === 'Space' && tag !== 'INPUT' && tag !== 'BUTTON') {
+        e.preventDefault();
+        g.toggleRun();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [g.toggleRun]);
+
+  const runLabel = sim.over ? 'Run again' : g.running ? 'Pause' : sim.tick ? 'Resume' : 'Start mission';
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="brand">
+          <h1>Swarm Dispatch</h1>
+          <p>You can't steer the agents. You set the rules they follow, then watch what the group does.</p>
+        </div>
+        <MissionBar current={g.levelIndex} stars={g.stars} onPick={(i) => g.loadLevel(i)} />
+      </header>
+
+      <div className="stage">
+        <section className="field" aria-label="Field map">
+          <Hud sim={sim} />
+          <MapCanvas simRef={g.simRef} selectedId={g.selectedId} onSelect={g.select}>
+            {g.debriefOpen && sim.over && (
+              <Debrief
+                sim={sim}
+                hasNext={g.levelIndex < LEVELS.length - 1}
+                onRetry={g.retry}
+                onNext={() => g.loadLevel(g.levelIndex + 1)}
+                onClose={g.closeDebrief}
+              />
+            )}
+          </MapCanvas>
+          <div className="runbar">
+            <button type="button" className="btn primary" onClick={g.toggleRun}>
+              {runLabel}
+            </button>
+            <div className="speed" role="group" aria-label="Speed">
+              {SPEEDS.map((v) => (
+                <button key={v} type="button" className="btn" aria-pressed={g.speed === v} onClick={() => g.setSpeed(v)}>
+                  {v}×
+                </button>
+              ))}
+            </div>
+            <button type="button" className="btn" onClick={g.reset}>
+              Reset map
+            </button>
+            <span className="hint">Rules can be changed while it runs. Click an agent to see what it is thinking.</span>
+          </div>
+          <ChatterLog sim={sim} />
+        </section>
+
+        <aside className="side">
+          <BriefPanel level={sim.level} />
+          <FleetPanel sim={sim} configure={g.configure} />
+          <CommsPanel sim={sim} configure={g.configure} />
+          <PolicyPanel sim={sim} configure={g.configure} />
+          <Inspector sim={sim} selectedId={g.selectedId} />
+        </aside>
+      </div>
+    </div>
+  );
+}
