@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS, levelSeed } from './levels';
-import { W } from './grid';
+import { MAP_SIZES } from './grid';
+import { ROLES } from './roles';
 import { createSim, decayOf, runToEnd, starsFor, step } from './sim';
 import type { Config } from './types';
 
@@ -19,14 +20,14 @@ describe('simulation', () => {
 
   it('keeps the fleet inside the budget, and radio costs 3 slots', () => {
     const level = LEVELS[0];
-    const s = createSim(level, { ...level.defaults, comm: 'radio', scouts: 2, decay: decayOf(60) }, 1);
+    const s = createSim(level, { ...level.defaults, comm: 'radio', crew: { scout: 2 }, decay: decayOf(60) }, 1);
     expect(s.agents.length).toBe(level.budget - 3);
     expect(s.agents.filter((a) => a.role === 'scout').length).toBe(2);
   });
 
   it('only delivers radio news to agents within range', () => {
     const level = LEVELS[1];
-    const s = createSim(level, { ...level.defaults, comm: 'radio', scouts: 1, range: 6, decay: decayOf(60) }, levelSeed(1));
+    const s = createSim(level, { ...level.defaults, comm: 'radio', crew: { scout: 1 }, range: 6, decay: decayOf(60) }, levelSeed(1));
     const [scout, near, far] = [s.agents[0], s.agents[1], s.agents[2]];
     const d = s.deposits[0];
     // Park the scout beside the deposit, one hauler 5 cells away, one 12 cells away.
@@ -44,7 +45,7 @@ describe('simulation', () => {
 
   it('marks empty haulers that follow a radio lead', () => {
     const level = LEVELS[1];
-    const s = createSim(level, { ...level.defaults, comm: 'radio', scouts: 1, decay: decayOf(60) }, levelSeed(1));
+    const s = createSim(level, { ...level.defaults, comm: 'radio', crew: { scout: 1 }, decay: decayOf(60) }, levelSeed(1));
     let sawLead = false;
     for (let t = 0; t < 600 && !s.over; t++) {
       step(s);
@@ -63,7 +64,7 @@ describe('simulation', () => {
       step(s);
       const taken = new Set<number>();
       for (const a of s.agents) {
-        const i = a.y * W + a.x;
+        const i = s.grid.idx(a.x, a.y);
         if (s.free[i]) continue;
         expect(taken.has(i)).toBe(false);
         taken.add(i);
@@ -75,18 +76,18 @@ describe('simulation', () => {
 describe('mission lessons', () => {
   it('First Light: a silent fleet with no scouts misses quota, scouts with trails make it', () => {
     expect(play(0).over).toBe('lose');
-    expect(play(0, { comm: 'trails', scouts: 2 }).over).toBe('win');
+    expect(play(0, { comm: 'trails', crew: { scout: 2 } }).over).toBe('win');
   });
 
   it('Needle Field: sharing news beats staying silent', () => {
-    expect(play(1, { comm: 'silent', scouts: 0 }).over).toBe('lose');
+    expect(play(1, { comm: 'silent', crew: { scout: 0 } }).over).toBe('lose');
     expect(play(1).over).toBe('win');
-    expect(play(1, { comm: 'radio', scouts: 1 }).over).toBe('win');
+    expect(play(1, { comm: 'radio', crew: { scout: 1 } }).over).toBe('win');
   });
 
   it('Needle Field: a short radio range leaves finds unheard and runs slower', () => {
-    const short = play(1, { comm: 'radio', scouts: 1, range: 4 });
-    const long = play(1, { comm: 'radio', scouts: 1, range: 16 });
+    const short = play(1, { comm: 'radio', crew: { scout: 1 }, range: 4 });
+    const long = play(1, { comm: 'radio', crew: { scout: 1 }, range: 16 });
     expect(short.unheard).toBeGreaterThan(long.unheard);
     expect(long.tick).toBeLessThan(short.tick);
   });
@@ -108,7 +109,38 @@ describe('mission lessons', () => {
       const s = createSim(level, { ...level.defaults, decay: decayOf(60) }, seed);
       expect(s.deposits.length).toBeGreaterThanOrEqual(3);
       expect(s.quota).toBeGreaterThan(0);
-      for (const d of s.deposits) expect(s.distBase[d.y * 44 + d.x]).toBeLessThan(9999);
+      for (const d of s.deposits) expect(s.distBase[s.grid.idx(d.x, d.y)]).toBeLessThan(9999);
     }
+  });
+});
+
+describe('scale', () => {
+  const sandbox = LEVELS.findIndex((l) => l.id === 'sandbox');
+
+  it('Sandbox builds a large, playable map with a fleet to match', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const level = LEVELS[sandbox];
+      const s = createSim(level, { ...level.defaults, decay: decayOf(level.defaults.memory) }, seed);
+      expect([s.grid.w, s.grid.h]).toEqual([MAP_SIZES.large.w, MAP_SIZES.large.h]);
+      expect(s.deposits.length).toBeGreaterThanOrEqual(12);
+      expect(s.agents.length).toBe(level.budget);
+      for (const d of s.deposits) expect(s.distBase[s.grid.idx(d.x, d.y)]).toBeLessThan(9999);
+    }
+  });
+
+  it('Sandbox is winnable with its default rules', () => {
+    let wins = 0;
+    for (let seed = 1; seed <= 5; seed++) if (play(sandbox, {}, seed).over === 'win') wins++;
+    expect(wins).toBeGreaterThanOrEqual(4);
+  });
+
+  it('the fleet plan always fields at least one hauler and never exceeds the budget', () => {
+    const level = LEVELS[1];
+    const s = createSim(level, { ...level.defaults, comm: 'radio', crew: { scout: 99 }, decay: decayOf(60) }, 1);
+    const haulers = s.agents.filter((a) => a.role === 'hauler').length;
+    const cost = s.agents.reduce((sum, a) => sum + ROLES[a.role].cost, 0);
+    expect(haulers).toBeGreaterThanOrEqual(1);
+    expect(cost).toBe(level.budget - 3);
+    expect(s.cfg.crew.scout).toBe(level.budget - 3 - 1);
   });
 });

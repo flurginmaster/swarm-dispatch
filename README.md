@@ -19,6 +19,9 @@ On the map, an empty hauler turns violet while it heads out on a lead (a trail o
 | The Gap | Coordination and deadlock |
 | Running Dry | Adapting to change |
 | Free Play | Emergence, on a random map |
+| Sandbox | Emergence at scale: a large random map with 52 agents |
+
+Maps come in four sizes (44 × 28 up to 132 × 84 cells), set per mission. Scroll or pinch to zoom, drag to pan, click the minimap to jump, and select an agent then press Follow to ride along.
 
 ## Run it
 
@@ -42,12 +45,13 @@ npm run preview    # serve the production build
 ```
 src/
   sim/          pure simulation, no DOM: runs in the browser and in Node tests
-    grid.ts       constants, seeded RNG, path fields
-    levels.ts     mission definitions
+    grid.ts       map sizes, the Grid class (indexing, legal steps, path fields), seeded RNG
+    roles.ts      agent types as data: vision, capacity, speed, cost, rank
+    levels.ts     mission definitions and the scalable random-map generator
     sim.ts        agents, communication, right-of-way rules, scoring
     sim.test.ts   determinism, invariants and per-mission balance checks
   game/         React hook that owns the sim loop, plus storage and formatting
-  render/       canvas drawing
+  render/       canvas drawing, camera math, cached terrain layer and minimap
   components/   UI panels
 ```
 

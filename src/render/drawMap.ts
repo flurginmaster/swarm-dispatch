@@ -1,5 +1,7 @@
-import { DIRS, H, PING_TICKS, W, idx, vision } from '../sim';
-import type { Sim } from '../sim';
+import { DIRS, PING_TICKS, vision } from '../sim';
+import type { Agent, Role, Sim } from '../sim';
+import type { View } from './camera';
+import { minimapRect } from './camera';
 
 export interface Palette {
   ground: string;
@@ -15,6 +17,7 @@ export interface Palette {
   line: string;
   lead: string;
   radio: string;
+  bg: string;
 }
 
 /** Read the canvas palette from the CSS custom properties, so the page and the map share one set of tokens. */
@@ -24,53 +27,136 @@ export function readPalette(el: Element): Palette {
   return {
     ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), scout: v('--scout'), hauler: v('--hauler'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
-    lead: v('--lead'), radio: v('--radio'),
+    lead: v('--lead'), radio: v('--radio'), bg: v('--bg'),
   };
 }
 
+/** How each agent type is drawn. New agent types add a shape here. */
+const SHAPES: Record<Role, 'triangle' | 'circle'> = {
+  scout: 'triangle',
+  hauler: 'circle',
+};
+
 const TAU = Math.PI * 2;
+/** Below this many pixels per cell, agents become plain dots and small labels are dropped. */
+const DETAIL_CELL = 7;
+
+/**
+ * Fog, rock and open ground as a one-pixel-per-cell image, rebuilt only when the map
+ * changes (new ground seen, or rock moves) and scaled up when drawn.
+ */
+export class TerrainLayer {
+  private canvas = document.createElement('canvas');
+  private ctx = this.canvas.getContext('2d')!;
+  private sim: Sim | null = null;
+  private key = '';
+
+  get image(): HTMLCanvasElement {
+    return this.canvas;
+  }
+
+  update(s: Sim, P: Palette) {
+    const key = `${s.seenCount}:${s.terrainV}:${P.fog}${P.rock}${P.ground}`;
+    if (s === this.sim && key === this.key) return;
+    this.sim = s;
+    this.key = key;
+    const { w, h, size } = s.grid;
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    const img = this.ctx.createImageData(w, h);
+    const fog = rgb(P.fog);
+    const rock = rgb(P.rock);
+    const ground = rgb(P.ground);
+    for (let i = 0; i < size; i++) {
+      const c = !s.seen[i] ? fog : s.rock[i] ? rock : ground;
+      const o = i * 4;
+      img.data[o] = c[0];
+      img.data[o + 1] = c[1];
+      img.data[o + 2] = c[2];
+      img.data[o + 3] = 255;
+    }
+    this.ctx.putImageData(img, 0, 0);
+  }
+}
+
+const rgbCache = new Map<string, [number, number, number]>();
+/** Parse a CSS hex color into RGB. Tokens are hex; anything else falls back to mid grey. */
+function rgb(hex: string): [number, number, number] {
+  const hit = rgbCache.get(hex);
+  if (hit) return hit;
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  const n = m ? parseInt(m[1], 16) : 0x808080;
+  const out: [number, number, number] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  rgbCache.set(hex, out);
+  return out;
+}
+
+const agentColor = (a: Agent, P: Palette) =>
+  a.carry ? P.ore : a.role === 'scout' ? P.scout : a.lead ? P.lead : P.hauler;
 
 /** Draw one frame. Also eases each agent's render position toward its cell. */
-export function drawMap(cx: CanvasRenderingContext2D, s: Sim, c: number, selectedId: number | null, P: Palette) {
-  cx.fillStyle = P.ground;
-  cx.fillRect(0, 0, W * c, H * c);
+export function drawMap(
+  cx: CanvasRenderingContext2D,
+  s: Sim,
+  view: View,
+  selectedId: number | null,
+  P: Palette,
+  terrain: TerrainLayer,
+) {
+  const { w: gw, h: gh } = s.grid;
+  const c = view.cell;
+  const detailed = c >= DETAIL_CELL;
 
-  // Terrain, fog and scent.
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const i = idx(x, y);
-      if (!s.seen[i]) {
-        cx.fillStyle = P.fog;
-        cx.fillRect(x * c, y * c, c + 0.5, c + 0.5);
-        continue;
-      }
-      if (s.rock[i]) {
-        cx.fillStyle = P.rock;
-        cx.fillRect(x * c, y * c, c + 0.5, c + 0.5);
-        continue;
-      }
+  cx.fillStyle = P.bg;
+  cx.fillRect(0, 0, view.width, view.height);
+
+  cx.save();
+  cx.translate(-view.x * c, -view.y * c);
+
+  // Terrain from the cached layer.
+  terrain.update(s, P);
+  cx.imageSmoothingEnabled = false;
+  cx.drawImage(terrain.image, 0, 0, gw * c, gh * c);
+
+  // Only the cells on screen need scent and grid ticks.
+  const x0 = Math.max(0, Math.floor(view.x));
+  const y0 = Math.max(0, Math.floor(view.y));
+  const x1 = Math.min(gw, Math.ceil(view.x + view.width / c));
+  const y1 = Math.min(gh, Math.ceil(view.y + view.height / c));
+
+  cx.fillStyle = P.trail;
+  const inset = detailed ? 1 : 0;
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const i = y * gw + x;
       const p = s.ph[i];
-      if (p > 0.05) {
+      if (p > 0.05 && s.seen[i] && !s.rock[i]) {
         cx.globalAlpha = Math.min(0.75, 0.12 + p / 4);
-        cx.fillStyle = P.trail;
-        cx.fillRect(x * c + 1, y * c + 1, c - 2, c - 2);
-        cx.globalAlpha = 1;
+        cx.fillRect(x * c + inset, y * c + inset, c - inset * 2, c - inset * 2);
       }
     }
+  cx.globalAlpha = 1;
 
   // Survey grid ticks every 4 cells.
-  cx.fillStyle = P.line;
-  for (let y = 0; y < H; y += 4) for (let x = 0; x < W; x += 4) cx.fillRect(x * c - 0.5, y * c - 0.5, 1, 1);
+  if (detailed) {
+    cx.fillStyle = P.line;
+    for (let y = y0 - (y0 % 4); y < y1; y += 4)
+      for (let x = x0 - (x0 % 4); x < x1; x += 4) cx.fillRect(x * c - 0.5, y * c - 0.5, 1, 1);
+  }
 
   // Base.
   const b = s.base;
   cx.strokeStyle = P.ink;
   cx.lineWidth = 1.5;
   cx.strokeRect((b.x - 1) * c + 0.5, (b.y - 1) * c + 0.5, c * 3 - 1, c * 3 - 1);
-  cx.fillStyle = P.ink;
-  cx.font = `500 ${Math.max(8, c * 0.42)}px "IBM Plex Mono", monospace`;
   cx.textAlign = 'center';
-  cx.fillText('BASE', (b.x + 0.5) * c, (b.y + 0.5) * c + c * 0.15);
+  if (c >= 10) {
+    cx.fillStyle = P.ink;
+    cx.font = `500 ${Math.max(8, c * 0.42)}px "IBM Plex Mono", monospace`;
+    cx.fillText('BASE', (b.x + 0.5) * c, (b.y + 0.5) * c + c * 0.15);
+  }
 
   // Deposits the fleet has seen.
   for (const d of s.deposits) {
@@ -87,14 +173,17 @@ export function drawMap(cx: CanvasRenderingContext2D, s: Sim, c: number, selecte
     cx.setLineDash([]);
     cx.globalAlpha = 1;
     const n = Math.ceil((d.amt / d.amt0) * d.dots.length);
+    const dot = Math.max(1.5, c * 0.28);
     cx.fillStyle = P.ore;
     for (let k = 0; k < n; k++) {
       const [ox, oy] = d.dots[k];
-      cx.fillRect(px + ox * c - c * 0.14, py + oy * c - c * 0.14, c * 0.28, c * 0.28);
+      cx.fillRect(px + ox * c - dot / 2, py + oy * c - dot / 2, dot, dot);
     }
-    cx.fillStyle = d.amt > 0 ? P.ink : P.mute;
-    cx.font = `500 ${Math.max(9, c * 0.46)}px "IBM Plex Mono", monospace`;
-    cx.fillText(d.amt > 0 ? String(d.amt) : 'empty', px, py - (d.r + 1.1) * c);
+    if (detailed) {
+      cx.fillStyle = d.amt > 0 ? P.ink : P.mute;
+      cx.font = `500 ${Math.max(9, c * 0.46)}px "IBM Plex Mono", monospace`;
+      cx.fillText(d.amt > 0 ? String(d.amt) : 'empty', px, py - (d.r + 1.1) * c);
+    }
   }
 
   // Radio broadcasts that reached someone new: a ring out to the radio range, fading.
@@ -115,6 +204,13 @@ export function drawMap(cx: CanvasRenderingContext2D, s: Sim, c: number, selecte
     a.ry += (a.y - a.ry) * 0.3;
     const px = (a.rx + 0.5) * c;
     const py = (a.ry + 0.5) * c;
+    if (!detailed) {
+      // Zoomed out: one dot per agent, colored by what it is doing.
+      const r = Math.max(2.5, c * 0.8);
+      cx.fillStyle = a.blocked >= 8 ? P.danger : agentColor(a, P);
+      cx.fillRect(px - r / 2, py - r / 2, r, r);
+      continue;
+    }
     if (a.blocked >= 8) {
       cx.strokeStyle = P.danger;
       cx.lineWidth = 2;
@@ -122,12 +218,12 @@ export function drawMap(cx: CanvasRenderingContext2D, s: Sim, c: number, selecte
       cx.arc(px, py, c * 0.62, 0, TAU);
       cx.stroke();
     }
-    if (a.role === 'scout') {
+    if (SHAPES[a.role] === 'triangle') {
       const [dx, dy] = DIRS[a.heading];
       cx.save();
       cx.translate(px, py);
       cx.rotate(Math.atan2(dy, dx));
-      cx.fillStyle = P.scout;
+      cx.fillStyle = P[a.role];
       cx.beginPath();
       cx.moveTo(c * 0.5, 0);
       cx.lineTo(-c * 0.38, c * 0.36);
@@ -136,7 +232,7 @@ export function drawMap(cx: CanvasRenderingContext2D, s: Sim, c: number, selecte
       cx.fill();
       cx.restore();
     } else {
-      cx.fillStyle = a.lead && !a.carry ? P.lead : P.hauler;
+      cx.fillStyle = a.lead && !a.carry ? P.lead : P[a.role];
       cx.beginPath();
       cx.arc(px, py, c * 0.34, 0, TAU);
       cx.fill();
@@ -155,7 +251,7 @@ export function drawMap(cx: CanvasRenderingContext2D, s: Sim, c: number, selecte
     cx.strokeStyle = P.ink;
     cx.lineWidth = 1.5;
     cx.beginPath();
-    cx.arc(px, py, c * 0.7, 0, TAU);
+    cx.arc(px, py, Math.max(c * 0.7, 6), 0, TAU);
     cx.stroke();
     cx.globalAlpha = 0.5;
     cx.setLineDash([4, 4]);
@@ -179,9 +275,42 @@ export function drawMap(cx: CanvasRenderingContext2D, s: Sim, c: number, selecte
     }
     cx.globalAlpha = 1;
   }
+  cx.restore();
+
+  // Minimap, once the view no longer shows the whole map.
+  if (view.zoom > 1.02) drawMinimap(cx, s, view, P, terrain);
 
   // Storm clock along the bottom edge.
   const frac = 1 - s.tick / s.limit;
   cx.fillStyle = frac < 0.2 ? P.danger : P.line;
-  cx.fillRect(0, H * c - 3, W * c * frac, 3);
+  cx.fillRect(0, view.height - 3, view.width * frac, 3);
+}
+
+function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palette, terrain: TerrainLayer) {
+  const m = minimapRect(view, s.grid);
+  const k = m.w / s.grid.w;
+  cx.fillStyle = P.bg;
+  cx.fillRect(m.x - 2, m.y - 2, m.w + 4, m.h + 4);
+  cx.imageSmoothingEnabled = false;
+  cx.drawImage(terrain.image, m.x, m.y, m.w, m.h);
+  for (const d of s.deposits) {
+    if (!d.seen || d.amt <= 0) continue;
+    cx.fillStyle = P.ore;
+    cx.fillRect(m.x + d.x * k - 1.5, m.y + d.y * k - 1.5, 3, 3);
+  }
+  for (const a of s.agents) {
+    cx.fillStyle = agentColor(a, P);
+    cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
+  }
+  // The part of the map the main view shows.
+  cx.strokeStyle = P.ink;
+  cx.lineWidth = 1;
+  cx.strokeRect(
+    m.x + view.x * k + 0.5,
+    m.y + view.y * k + 0.5,
+    (view.width / view.cell) * k - 1,
+    (view.height / view.cell) * k - 1,
+  );
+  cx.strokeStyle = P.line;
+  cx.strokeRect(m.x - 1.5, m.y - 1.5, m.w + 3, m.h + 3);
 }

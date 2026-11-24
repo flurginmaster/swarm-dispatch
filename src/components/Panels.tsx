@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
-import { RADIO_COST, agentLabel, fleetSize, vision } from '../sim';
-import type { Comm, Config, Level, Policy, Report, Sim } from '../sim';
+import { FILLER, RADIO_COST, ROLES, ROLE_LIST, agentLabel, fleetPlan, fleetSize, vision } from '../sim';
+import type { Comm, Config, Level, Policy, Report, Role, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
 const COMM_NOTE: Record<Comm, string> = {
@@ -54,42 +54,73 @@ interface ConfigProps {
   configure: (patch: Partial<Config>) => void;
 }
 
+/** Above this budget, one square per slot gets too busy and a proportional bar reads better. */
+const PIP_LIMIT = 24;
+
 export function FleetPanel({ sim, configure }: ConfigProps) {
   const c = sim.cfg;
   const fs = fleetSize(sim);
-  const haulers = fs - c.scouts;
+  const plan = fleetPlan(sim);
+  const radio = c.comm === 'radio' ? RADIO_COST : 0;
+  const slots: { key: string; slots: number }[] = [
+    ...ROLE_LIST.map((d) => ({ key: d.role, slots: plan[d.role] * d.cost })),
+    { key: 'radio', slots: radio },
+  ];
+  const adjustable = ROLE_LIST.filter((d) => d.role !== FILLER);
+  // The most of one type the budget allows, given what the other types already use.
+  const maxFor = (role: Role) => {
+    const def = ROLES[role];
+    const others = adjustable.reduce((sum, d) => sum + (d.role === role ? 0 : plan[d.role] * d.cost), 0);
+    return Math.floor((fs - ROLES[FILLER].cost - others) / def.cost);
+  };
+  const total = ROLE_LIST.reduce((sum, d) => sum + plan[d.role], 0);
   return (
     <section className="panel">
       <h3>
         <em>A</em>Fleet
       </h3>
-      <div className="pips" aria-hidden="true">
-        {Array.from({ length: c.scouts }, (_, i) => <i key={`s${i}`} className="sc" />)}
-        {Array.from({ length: haulers }, (_, i) => <i key={`h${i}`} className="ha" />)}
-        {c.comm === 'radio' && Array.from({ length: RADIO_COST }, (_, i) => <i key={`r${i}`} className="rd" />)}
-      </div>
+      {sim.level.budget <= PIP_LIMIT ? (
+        <div className="pips" aria-hidden="true">
+          {slots.flatMap(({ key, slots: n }) =>
+            Array.from({ length: n }, (_, i) => <i key={`${key}${i}`} className={`pip-${key}`} />),
+          )}
+        </div>
+      ) : (
+        <div className="budget" aria-hidden="true">
+          {slots.map(({ key, slots: n }) =>
+            n ? <i key={key} className={`pip-${key}`} style={{ flexGrow: n }} /> : null,
+          )}
+        </div>
+      )}
       <div className="legend">
-        <span style={{ '--c': 'var(--scout)' } as CSSProperties}>scouts: fast, see 7 cells</span>
-        <span style={{ '--c': 'var(--hauler)' } as CSSProperties}>haulers: carry ore, see 2</span>
+        {ROLE_LIST.map((d) => (
+          <span key={d.role} style={{ '--c': `var(--${d.role})` } as CSSProperties}>
+            {d.name}s: {d.blurb}
+          </span>
+        ))}
         <span style={{ '--c': 'var(--lead)' } as CSSProperties}>hauler on a lead</span>
       </div>
-      <div className="ctl">
-        <div className="row">
-          <label htmlFor="scouts">Scouts</label>
-          <b>{c.scouts}</b>
+      {adjustable.map((d) => (
+        <div className="ctl" key={d.role}>
+          <div className="row">
+            <label htmlFor={`crew-${d.role}`}>{capitalize(d.name)}s</label>
+            <b>{plan[d.role]}</b>
+          </div>
+          <input
+            type="range" id={`crew-${d.role}`} min={0} max={maxFor(d.role)} step={1} value={plan[d.role]}
+            onChange={(e) => configure({ crew: { ...c.crew, [d.role]: Number(e.target.value) } })}
+          />
         </div>
-        <input
-          type="range" id="scouts" min={0} max={fs - 1} step={1} value={c.scouts}
-          onChange={(e) => configure({ scouts: Number(e.target.value) })}
-        />
-        <div className="note">
-          {fs} agents in total: {plural(c.scouts, 'scout')} and {plural(haulers, 'hauler')}.
-          {c.comm === 'radio' && ` Radio takes ${RADIO_COST} of the budget.`}
-        </div>
+      ))}
+      <div className="note">
+        {total} agents in total: {ROLE_LIST.map((d) => plural(plan[d.role], d.name)).join(', ')}.
+        {radio > 0 && ` Radio takes ${RADIO_COST} of the budget.`}
       </div>
     </section>
   );
 }
+
+const capitalize = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
 export function CommsPanel({ sim, configure }: ConfigProps) {
   const c = sim.cfg;
@@ -188,7 +219,7 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
     <section className="panel inspect">
       <h3>
         <em>ID</em>
-        {a.role === 'scout' ? 'Scout' : 'Hauler'} {agentLabel(a)}
+        {capitalize(ROLES[a.role].name)} {agentLabel(a)}
       </h3>
       <dl>
         <dt>Doing</dt>
@@ -200,7 +231,7 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
               : STATE_TEXT[a.state]}
         </dd>
         <dt>Carrying</dt>
-        <dd>{a.carry ? '1 ore' : 'nothing'}</dd>
+        <dd>{a.carry ? `${a.carry} ore` : 'nothing'}</dd>
         <dt>Target</dt>
         <dd>{target}</dd>
         <dt>Waiting</dt>

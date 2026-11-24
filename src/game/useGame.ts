@@ -3,7 +3,7 @@ import { LEVELS, TPS, applyConfig, createSim, decayOf, levelSeed, starsFor, step
 import type { Config, Sim } from '../sim';
 import { loadStars, saveStars } from './storage';
 
-export type Speed = 1 | 2 | 4;
+export type Speed = 1 | 2 | 4 | 8;
 /** Max sim steps per animation frame, so a slow frame cannot snowball. */
 const MAX_STEPS_PER_FRAME = 12;
 /** How often the panels re-render while the sim runs. */

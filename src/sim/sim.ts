@@ -1,4 +1,5 @@
-import { DIRS, H, RADIO_COST, TPS, W, bfs, canStep, dirIndex, idx, inBounds, mulberry32, visionOffsets } from './grid';
+import { DIRS, Grid, RADIO_COST, TPS, dirIndex, mulberry32, visionOffsets } from './grid';
+import { FILLER, ROLES, ROLE_LIST } from './roles';
 import type { Agent, Config, Deposit, DepositSpec, Level, LogKind, MapBuilder, Report, Role, Sim } from './types';
 
 /** Agents repeat their first-hand radio news every this many ticks. */
@@ -9,22 +10,44 @@ export const PING_TICKS = 8;
 /** Map the 0..100 trail-memory slider to a per-tick scent multiplier (half-life about 4.6 s to 139 s). */
 export const decayOf = (memory: number) => 0.985 + (memory / 100) * 0.0145;
 
-export const vision = (a: Agent) => (a.role === 'scout' ? 7 : 2);
+export const vision = (a: Agent) => ROLES[a.role].vision;
+/** Budget slots left for agents once radio is paid for. */
 export const fleetSize = (s: Sim) => s.level.budget - (s.cfg.comm === 'radio' ? RADIO_COST : 0);
-export const agentLabel = (a: Agent) => (a.role === 'scout' ? 'S' : 'H') + a.n;
+export const agentLabel = (a: Agent) => ROLES[a.role].letter + a.n;
 /** Loaded haulers outrank empty haulers, which outrank scouts. */
-const rank = (a: Agent) => (a.carry ? 2 : 0) + (a.role === 'hauler' ? 1 : 0);
+const rank = (a: Agent) => (a.carry ? 2 : 0) + ROLES[a.role].rank;
+
+/**
+ * How many agents of each type the budget pays for. Non-filler types are clamped so at least
+ * one filler (hauler) always fits; the filler takes whatever budget is left.
+ */
+export function fleetPlan(s: Sim): Record<Role, number> {
+  let left = fleetSize(s) - ROLES[FILLER].cost;
+  const plan = {} as Record<Role, number>;
+  for (const def of ROLE_LIST) {
+    if (def.role === FILLER) continue;
+    const want = Math.max(0, Math.floor(s.cfg.crew[def.role] ?? 0));
+    const n = Math.min(want, Math.floor(left / def.cost));
+    plan[def.role] = n;
+    left -= n * def.cost;
+  }
+  plan[FILLER] = 1 + Math.floor(left / ROLES[FILLER].cost);
+  return plan;
+}
 
 // ---------------------------------------------------------------- setup
 
 export function createSim(level: Level, cfg: Config, seed: number): Sim {
   const rand = mulberry32(seed);
-  const rock = new Uint8Array(W * H);
+  const grid = Grid.of(level.size ?? 'small');
+  const rock = new Uint8Array(grid.size);
   const specs: DepositSpec[] = [];
   const fill = (x0: number, y0: number, x1: number, y1: number, v: number) => {
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (inBounds(x, y)) rock[idx(x, y)] = v;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (grid.inBounds(x, y)) rock[grid.idx(x, y)] = v;
   };
   const g: MapBuilder = {
+    w: grid.w,
+    h: grid.h,
     base: { x: 5, y: 14 },
     rand,
     setBase(x, y) { g.base = { x, y }; },
@@ -33,12 +56,12 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     blob(cx, cy, r) {
       for (let y = cy - r; y <= cy + r; y++)
         for (let x = cx - r; x <= cx + r; x++)
-          if (inBounds(x, y) && (x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) rock[idx(x, y)] = 1;
+          if (grid.inBounds(x, y) && (x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) rock[grid.idx(x, y)] = 1;
     },
     clearBase() { g.carve(g.base.x - 2, g.base.y - 2, g.base.x + 2, g.base.y + 2); },
     dep(x, y, r, amt) { specs.push({ x, y, r, amt }); },
     nearDep(x, y, d) { return specs.some((s) => Math.hypot(s.x - x, s.y - y) < d); },
-    reach() { return bfs(rock, g.base.x, g.base.y); },
+    reach() { return grid.bfs(rock, g.base.x, g.base.y); },
   };
   level.build(g);
   g.clearBase();
@@ -46,17 +69,18 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
 
   const s: Sim = {
     level,
-    cfg: { ...cfg },
+    cfg: { ...cfg, crew: { ...cfg.crew } },
+    grid,
     rand,
     rock,
     base: g.base,
     deposits: [],
     agents: [],
     byId: new Map(),
-    occ: new Int32Array(W * H),
-    ph: new Float32Array(W * H),
-    seen: new Uint8Array(W * H),
-    free: new Uint8Array(W * H),
+    occ: new Int32Array(grid.size),
+    ph: new Float32Array(grid.size),
+    seen: new Uint8Array(grid.size),
+    free: new Uint8Array(grid.size),
     pings: [],
     unheard: 0,
     log: [],
@@ -64,7 +88,8 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     tick: 0,
     delivered: 0,
     seenCount: 0,
-    passable: W * H,
+    terrainV: 0,
+    passable: grid.size,
     waitTicks: 0,
     agentTicks: 0,
     stuck: 0,
@@ -72,9 +97,9 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     limit: level.time * TPS,
     quota: 0,
     nextId: 1,
-    counters: { scout: 0, hauler: 0 },
+    counters: Object.fromEntries(ROLE_LIST.map((d) => [d.role, 0])) as Record<Role, number>,
     events: (level.events ?? []).map((e) => ({ ...e })),
-    distBase: bfs(rock, g.base.x, g.base.y),
+    distBase: grid.bfs(rock, g.base.x, g.base.y),
     over: null,
   };
   specs.forEach((d) => addDeposit(s, d));
@@ -103,11 +128,11 @@ function addDeposit(s: Sim, d: DepositSpec) {
 function rebuildFree(s: Sim) {
   s.free.fill(0);
   const b = s.base;
-  for (let y = b.y - 1; y <= b.y + 1; y++) for (let x = b.x - 1; x <= b.x + 1; x++) s.free[idx(x, y)] = 1;
+  for (let y = b.y - 1; y <= b.y + 1; y++) for (let x = b.x - 1; x <= b.x + 1; x++) s.free[s.grid.idx(x, y)] = 1;
   for (const d of s.deposits)
     for (let y = d.y - d.r - 1; y <= d.y + d.r + 1; y++)
       for (let x = d.x - d.r - 1; x <= d.x + d.r + 1; x++)
-        if (inBounds(x, y) && !s.rock[idx(x, y)]) s.free[idx(x, y)] = 1;
+        if (s.grid.inBounds(x, y) && !s.rock[s.grid.idx(x, y)]) s.free[s.grid.idx(x, y)] = 1;
 }
 
 function note(s: Sim, who: string, text: string, kind: LogKind) {
@@ -119,19 +144,20 @@ function note(s: Sim, who: string, text: string, kind: LogKind) {
 // ---------------------------------------------------------------- fleet
 
 export function syncFleet(s: Sim) {
-  const fs = fleetSize(s);
-  s.cfg.scouts = Math.max(0, Math.min(s.cfg.scouts, fs - 1));
-  const want: Record<Role, number> = { scout: s.cfg.scouts, hauler: fs - s.cfg.scouts };
-  for (const role of ['scout', 'hauler'] as const) {
-    const list = s.agents.filter((a) => a.role === role);
-    while (list.length > want[role]) removeAgent(s, list.pop()!);
-    while (list.length < want[role]) list.push(spawn(s, role));
+  const want = fleetPlan(s);
+  // Write the clamped counts back, so the controls show what the budget actually allows.
+  for (const def of ROLE_LIST) if (def.role !== FILLER) s.cfg.crew[def.role] = want[def.role];
+  for (const def of ROLE_LIST) {
+    const list = s.agents.filter((a) => a.role === def.role);
+    while (list.length > want[def.role]) removeAgent(s, list.pop()!);
+    while (list.length < want[def.role]) list.push(spawn(s, def.role));
   }
 }
 
 /** Change rules mid-run. The fleet is rebuilt to match the new budget split. */
 export function applyConfig(s: Sim, patch: Partial<Config>) {
   Object.assign(s.cfg, patch);
+  if (patch.crew) s.cfg.crew = { ...patch.crew };
   if (patch.memory !== undefined) s.cfg.decay = decayOf(patch.memory);
   syncFleet(s);
 }
@@ -153,7 +179,7 @@ function spawn(s: Sim, role: Role): Agent {
 
 function removeAgent(s: Sim, a: Agent) {
   release(a);
-  const i = idx(a.x, a.y);
+  const i = s.grid.idx(a.x, a.y);
   if (!s.free[i]) s.occ[i] = 0;
   s.agents.splice(s.agents.indexOf(a), 1);
   s.byId.delete(a.id);
@@ -172,8 +198,8 @@ function reveal(s: Sim, a: Agent) {
   for (const [dx, dy] of visionOffsets(vision(a))) {
     const x = a.x + dx;
     const y = a.y + dy;
-    if (!inBounds(x, y)) continue;
-    const i = idx(x, y);
+    if (!s.grid.inBounds(x, y)) continue;
+    const i = s.grid.idx(x, y);
     if (!s.seen[i]) {
       s.seen[i] = 1;
       s.seenCount++;
@@ -244,11 +270,11 @@ function radioRepeats(s: Sim) {
 // ---------------------------------------------------------------- movement
 
 function place(s: Sim, a: Agent, x: number, y: number) {
-  const old = idx(a.x, a.y);
+  const old = s.grid.idx(a.x, a.y);
   if (!s.free[old]) s.occ[old] = 0;
   a.x = x;
   a.y = y;
-  const now = idx(x, y);
+  const now = s.grid.idx(x, y);
   if (!s.free[now]) s.occ[now] = a.id;
   reveal(s, a);
   senseSites(s, a);
@@ -257,10 +283,10 @@ function place(s: Sim, a: Agent, x: number, y: number) {
 type MoveResult = { ok: true } | { ok: false; blocker?: Agent };
 
 function tryMove(s: Sim, a: Agent, dx: number, dy: number): MoveResult {
-  if (!canStep(s.rock, a.x, a.y, dx, dy)) return { ok: false };
+  if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) return { ok: false };
   const nx = a.x + dx;
   const ny = a.y + dy;
-  const j = idx(nx, ny);
+  const j = s.grid.idx(nx, ny);
   if (!s.free[j] && s.occ[j]) return { ok: false, blocker: s.byId.get(s.occ[j]) };
   place(s, a, nx, ny);
   return { ok: true };
@@ -269,8 +295,8 @@ function tryMove(s: Sim, a: Agent, dx: number, dy: number): MoveResult {
 function freeNeighbors(s: Sim, a: Agent): [number, number][] {
   const out: [number, number][] = [];
   for (const [dx, dy] of DIRS) {
-    if (!canStep(s.rock, a.x, a.y, dx, dy)) continue;
-    const j = idx(a.x + dx, a.y + dy);
+    if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
+    const j = s.grid.idx(a.x + dx, a.y + dy);
     if (!s.free[j] && s.occ[j]) continue;
     out.push([dx, dy]);
   }
@@ -278,8 +304,8 @@ function freeNeighbors(s: Sim, a: Agent): [number, number][] {
 }
 
 function swapPlaces(s: Sim, a: Agent, b: Agent) {
-  const ai = idx(a.x, a.y);
-  const bi = idx(b.x, b.y);
+  const ai = s.grid.idx(a.x, a.y);
+  const bi = s.grid.idx(b.x, b.y);
   [a.x, a.y, b.x, b.y] = [b.x, b.y, a.x, a.y];
   if (!s.free[bi]) s.occ[bi] = a.id;
   if (!s.free[ai]) s.occ[ai] = b.id;
@@ -315,11 +341,11 @@ function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
 
 /** Step downhill on a distance field. Returns 'none' when already at the bottom. */
 function navStep(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'none' {
-  const cur = field[idx(a.x, a.y)];
+  const cur = field[s.grid.idx(a.x, a.y)];
   const c: { dx: number; dy: number; v: number; r: number }[] = [];
   for (const [dx, dy] of DIRS) {
-    if (!canStep(s.rock, a.x, a.y, dx, dy)) continue;
-    const v = field[idx(a.x + dx, a.y + dy)];
+    if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
+    const v = field[s.grid.idx(a.x + dx, a.y + dy)];
     if (v < cur) c.push({ dx, dy, v, r: s.rand() });
   }
   if (!c.length) return 'none';
@@ -353,7 +379,7 @@ function wander(s: Sim, a: Agent, order: number[]): boolean {
 }
 
 function lay(s: Sim, x: number, y: number, v: number) {
-  const i = idx(x, y);
+  const i = s.grid.idx(x, y);
   s.ph[i] = Math.min(8, s.ph[i] + v);
 }
 
@@ -362,11 +388,11 @@ function lay(s: Sim, x: number, y: number, v: number) {
 function actScout(s: Sim, a: Agent) {
   if (a.state === 'recruit') {
     lay(s, a.x, a.y, 2.5);
-    if (s.distBase[idx(a.x, a.y)] <= 1) {
+    if (s.distBase[s.grid.idx(a.x, a.y)] <= 1) {
       a.state = 'explore';
       a.heading = (s.rand() * 8) | 0;
     } else navStep(s, a, s.distBase);
-    a.cd = 2;
+    a.cd = ROLES[a.role].stride;
     return;
   }
   // Score the five forward headings by how much unseen ground lies ahead.
@@ -374,29 +400,29 @@ function actScout(s: Sim, a: Agent) {
   for (let k = -2; k <= 2; k++) {
     const h = (a.heading + k + 8) % 8;
     const [dx, dy] = DIRS[h];
-    if (!canStep(s.rock, a.x, a.y, dx, dy)) continue;
+    if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
     let sc = 0;
     for (let i = 2; i <= 8; i++) {
       const x = a.x + dx * i;
       const y = a.y + dy * i;
-      if (!inBounds(x, y) || s.rock[idx(x, y)]) {
+      if (!s.grid.inBounds(x, y) || s.rock[s.grid.idx(x, y)]) {
         sc -= 0.4;
         continue;
       }
-      if (!s.seen[idx(x, y)]) sc += 1;
+      if (!s.seen[s.grid.idx(x, y)]) sc += 1;
     }
     sc += s.rand() * 2.2 + (k === 0 ? 1.6 : 0) - Math.abs(k) * 0.3;
     opts.push({ k, sc });
   }
   opts.sort((p, q) => q.sc - p.sc);
   wander(s, a, [...opts.map((o) => o.k), -3, 3, 4]);
-  a.cd = 2;
+  a.cd = ROLES[a.role].stride;
 }
 
 // ---------------------------------------------------------------- haulers
 
 function siteField(s: Sim, d: Deposit) {
-  return (d.field ??= bfs(s.rock, d.x, d.y));
+  return (d.field ??= s.grid.bfs(s.rock, d.x, d.y));
 }
 const inArea = (a: Agent, d: Deposit) => Math.max(Math.abs(a.x - d.x), Math.abs(a.y - d.y)) <= d.r;
 
@@ -432,7 +458,7 @@ function chooseTarget(s: Sim, a: Agent) {
     let bv = Infinity;
     for (const [d, rep] of a.known) {
       if (!rep.has || d.claims >= MAX_CLAIMS) continue;
-      const v = s.distBase[idx(d.x, d.y)];
+      const v = s.distBase[s.grid.idx(d.x, d.y)];
       if (v < bv) {
         bv = v;
         best = d;
@@ -471,12 +497,12 @@ function chooseTarget(s: Sim, a: Agent) {
 
 /** Follow the strongest scent that leads away from base. Clears dead-end trails. */
 function followTrail(s: Sim, a: Agent): boolean {
-  const cur = s.distBase[idx(a.x, a.y)];
+  const cur = s.distBase[s.grid.idx(a.x, a.y)];
   let best: [number, number] | null = null;
   let bv = 0.08;
   for (const [dx, dy] of DIRS) {
-    if (!canStep(s.rock, a.x, a.y, dx, dy)) continue;
-    const j = idx(a.x + dx, a.y + dy);
+    if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
+    const j = s.grid.idx(a.x + dx, a.y + dy);
     if (s.distBase[j] > cur && s.ph[j] > bv) {
       bv = s.ph[j];
       best = [dx, dy];
@@ -495,7 +521,7 @@ function followTrail(s: Sim, a: Agent): boolean {
   if (!best && a.onTrail) {
     a.onTrail = false;
     a.lead = null;
-    for (let y = a.y - 2; y <= a.y + 2; y++) for (let x = a.x - 2; x <= a.x + 2; x++) if (inBounds(x, y)) s.ph[idx(x, y)] = 0;
+    for (let y = a.y - 2; y <= a.y + 2; y++) for (let x = a.x - 2; x <= a.x + 2; x++) if (s.grid.inBounds(x, y)) s.ph[s.grid.idx(x, y)] = 0;
   }
   return false;
 }
@@ -504,8 +530,9 @@ function actHauler(s: Sim, a: Agent) {
   if (a.state === 'mining') {
     const d = a.target;
     if (d && d.amt > 0) {
-      d.amt--;
-      a.carry = 1;
+      const take = Math.min(ROLES[a.role].capacity, d.amt);
+      d.amt -= take;
+      a.carry = take;
       a.lead = null;
       a.mem = d;
       release(a);
@@ -520,15 +547,15 @@ function actHauler(s: Sim, a: Agent) {
   }
   if (a.carry) {
     if (s.cfg.comm === 'trails') lay(s, a.x, a.y, 1);
-    if (s.distBase[idx(a.x, a.y)] <= 1) {
-      s.delivered++;
+    if (s.distBase[s.grid.idx(a.x, a.y)] <= 1) {
+      s.delivered += a.carry;
       a.carry = 0;
       a.state = 'seek';
       a.cd = 2;
       return;
     }
     navStep(s, a, s.distBase);
-    a.cd = 4;
+    a.cd = ROLES[a.role].loadedStride;
     return;
   }
   a.state = 'seek';
@@ -539,11 +566,11 @@ function actHauler(s: Sim, a: Agent) {
       a.cd = 5;
       return;
     }
-    a.cd = 3;
+    a.cd = ROLES[a.role].stride;
     return;
   }
   if (s.cfg.comm === 'trails' && followTrail(s, a)) {
-    a.cd = 3;
+    a.cd = ROLES[a.role].stride;
     return;
   }
   if (!a.onTrail) a.lead = null;
@@ -551,8 +578,14 @@ function actHauler(s: Sim, a: Agent) {
   if (r < 0.5) a.heading = (a.heading + (s.rand() < 0.5 ? 1 : 7)) % 8;
   else if (r < 0.56) a.heading = (s.rand() * 8) | 0;
   wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]);
-  a.cd = 3;
+  a.cd = ROLES[a.role].stride;
 }
+
+/** What each agent type does on its turn. */
+const BEHAVIORS: Record<Role, (s: Sim, a: Agent) => void> = {
+  scout: actScout,
+  hauler: actHauler,
+};
 
 // ---------------------------------------------------------------- tick
 
@@ -584,8 +617,7 @@ export function step(s: Sim) {
     if (a.blocked >= 25) stuck++;
     if (--a.cd > 0) continue;
     a.cd = 0;
-    if (a.role === 'scout') actScout(s, a);
-    else actHauler(s, a);
+    BEHAVIORS[a.role](s, a);
   }
   s.stuck = stuck;
   s.peakStuck = Math.max(s.peakStuck, stuck);
@@ -620,7 +652,8 @@ export function debrief(s: Sim): string[] {
   const { explored, waitFrac } = stats(s);
   const c = s.cfg;
   const tips: string[] = [];
-  if (c.comm === 'silent' && c.scouts > 0)
+  const scouts = c.crew.scout ?? 0;
+  if (c.comm === 'silent' && scouts > 0)
     tips.push('Your scouts found things but had no way to tell anyone. In silent mode they only use up budget.');
   if (explored < 0.4 && s.over === 'lose')
     tips.push(`Only ${Math.round(explored * 100)}% of the map was ever seen. Scouts see 7 cells, haulers 2.`);
@@ -630,7 +663,7 @@ export function debrief(s: Sim): string[] {
     tips.push(`Agents spent ${Math.round(waitFrac * 100)}% of their time waiting on each other. Another right-of-way rule may move them faster.`);
   if (c.comm === 'trails' && c.memory > 80 && s.deposits.some((d) => d.amt <= 0))
     tips.push('Long trail memory keeps pointing haulers at deposits that are already empty.');
-  if (c.comm === 'radio' && c.scouts === 0) tips.push('Radio with no scouts only works once a hauler stumbles on something.');
+  if (c.comm === 'radio' && scouts === 0) tips.push('Radio with no scouts only works once a hauler stumbles on something.');
   if (c.comm === 'radio' && s.unheard >= 2)
     tips.push(`${s.unheard} finds were radioed with nobody in range to hear them. A longer radio range reaches more of the fleet.`);
   if (s.over === 'lose' && !tips.length)

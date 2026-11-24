@@ -1,9 +1,12 @@
-import { useEffect, useRef } from 'react';
-import type { MouseEvent, MutableRefObject, ReactNode } from 'react';
-import { H, W } from '../sim';
+import { useEffect, useRef, useState } from 'react';
+import type { MutableRefObject, PointerEvent, ReactNode } from 'react';
 import type { Sim } from '../sim';
-import { drawMap, readPalette } from '../render/drawMap';
+import { TerrainLayer, drawMap, readPalette } from '../render/drawMap';
 import type { Palette } from '../render/drawMap';
+import {
+  centerOn, clampCamera, fitCamera, maxZoom, minimapRect, toView, toWorld, zoomAt,
+} from '../render/camera';
+import type { Camera } from '../render/camera';
 
 interface Props {
   simRef: MutableRefObject<Sim | null>;
@@ -12,27 +15,59 @@ interface Props {
   children?: ReactNode;
 }
 
-/** The field map. Draws every animation frame from the live sim, independent of React renders. */
+/** A pointer that moves less than this many pixels between press and release is a click, not a drag. */
+const DRAG_PX = 4;
+/** Zoom applied by the + and − buttons. */
+const STEP = 1.5;
+/** Zoom that Follow jumps to when the whole map is showing. */
+const FOLLOW_ZOOM = 2.5;
+
+/**
+ * The field map. Draws every animation frame from the live sim, independent of React renders.
+ * Wheel or pinch to zoom, drag to pan, click an agent to inspect it, click the minimap to jump.
+ */
 export function MapCanvas({ simRef, selectedId, onSelect, children }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const cellRef = useRef(20);
+  const sizeRef = useRef({ w: 800, h: 509 });
+  const camRef = useRef<Camera>(fitCamera());
   const selRef = useRef(selectedId);
   selRef.current = selectedId;
+  const [follow, setFollow] = useState(false);
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  const [zoom, setZoom] = useState(1);
+
+  const grid = () => simRef.current!.grid;
+
+  /** Every camera change goes through here, so clamping, touch behavior and the zoom readout stay in step. */
+  const setCam = (cam: Camera) => {
+    const { w, h } = sizeRef.current;
+    const next = clampCamera(cam, w, h, grid());
+    camRef.current = next;
+    // At full view, let a one-finger swipe scroll the page; once zoomed in, the map owns the gesture.
+    if (canvasRef.current) canvasRef.current.style.touchAction = next.zoom > 1.01 ? 'none' : 'pan-y';
+    setZoom((z) => (Math.abs(z - next.zoom) > 0.01 ? next.zoom : z));
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current!;
     const ctx = canvas.getContext('2d')!;
+    const terrain = new TerrainLayer();
     let palette: Palette = readPalette(canvas);
+    let lastSim: Sim | null = null;
 
     const resize = () => {
+      const g = grid();
       const w = canvas.parentElement!.clientWidth || 800;
+      const h = (w * g.h) / g.w;
       const dpr = window.devicePixelRatio || 1;
-      cellRef.current = w / W;
+      sizeRef.current = { w, h };
       canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(cellRef.current * H * dpr);
-      canvas.style.height = `${cellRef.current * H}px`;
+      canvas.height = Math.round(h * dpr);
+      canvas.style.height = `${h}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       palette = readPalette(canvas);
+      setCam(camRef.current);
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -40,36 +75,161 @@ export function MapCanvas({ simRef, selectedId, onSelect, children }: Props) {
 
     let raf = 0;
     const frame = () => {
-      drawMap(ctx, simRef.current!, cellRef.current, selRef.current, palette);
+      const s = simRef.current!;
+      if (s !== lastSim) {
+        // A new mission or a reset: show the whole map again.
+        lastSim = s;
+        camRef.current = fitCamera();
+        setFollow(false);
+        resize();
+      }
+      const { w, h } = sizeRef.current;
+      const sel = selRef.current != null ? s.byId.get(selRef.current) : undefined;
+      if (followRef.current && sel) {
+        camRef.current = centerOn(camRef.current, sel.rx + 0.5, sel.ry + 0.5, w, h, s.grid);
+      }
+      drawMap(ctx, s, toView(camRef.current, w, h, s.grid), selRef.current, palette, terrain);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
+
+    // Wheel zoom needs a non-passive listener so the page does not scroll at the same time.
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      const { w, h } = sizeRef.current;
+      const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
+      setCam(zoomAt(camRef.current, factor, e.clientX - r.left, e.clientY - r.top, w, h, grid()));
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      canvas.removeEventListener('wheel', onWheel);
     };
   }, [simRef]);
 
-  const handleClick = (e: MouseEvent<HTMLCanvasElement>) => {
+  // ---- pointer gestures: drag to pan, pinch to zoom, click to select
+
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef({ startX: 0, startY: 0, dragged: false, pinchDist: 0 });
+
+  const local = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    const c = cellRef.current;
-    const x = (e.clientX - r.left) / c - 0.5;
-    const y = (e.clientY - r.top) / c - 0.5;
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const p = local(e);
+    pointers.current.set(e.pointerId, p);
+    if (pointers.current.size === 1) gesture.current = { startX: p.x, startY: p.y, dragged: false, pinchDist: 0 };
+    else gesture.current.dragged = true;
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    const prev = pointers.current.get(e.pointerId);
+    if (!prev) return;
+    const p = local(e);
+    pointers.current.set(e.pointerId, p);
+    const { w, h } = sizeRef.current;
+    const g = grid();
+    const cam = camRef.current;
+    const cell = toView(cam, w, h, g).cell;
+
+    if (pointers.current.size >= 2) {
+      const [a, b] = [...pointers.current.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const g0 = gesture.current;
+      if (g0.pinchDist > 0) setCam(zoomAt(cam, dist / g0.pinchDist, (a.x + b.x) / 2, (a.y + b.y) / 2, w, h, g));
+      g0.pinchDist = dist;
+      return;
+    }
+    const g0 = gesture.current;
+    if (!g0.dragged && Math.hypot(p.x - g0.startX, p.y - g0.startY) < DRAG_PX) return;
+    g0.dragged = true;
+    if (cam.zoom <= 1.01) return;
+    setFollow(false);
+    setCam({ ...cam, x: cam.x - (p.x - prev.x) / cell, y: cam.y - (p.y - prev.y) / cell });
+  };
+
+  const onPointerUp = (e: PointerEvent<HTMLCanvasElement>) => {
+    const p = local(e);
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) gesture.current.pinchDist = 0;
+    if (pointers.current.size > 0 || gesture.current.dragged) return;
+    handleClick(p.x, p.y);
+  };
+
+  const handleClick = (px: number, py: number) => {
+    const s = simRef.current!;
+    const { w, h } = sizeRef.current;
+    const view = toView(camRef.current, w, h, s.grid);
+    // A click on the minimap jumps the view there.
+    if (view.zoom > 1.02) {
+      const m = minimapRect(view, s.grid);
+      if (px >= m.x && px <= m.x + m.w && py >= m.y && py <= m.y + m.h) {
+        setFollow(false);
+        const k = s.grid.w / m.w;
+        setCam(centerOn(camRef.current, (px - m.x) * k, (py - m.y) * k, w, h, s.grid));
+        return;
+      }
+    }
+    const pt = toWorld(view, px, py);
     let best: number | null = null;
-    let bd = 1.6;
-    for (const a of simRef.current!.agents) {
-      const d = Math.hypot(a.rx - x, a.ry - y);
+    let bd = Math.max(1.6, 10 / view.cell);
+    for (const a of s.agents) {
+      const d = Math.hypot(a.rx + 0.5 - pt.x, a.ry + 0.5 - pt.y);
       if (d < bd) {
         bd = d;
         best = a.id;
       }
     }
+    if (best == null) setFollow(false);
     onSelect(best);
   };
 
+  // ---- buttons
+
+  const zoomBy = (factor: number) => {
+    const { w, h } = sizeRef.current;
+    setCam(zoomAt(camRef.current, factor, w / 2, h / 2, w, h, grid()));
+  };
+
+  const toggleFollow = () => {
+    const next = !follow;
+    setFollow(next);
+    if (next && camRef.current.zoom < FOLLOW_ZOOM) {
+      const { w } = sizeRef.current;
+      setCam({ ...camRef.current, zoom: Math.min(FOLLOW_ZOOM, maxZoom(w, grid())) });
+    }
+  };
+
+  const atMax = zoom >= maxZoom(sizeRef.current.w, grid()) - 0.01;
+
   return (
     <div className="canvas-wrap">
-      <canvas ref={canvasRef} onClick={handleClick} aria-label="Simulation map. Click an agent to inspect it." />
+      <canvas
+        ref={canvasRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        aria-label="Simulation map. Click an agent to inspect it. Scroll or pinch to zoom, drag to pan."
+      />
+      <div className="camctl" role="group" aria-label="Map view">
+        <button type="button" onClick={() => zoomBy(STEP)} disabled={atMax} aria-label="Zoom in">+</button>
+        <button type="button" onClick={() => zoomBy(1 / STEP)} disabled={zoom <= 1.01} aria-label="Zoom out">−</button>
+        <button type="button" onClick={() => { setFollow(false); setCam(fitCamera()); }} disabled={zoom <= 1.01}>
+          Fit
+        </button>
+        {selectedId != null && (
+          <button type="button" onClick={toggleFollow} aria-pressed={follow}>
+            Follow
+          </button>
+        )}
+      </div>
       {children}
     </div>
   );

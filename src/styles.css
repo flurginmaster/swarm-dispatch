@@ -72,7 +72,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* Map */
 .canvas-wrap { position: relative; border: 1px solid var(--line); background: var(--ground); line-height: 0; }
-canvas { width: 100%; display: block; cursor: crosshair; }
+.canvas-wrap canvas { display: block; width: 100%; cursor: crosshair; touch-action: pan-y; }
+.camctl { position: absolute; top: 8px; right: 8px; display: flex; gap: 0; line-height: 1.2; }
+.camctl button { background: var(--panel); border: 1px solid var(--line); margin-left: -1px; padding: 5px 9px; min-width: 32px; font: 500 12px var(--font-mono); color: var(--ink); }
+.camctl button:first-child { border-radius: 3px 0 0 3px; margin-left: 0; }
+.camctl button:last-child { border-radius: 0 3px 3px 0; }
+.camctl button:hover:not(:disabled) { border-color: var(--mute); position: relative; }
+.camctl button:disabled { color: var(--mute); opacity: 0.55; }
+.camctl button[aria-pressed='true'] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); position: relative; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: var(--overlay); line-height: 1.5; }
 .card { background: var(--panel); border: 1px solid var(--scout); padding: 20px 22px; max-width: 460px; width: 100%; display: flex; flex-direction: column; gap: 10px; }
 .card h2 { font-size: 24px; }
@@ -106,9 +113,11 @@ canvas { width: 100%; display: block; cursor: crosshair; }
 
 .pips { display: flex; gap: 3px; flex-wrap: wrap; }
 .pips i { width: 14px; height: 14px; border-radius: 2px; display: block; }
-.pips .sc { background: var(--scout); }
-.pips .ha { background: var(--hauler); }
-.pips .rd { background: repeating-linear-gradient(135deg, var(--line) 0 3px, var(--mute) 3px 5px); }
+.pip-scout { background: var(--scout); }
+.pip-hauler { background: var(--hauler); }
+.pip-radio { background: repeating-linear-gradient(135deg, var(--line) 0 3px, var(--mute) 3px 5px); }
+.budget { display: flex; gap: 2px; height: 14px; }
+.budget i { display: block; flex-basis: 0; border-radius: 2px; min-width: 4px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 400 11px var(--font-mono); color: var(--mute); }
 .legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 5px; background: var(--c); }
 

@@ -1,3 +1,5 @@
+import type { Grid, MapSize } from './grid';
+
 export type Role = 'scout' | 'hauler';
 export type Comm = 'silent' | 'trails' | 'radio';
 /** 0 = Stubborn, 1 = Shuffle, 2 = Priority */
@@ -6,9 +8,12 @@ export type AgentState = 'explore' | 'recruit' | 'seek' | 'mining' | 'return';
 export type Outcome = 'win' | 'lose' | null;
 export type LogKind = 's' | 'h' | 'w' | 'g';
 
+/** How many of each non-filler agent type to field. The filler type (haulers) takes the rest of the budget. */
+export type Crew = Partial<Record<Role, number>>;
+
 export interface Config {
   comm: Comm;
-  scouts: number;
+  crew: Crew;
   /** 0..1, chance a hauler ignores a trail lead. */
   curiosity: number;
   policy: Policy;
@@ -100,6 +105,9 @@ export interface Point {
 }
 
 export interface MapBuilder {
+  /** Map width and height in cells. */
+  w: number;
+  h: number;
   base: Point;
   rand: () => number;
   setBase(x: number, y: number): void;
@@ -123,6 +131,8 @@ export interface Level {
   /** Seconds. */
   time: number;
   budget: number;
+  /** Map size. Defaults to small (44 by 28). */
+  size?: MapSize;
   random?: boolean;
   defaults: Omit<Config, 'decay'>;
   events?: DepositEvent[];
@@ -132,6 +142,7 @@ export interface Level {
 export interface Sim {
   level: Level;
   cfg: Config;
+  grid: Grid;
   rand: () => number;
   rock: Uint8Array;
   base: Point;
@@ -151,6 +162,8 @@ export interface Sim {
   tick: number;
   delivered: number;
   seenCount: number;
+  /** Bumped whenever rock or fog changes, so the renderer knows to redraw terrain. */
+  terrainV: number;
   passable: number;
   waitTicks: number;
   agentTicks: number;

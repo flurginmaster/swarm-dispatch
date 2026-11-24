@@ -1,5 +1,5 @@
-import { W } from './grid';
-import type { Level } from './types';
+import { UNREACHED } from './grid';
+import type { Level, MapBuilder } from './types';
 
 export const LEVELS: Level[] = [
   {
@@ -11,7 +11,7 @@ export const LEVELS: Level[] = [
     quota: 38,
     time: 100,
     budget: 12,
-    defaults: { comm: 'silent', scouts: 0, curiosity: 0.1, memory: 60, policy: 1, range: 12 },
+    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12 },
     build(g) {
       g.setBase(5, 14);
       g.blob(14, 6, 2); g.blob(15, 22, 3); g.blob(24, 18, 2); g.blob(26, 8, 2); g.blob(36, 20, 3); g.blob(38, 6, 2);
@@ -27,7 +27,7 @@ export const LEVELS: Level[] = [
     quota: 42,
     time: 105,
     budget: 14,
-    defaults: { comm: 'trails', scouts: 2, curiosity: 0.15, memory: 60, policy: 1, range: 12 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12 },
     build(g) {
       g.setBase(4, 14);
       g.blob(12, 8, 3); g.blob(14, 20, 3); g.blob(24, 10, 2); g.blob(28, 20, 3); g.blob(34, 12, 2); g.blob(20, 14, 2);
@@ -43,7 +43,7 @@ export const LEVELS: Level[] = [
     quota: 40,
     time: 170,
     budget: 14,
-    defaults: { comm: 'trails', scouts: 2, curiosity: 0.1, memory: 60, policy: 0, range: 12 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12 },
     build(g) {
       g.setBase(5, 14);
       g.rect(20, 0, 23, 27); g.carve(20, 14, 23, 14);
@@ -60,7 +60,7 @@ export const LEVELS: Level[] = [
     quota: 78,
     time: 130,
     budget: 16,
-    defaults: { comm: 'trails', scouts: 3, curiosity: 0.1, memory: 85, policy: 2, range: 12 },
+    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 85, policy: 2, range: 12 },
     events: [
       { t: 500, x: 6, y: 4, r: 2, amt: 26 },
       { t: 850, x: 40, y: 24, r: 2, amt: 26 },
@@ -81,28 +81,57 @@ export const LEVELS: Level[] = [
     quota: 0,
     time: 140,
     budget: 14,
-    defaults: { comm: 'trails', scouts: 2, curiosity: 0.15, memory: 60, policy: 1, range: 12 },
-    build(g) {
-      const r = g.rand;
-      g.setBase(4 + ((r() * 3) | 0), 6 + ((r() * 16) | 0));
-      for (let i = 0; i < 9; i++) g.blob(10 + ((r() * 30) | 0), 2 + ((r() * 24) | 0), 1 + ((r() * 3) | 0));
-      g.clearBase();
-      const d = g.reach();
-      let n = 0;
-      let tries = 0;
-      while (n < 7 && tries < 500) {
-        tries++;
-        const x = 6 + ((r() * 36) | 0);
-        const y = 2 + ((r() * 24) | 0);
-        const v = d[y * W + x];
-        if (v < 9999 && v >= 14 && !g.nearDep(x, y, 7)) {
-          g.dep(x, y, 1 + ((r() * 2) | 0), 6 + ((r() * 14) | 0));
-          n++;
-        }
-      }
-    },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12 },
+    build: randomMap,
+  },
+  {
+    id: 'sandbox',
+    name: 'Sandbox',
+    concept: 'Emergence at scale',
+    random: true,
+    size: 'large',
+    goal: 'A random map four times the size, with a fleet to match. Deliver about half of all the ore.',
+    brief: 'Zoom with the wheel or a pinch, drag to pan, and click an agent then Follow to ride along. Watch the patterns that only show up at scale.',
+    quota: 0,
+    time: 260,
+    budget: 52,
+    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16 },
+    build: randomMap,
   },
 ];
+
+/**
+ * Random rocks and deposits, scaled to the map. On the small map this draws exactly the
+ * same numbers as the original Free Play generator, so existing seeds give the same maps.
+ */
+function randomMap(g: MapBuilder) {
+  const r = g.rand;
+  const k = g.w / 44;
+  const area = k * k;
+  // Counts grow with area; rock size and deposit spacing grow more slowly, so big maps stay open.
+  const soft = Math.sqrt(k);
+  g.setBase(4 + ((r() * 3) | 0), 6 + ((r() * (g.h - 12)) | 0));
+  const blobs = Math.round(9 * area);
+  for (let i = 0; i < blobs; i++)
+    g.blob(10 + ((r() * (g.w - 14)) | 0), 2 + ((r() * (g.h - 4)) | 0), 1 + ((r() * Math.round(3 * soft)) | 0));
+  g.clearBase();
+  const d = g.reach();
+  const want = Math.round(7 * area);
+  const minFromBase = Math.round(14 * k);
+  const spacing = Math.round(7 * soft);
+  let n = 0;
+  let tries = 0;
+  while (n < want && tries < 500 * area) {
+    tries++;
+    const x = 6 + ((r() * (g.w - 8)) | 0);
+    const y = 2 + ((r() * (g.h - 4)) | 0);
+    const v = d[y * g.w + x];
+    if (v < UNREACHED && v >= minFromBase && !g.nearDep(x, y, spacing)) {
+      g.dep(x, y, 1 + ((r() * 2) | 0), 6 + ((r() * 14) | 0));
+      n++;
+    }
+  }
+}
 
 /** Fixed seed per scripted mission, so every retry is on the same map. */
 export const levelSeed = (index: number) => 7 + index * 101;

@@ -9,7 +9,7 @@ import { ChatterLog } from './components/ChatterLog';
 import { Debrief } from './components/Debrief';
 import { BriefPanel, CommsPanel, FleetPanel, Inspector, PolicyPanel } from './components/Panels';
 
-const SPEEDS: Speed[] = [1, 2, 4];
+const SPEEDS: Speed[] = [1, 2, 4, 8];
 
 export default function App() {
   const g = useGame();
@@ -68,7 +68,7 @@ export default function App() {
             <button type="button" className="btn" onClick={g.reset}>
               Reset map
             </button>
-            <span className="hint">Rules can be changed while it runs. Click an agent to see what it is thinking.</span>
+            <span className="hint">Rules can be changed while it runs. Click an agent to see what it is thinking. Scroll or pinch to zoom.</span>
           </div>
           <ChatterLog sim={sim} />
         </section>
