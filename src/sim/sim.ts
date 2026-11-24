@@ -661,8 +661,8 @@ export function debrief(s: Sim): string[] {
     tips.push('Stubborn agents facing each other never back down. That is a deadlock. Try Priority.');
   else if (waitFrac > 0.2)
     tips.push(`Agents spent ${Math.round(waitFrac * 100)}% of their time waiting on each other. Another right-of-way rule may move them faster.`);
-  if (c.comm === 'trails' && c.memory > 80 && s.deposits.some((d) => d.amt <= 0))
-    tips.push('Long trail memory keeps pointing haulers at deposits that are already empty.');
+  if (s.over === 'lose' && s.events.length && c.comm !== 'radio')
+    tips.push('New deposits surfaced mid-run. A trail only leads to one after a scout walks it home; radio spreads a sighting the moment anyone sees it.');
   if (c.comm === 'radio' && scouts === 0) tips.push('Radio with no scouts only works once a hauler stumbles on something.');
   if (c.comm === 'radio' && s.unheard >= 2)
     tips.push(`${s.unheard} finds were radioed with nobody in range to hear them. A longer radio range reaches more of the fleet.`);
@@ -672,7 +672,9 @@ export function debrief(s: Sim): string[] {
     tips.push(
       starsFor(s) < 3
         ? 'Faster is possible. Try a different mix of scouts and haulers, or another way to share news.'
-        : 'Clean run. Try the next mission, where the same rules will break.',
+        : s.level.random
+          ? 'Clean run. Press Try again for a fresh map and see whether the same rules still hold.'
+          : 'Clean run. Try the next mission, where the same rules will break.',
     );
   return tips;
 }

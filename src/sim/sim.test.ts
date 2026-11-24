@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LEVELS, levelSeed } from './levels';
 import { MAP_SIZES } from './grid';
 import { ROLES } from './roles';
-import { createSim, decayOf, runToEnd, starsFor, step } from './sim';
+import { applyConfig, createSim, debrief, decayOf, runToEnd, starsFor, step } from './sim';
 import type { Config } from './types';
 
 function play(levelIndex: number, overrides: Partial<Config> = {}, seed = levelSeed(levelIndex)) {
@@ -110,6 +110,43 @@ describe('mission lessons', () => {
       expect(s.deposits.length).toBeGreaterThanOrEqual(3);
       expect(s.quota).toBeGreaterThan(0);
       for (const d of s.deposits) expect(s.distBase[s.grid.idx(d.x, d.y)]).toBeLessThan(9999);
+    }
+  });
+});
+
+describe('Running Dry', () => {
+  // Like the browser: load the mission on its defaults, then change the rules, across many fleets.
+  const winRate = (patch: Partial<Config>) => {
+    const level = LEVELS[3];
+    let wins = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const d = level.defaults;
+      const s = createSim(level, { ...d, decay: decayOf(d.memory) }, seed);
+      applyConfig(s, patch);
+      if (runToEnd(s).over === 'win') wins++;
+    }
+    return wins / 20;
+  };
+
+  it('rewards fast news of new deposits: radio with real range wins, trails usually do not', () => {
+    expect(winRate({ comm: 'radio', crew: { scout: 1 }, range: 12 })).toBe(1);
+    expect(winRate({ comm: 'radio', crew: { scout: 2 }, range: 16 })).toBe(1);
+    expect(winRate({})).toBeLessThanOrEqual(0.5);
+  });
+
+  it('explains the loss in terms of how news travels', () => {
+    const lost = play(3);
+    expect(lost.over).toBe('lose');
+    expect(debrief(lost).some((t) => t.includes('radio spreads a sighting'))).toBe(true);
+  });
+});
+
+describe('debrief', () => {
+  it('never points past the last mission', () => {
+    const last = LEVELS.length - 1;
+    for (let seed = 1; seed <= 5; seed++) {
+      const s = play(last, {}, seed);
+      if (s.over === 'win') expect(debrief(s).join(' ')).not.toContain('next mission');
     }
   });
 });
