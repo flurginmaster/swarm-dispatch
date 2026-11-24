@@ -16,6 +16,26 @@ export interface Config {
   memory: number;
   /** Per-tick multiplier applied to scent, derived from memory. */
   decay: number;
+  /** Radio range in cells. Only agents this close to the sender hear a message. */
+  range: number;
+}
+
+/** What one agent believes about one deposit. */
+export interface Report {
+  /** Ore was there when last seen. */
+  has: boolean;
+  /** Tick of the sighting. Newer reports replace older ones. */
+  t: number;
+  /** Seen with its own eyes, rather than heard on the radio. Only first-hand news is broadcast. */
+  first: boolean;
+}
+
+export type Lead = 'trail' | 'radio' | null;
+
+export interface Ping {
+  x: number;
+  y: number;
+  t: number;
 }
 
 export interface DepositSpec {
@@ -35,8 +55,8 @@ export interface Deposit extends DepositSpec {
   amt0: number;
   dots: [number, number][];
   seen: boolean;
-  posted: boolean;
-  reported: boolean;
+  /** Its first radio report has been logged. */
+  announced: boolean;
   lastRecruit: number;
   field: Int16Array | null;
   claims: number;
@@ -61,7 +81,10 @@ export interface Agent {
   claim: Deposit | null;
   blocked: number;
   onTrail: boolean;
-  recruitSite?: Deposit;
+  /** An empty hauler heading out on news from a trail or the radio. */
+  lead: Lead;
+  /** Everything this agent has seen or heard about deposits. */
+  known: Map<Deposit, Report>;
 }
 
 export interface LogEntry {
@@ -119,7 +142,10 @@ export interface Sim {
   ph: Float32Array;
   seen: Uint8Array;
   free: Uint8Array;
-  board: Deposit[];
+  /** Recent radio broadcasts that reached someone new, for drawing. */
+  pings: Ping[];
+  /** First sightings radioed with nobody in range to hear them. */
+  unheard: number;
   log: LogEntry[];
   logV: number;
   tick: number;

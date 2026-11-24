@@ -1,13 +1,18 @@
 import type { CSSProperties } from 'react';
 import { RADIO_COST, agentLabel, fleetSize, vision } from '../sim';
-import type { Comm, Config, Level, Policy, Sim } from '../sim';
+import type { Comm, Config, Level, Policy, Report, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
 const COMM_NOTE: Record<Comm, string> = {
   silent: 'No sharing. Each agent only knows what it has seen and remembers its own last deposit.',
   trails: 'Haulers leave a scent on the way home and scouts walk their finds back. Others follow it outward. The scent fades.',
-  radio: `Anyone who sees a deposit posts it to a shared board and haulers claim from it. Costs ${RADIO_COST} fleet slots.`,
+  radio: `Agents radio what they see to anyone within range, and repeat it every second. Nobody relays news they only heard. Costs ${RADIO_COST} fleet slots.`,
 };
+
+const LEAD_TEXT = {
+  trail: 'following a trail out',
+  radio: 'answering a radio call',
+} as const;
 
 const POLICY_NOTE: Record<Policy, string> = {
   0: 'Wait for the cell to clear, however long it takes. Two agents facing each other will wait forever.',
@@ -23,7 +28,15 @@ const STATE_TEXT: Record<string, string> = {
   recruit: 'walking a find home, laying a trail',
 };
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+function knownText(known: Map<unknown, Report>) {
+  let seen = 0;
+  let heard = 0;
+  for (const r of known.values()) if (r.has) r.first ? seen++ : heard++;
+  if (!seen && !heard) return 'no deposits';
+  return [seen && `${seen} seen`, heard && `${heard} heard on radio`].filter(Boolean).join(', ');
+}
+
+const plural =(n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function BriefPanel({ level }: { level: Level }) {
   return (
@@ -58,6 +71,7 @@ export function FleetPanel({ sim, configure }: ConfigProps) {
       <div className="legend">
         <span style={{ '--c': 'var(--scout)' } as CSSProperties}>scouts: fast, see 7 cells</span>
         <span style={{ '--c': 'var(--hauler)' } as CSSProperties}>haulers: carry ore, see 2</span>
+        <span style={{ '--c': 'var(--lead)' } as CSSProperties}>hauler on a lead</span>
       </div>
       <div className="ctl">
         <div className="row">
@@ -104,6 +118,16 @@ export function CommsPanel({ sim, configure }: ConfigProps) {
         <input
           type="range" id="mem" min={0} max={100} step={1} value={c.memory}
           onChange={(e) => configure({ memory: Number(e.target.value) })}
+        />
+      </div>
+      <div className={`ctl${c.comm === 'radio' ? '' : ' dim'}`}>
+        <div className="row">
+          <label htmlFor="range">Radio range</label>
+          <b>{c.range} cells</b>
+        </div>
+        <input
+          type="range" id="range" min={3} max={30} step={1} value={c.range}
+          onChange={(e) => configure({ range: Number(e.target.value) })}
         />
       </div>
       <div className="ctl">
@@ -168,7 +192,13 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
       </h3>
       <dl>
         <dt>Doing</dt>
-        <dd>{a.blocked > 3 ? 'blocked by another agent' : STATE_TEXT[a.state]}</dd>
+        <dd>
+          {a.blocked > 3
+            ? 'blocked by another agent'
+            : a.lead && !a.carry && a.state !== 'mining'
+              ? LEAD_TEXT[a.lead]
+              : STATE_TEXT[a.state]}
+        </dd>
         <dt>Carrying</dt>
         <dd>{a.carry ? '1 ore' : 'nothing'}</dd>
         <dt>Target</dt>
@@ -177,6 +207,12 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
         <dd>{a.blocked ? `${a.blocked} ticks` : 'no'}</dd>
         <dt>Sees</dt>
         <dd>{vision(a)} cells around it</dd>
+        {sim.cfg.comm === 'radio' && (
+          <>
+            <dt>Knows of</dt>
+            <dd>{knownText(a.known)}</dd>
+          </>
+        )}
       </dl>
     </section>
   );

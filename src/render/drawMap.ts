@@ -1,4 +1,4 @@
-import { DIRS, H, W, idx, vision } from '../sim';
+import { DIRS, H, PING_TICKS, W, idx, vision } from '../sim';
 import type { Sim } from '../sim';
 
 export interface Palette {
@@ -13,6 +13,8 @@ export interface Palette {
   ink: string;
   mute: string;
   line: string;
+  lead: string;
+  radio: string;
 }
 
 /** Read the canvas palette from the CSS custom properties, so the page and the map share one set of tokens. */
@@ -22,6 +24,7 @@ export function readPalette(el: Element): Palette {
   return {
     ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), scout: v('--scout'), hauler: v('--hauler'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
+    lead: v('--lead'), radio: v('--radio'),
   };
 }
 
@@ -94,6 +97,18 @@ export function drawMap(cx: CanvasRenderingContext2D, s: Sim, c: number, selecte
     cx.fillText(d.amt > 0 ? String(d.amt) : 'empty', px, py - (d.r + 1.1) * c);
   }
 
+  // Radio broadcasts that reached someone new: a ring out to the radio range, fading.
+  for (const p of s.pings) {
+    const age = (s.tick - p.t) / PING_TICKS;
+    cx.strokeStyle = P.radio;
+    cx.globalAlpha = 0.55 * (1 - age);
+    cx.lineWidth = 1.5;
+    cx.beginPath();
+    cx.arc((p.x + 0.5) * c, (p.y + 0.5) * c, s.cfg.range * c * (0.35 + 0.65 * age), 0, TAU);
+    cx.stroke();
+  }
+  cx.globalAlpha = 1;
+
   // Agents.
   for (const a of s.agents) {
     a.rx += (a.x - a.rx) * 0.3;
@@ -121,7 +136,7 @@ export function drawMap(cx: CanvasRenderingContext2D, s: Sim, c: number, selecte
       cx.fill();
       cx.restore();
     } else {
-      cx.fillStyle = P.hauler;
+      cx.fillStyle = a.lead && !a.carry ? P.lead : P.hauler;
       cx.beginPath();
       cx.arc(px, py, c * 0.34, 0, TAU);
       cx.fill();
@@ -147,6 +162,14 @@ export function drawMap(cx: CanvasRenderingContext2D, s: Sim, c: number, selecte
     cx.beginPath();
     cx.arc(px, py, vision(sel) * c, 0, TAU);
     cx.stroke();
+    if (s.cfg.comm === 'radio') {
+      cx.strokeStyle = P.radio;
+      cx.setLineDash([2, 6]);
+      cx.beginPath();
+      cx.arc(px, py, s.cfg.range * c, 0, TAU);
+      cx.stroke();
+      cx.strokeStyle = P.ink;
+    }
     cx.setLineDash([]);
     if (sel.target) {
       cx.beginPath();

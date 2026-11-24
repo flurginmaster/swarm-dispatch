@@ -5,9 +5,12 @@ A browser game about multiagent systems. You never move a unit: you set the rule
 A fleet of scouts and haulers works a fogged 44 × 28 grid to bring ore back to base before a storm hits. Each agent only knows what it can see. You choose:
 
 - **Fleet mix:** a fixed budget split between scouts (fast, see 7 cells, carry nothing) and haulers (carry ore, see 2 cells).
-- **How they share news:** Silent, Trails (a fading scent laid on the way home), or Radio (a shared board, costs 3 fleet slots).
+- **How they share news:** Silent, Trails (a fading scent laid on the way home), or Radio (first-hand sightings reach only agents within radio range, costs 3 fleet slots).
+- **Radio range:** how far a broadcast carries. Nobody relays news they only heard.
 - **Trail memory and curiosity:** how long scent lasts, and how often a hauler ignores a lead.
 - **Right of way:** Stubborn, Shuffle or Priority, for when agents block each other.
+
+On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead.
 
 | Mission | Idea it teaches |
 | --- | --- |

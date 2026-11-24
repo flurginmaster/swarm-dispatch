@@ -11,7 +11,7 @@ export const LEVELS: Level[] = [
     quota: 38,
     time: 100,
     budget: 12,
-    defaults: { comm: 'silent', scouts: 0, curiosity: 0.1, memory: 60, policy: 1 },
+    defaults: { comm: 'silent', scouts: 0, curiosity: 0.1, memory: 60, policy: 1, range: 12 },
     build(g) {
       g.setBase(5, 14);
       g.blob(14, 6, 2); g.blob(15, 22, 3); g.blob(24, 18, 2); g.blob(26, 8, 2); g.blob(36, 20, 3); g.blob(38, 6, 2);
@@ -27,7 +27,7 @@ export const LEVELS: Level[] = [
     quota: 42,
     time: 105,
     budget: 14,
-    defaults: { comm: 'trails', scouts: 2, curiosity: 0.15, memory: 60, policy: 1 },
+    defaults: { comm: 'trails', scouts: 2, curiosity: 0.15, memory: 60, policy: 1, range: 12 },
     build(g) {
       g.setBase(4, 14);
       g.blob(12, 8, 3); g.blob(14, 20, 3); g.blob(24, 10, 2); g.blob(28, 20, 3); g.blob(34, 12, 2); g.blob(20, 14, 2);
@@ -43,7 +43,7 @@ export const LEVELS: Level[] = [
     quota: 40,
     time: 170,
     budget: 14,
-    defaults: { comm: 'trails', scouts: 2, curiosity: 0.1, memory: 60, policy: 0 },
+    defaults: { comm: 'trails', scouts: 2, curiosity: 0.1, memory: 60, policy: 0, range: 12 },
     build(g) {
       g.setBase(5, 14);
       g.rect(20, 0, 23, 27); g.carve(20, 14, 23, 14);
@@ -60,7 +60,7 @@ export const LEVELS: Level[] = [
     quota: 78,
     time: 130,
     budget: 16,
-    defaults: { comm: 'trails', scouts: 3, curiosity: 0.1, memory: 85, policy: 2 },
+    defaults: { comm: 'trails', scouts: 3, curiosity: 0.1, memory: 85, policy: 2, range: 12 },
     events: [
       { t: 500, x: 6, y: 4, r: 2, amt: 26 },
       { t: 850, x: 40, y: 24, r: 2, amt: 26 },
@@ -81,7 +81,7 @@ export const LEVELS: Level[] = [
     quota: 0,
     time: 140,
     budget: 14,
-    defaults: { comm: 'trails', scouts: 2, curiosity: 0.15, memory: 60, policy: 1 },
+    defaults: { comm: 'trails', scouts: 2, curiosity: 0.15, memory: 60, policy: 1, range: 12 },
     build(g) {
       const r = g.rand;
       g.setBase(4 + ((r() * 3) | 0), 6 + ((r() * 16) | 0));

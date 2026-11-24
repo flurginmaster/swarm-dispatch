@@ -9,6 +9,9 @@
   --mute: #7f95a0;
   --scout: #f2c14e;
   --hauler: #7cc4ff;
+  /* An empty hauler heading out on a trail or a radio call. */
+  --lead: #c792ff;
+  --radio: #c792ff;
   --ore: #e5803c;
   --trail: #2fd6b8;
   --danger: #ff6464;

@@ -1,5 +1,10 @@
 import { DIRS, H, RADIO_COST, TPS, W, bfs, canStep, dirIndex, idx, inBounds, mulberry32, visionOffsets } from './grid';
-import type { Agent, Config, Deposit, DepositSpec, Level, LogKind, MapBuilder, Role, Sim } from './types';
+import type { Agent, Config, Deposit, DepositSpec, Level, LogKind, MapBuilder, Report, Role, Sim } from './types';
+
+/** Agents repeat their first-hand radio news every this many ticks. */
+export const RADIO_REPEAT = 10;
+/** How long a broadcast ring stays on the map, in ticks. */
+export const PING_TICKS = 8;
 
 /** Map the 0..100 trail-memory slider to a per-tick scent multiplier (half-life about 4.6 s to 139 s). */
 export const decayOf = (memory: number) => 0.985 + (memory / 100) * 0.0145;
@@ -52,7 +57,8 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     ph: new Float32Array(W * H),
     seen: new Uint8Array(W * H),
     free: new Uint8Array(W * H),
-    board: [],
+    pings: [],
+    unheard: 0,
     log: [],
     logV: 0,
     tick: 0,
@@ -88,7 +94,7 @@ function addDeposit(s: Sim, d: DepositSpec) {
   }
   s.deposits.push({
     ...d, id: s.deposits.length + 1, amt0: d.amt, dots,
-    seen: false, posted: false, reported: false, lastRecruit: -1e9, field: null, claims: 0,
+    seen: false, announced: false, lastRecruit: -1e9, field: null, claims: 0,
   });
   rebuildFree(s);
 }
@@ -121,12 +127,6 @@ export function syncFleet(s: Sim) {
     while (list.length > want[role]) removeAgent(s, list.pop()!);
     while (list.length < want[role]) list.push(spawn(s, role));
   }
-  if (s.cfg.comm === 'radio')
-    for (const d of s.deposits)
-      if (d.seen && d.amt > 0 && !d.posted) {
-        d.posted = true;
-        s.board.push(d);
-      }
 }
 
 /** Change rules mid-run. The fleet is rebuilt to match the new budget split. */
@@ -143,6 +143,7 @@ function spawn(s: Sim, role: Role): Agent {
     id: s.nextId++, role, n: ++s.counters[role], x, y, rx: x, ry: y,
     heading: (s.rand() * 8) | 0, state: role === 'scout' ? 'explore' : 'seek',
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, onTrail: false,
+    lead: null, known: new Map(),
   };
   s.agents.push(a);
   s.byId.set(a.id, a);
@@ -185,21 +186,59 @@ function senseSites(s: Sim, a: Agent) {
   for (const d of s.deposits) {
     if (Math.hypot(a.x - d.x, a.y - d.y) > vr + d.r) continue;
     d.seen = true;
-    if (d.amt <= 0) {
-      d.reported = true;
-      continue;
+    const has = d.amt > 0;
+    const before = a.known.get(d);
+    const rep: Report = { has, t: s.tick, first: true };
+    a.known.set(d, rep);
+    // Radio news goes out the moment an agent sees something new; repeats happen in step().
+    if (s.cfg.comm === 'radio' && (!before || !before.first || before.has !== has)) {
+      const heard = broadcast(s, a, d, rep);
+      if (has && !d.announced) {
+        d.announced = true;
+        if (!heard) s.unheard++;
+        note(
+          s, agentLabel(a),
+          heard
+            ? `radioed ${d.amt} ore at (${d.x},${d.y}). ${heard} in range heard it`
+            : `found ${d.amt} ore at (${d.x},${d.y}), but nobody was in radio range`,
+          a.role === 'scout' ? 's' : 'h',
+        );
+      }
     }
-    if (s.cfg.comm === 'radio' && !d.posted) {
-      d.posted = true;
-      s.board.push(d);
-      note(s, agentLabel(a), `posted ${d.amt} ore at (${d.x},${d.y}) to the board`, a.role === 'scout' ? 's' : 'h');
-    }
+    if (!has) continue;
     if (a.role === 'scout' && s.cfg.comm === 'trails' && a.state !== 'recruit' && s.tick - d.lastRecruit > 300) {
       a.state = 'recruit';
       d.lastRecruit = s.tick;
       note(s, agentLabel(a), `found ${d.amt} ore at (${d.x},${d.y}), walking it home as a trail`, 's');
     }
   }
+}
+
+/**
+ * Send one first-hand report to every agent within radio range. Listeners keep whichever
+ * report is newer, and never pass it on. Returns how many listeners learned something new.
+ */
+function broadcast(s: Sim, a: Agent, d: Deposit, rep: Report): number {
+  const r2 = s.cfg.range * s.cfg.range;
+  let reached = 0;
+  for (const b of s.agents) {
+    if (b === a || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
+    const old = b.known.get(d);
+    if (old && old.t >= rep.t) continue;
+    if (!old || old.has !== rep.has) reached++;
+    b.known.set(d, { has: rep.has, t: rep.t, first: false });
+  }
+  if (reached) s.pings.push({ x: a.x, y: a.y, t: s.tick });
+  return reached;
+}
+
+/** Each agent repeats its own sightings on a fixed beat, staggered by id. */
+function radioRepeats(s: Sim) {
+  for (const a of s.agents) {
+    if ((s.tick + a.id) % RADIO_REPEAT) continue;
+    for (const [d, rep] of a.known) if (rep.first) broadcast(s, a, d, rep);
+  }
+  s.pings = s.pings.filter((p) => s.tick - p.t < PING_TICKS);
 }
 
 // ---------------------------------------------------------------- movement
@@ -365,6 +404,7 @@ function dropTarget(a: Agent) {
   const d = a.target;
   release(a);
   a.target = null;
+  a.lead = null;
   if (d && a.mem === d) a.mem = null;
 }
 
@@ -374,35 +414,42 @@ function validTarget(s: Sim, a: Agent): boolean {
   if (!d) return false;
   if (d.amt > 0) return true;
   const near = Math.hypot(a.x - d.x, a.y - d.y) <= vision(a) + d.r;
-  if (near || (s.cfg.comm === 'radio' && d.reported)) {
+  if (near || (s.cfg.comm === 'radio' && a.known.get(d)?.has === false)) {
     dropTarget(a);
     return false;
   }
   return true;
 }
 
+/** Claims are capped so a whole fleet doesn't pile onto one small deposit. */
+const MAX_CLAIMS = 5;
+
 function chooseTarget(s: Sim, a: Agent) {
   if (s.cfg.comm === 'radio') {
-    s.board = s.board.filter((d) => !(d.amt <= 0 && d.reported));
+    // Only news this hauler has actually heard (or seen) counts.
     let best: Deposit | null = null;
+    let bestRep: Report | null = null;
     let bv = Infinity;
-    for (const d of s.board) {
-      if (d.amt <= 0 || d.claims >= Math.min(d.amt, 5)) continue;
+    for (const [d, rep] of a.known) {
+      if (!rep.has || d.claims >= MAX_CLAIMS) continue;
       const v = s.distBase[idx(d.x, d.y)];
       if (v < bv) {
         bv = v;
         best = d;
+        bestRep = rep;
       }
     }
-    if (best) {
+    if (best && bestRep) {
       best.claims++;
       a.claim = best;
       a.target = best;
+      a.lead = bestRep.first ? null : 'radio';
       return;
     }
   }
   if (a.mem && a.mem.amt > 0) {
     a.target = a.mem;
+    a.lead = null;
     return;
   }
   let best: Deposit | null = null;
@@ -415,7 +462,11 @@ function chooseTarget(s: Sim, a: Agent) {
       best = d;
     }
   }
-  if (best) a.target = best;
+  if (best) {
+    a.target = best;
+    // A hauler that sniffed its way here is still on the trail's lead until it loads up.
+    a.lead = a.lead === 'trail' ? 'trail' : null;
+  }
 }
 
 /** Follow the strongest scent that leads away from base. Clears dead-end trails. */
@@ -435,6 +486,7 @@ function followTrail(s: Sim, a: Agent): boolean {
     const res = tryMove(s, a, best[0], best[1]);
     if (res.ok) {
       a.onTrail = true;
+      a.lead = 'trail';
       a.blocked = 0;
       a.heading = dirIndex(best[0], best[1]);
     } else handleBlocked(s, a, res.blocker);
@@ -442,6 +494,7 @@ function followTrail(s: Sim, a: Agent): boolean {
   }
   if (!best && a.onTrail) {
     a.onTrail = false;
+    a.lead = null;
     for (let y = a.y - 2; y <= a.y + 2; y++) for (let x = a.x - 2; x <= a.x + 2; x++) if (inBounds(x, y)) s.ph[idx(x, y)] = 0;
   }
   return false;
@@ -453,6 +506,7 @@ function actHauler(s: Sim, a: Agent) {
     if (d && d.amt > 0) {
       d.amt--;
       a.carry = 1;
+      a.lead = null;
       a.mem = d;
       release(a);
       a.target = null;
@@ -492,6 +546,7 @@ function actHauler(s: Sim, a: Agent) {
     a.cd = 3;
     return;
   }
+  if (!a.onTrail) a.lead = null;
   const r = s.rand();
   if (r < 0.5) a.heading = (a.heading + (s.rand() < 0.5 ? 1 : 7)) % 8;
   else if (r < 0.56) a.heading = (s.rand() * 8) | 0;
@@ -514,6 +569,8 @@ export function step(s: Sim) {
     const v = s.ph[i];
     if (v > 0) s.ph[i] = v * d < 0.02 ? 0 : v * d;
   }
+  if (s.cfg.comm === 'radio') radioRepeats(s);
+  else if (s.pings.length) s.pings = [];
   // Shuffle the acting order so no agent always moves first.
   const order = s.agents.slice();
   for (let i = order.length - 1; i > 0; i--) {
@@ -574,6 +631,8 @@ export function debrief(s: Sim): string[] {
   if (c.comm === 'trails' && c.memory > 80 && s.deposits.some((d) => d.amt <= 0))
     tips.push('Long trail memory keeps pointing haulers at deposits that are already empty.');
   if (c.comm === 'radio' && c.scouts === 0) tips.push('Radio with no scouts only works once a hauler stumbles on something.');
+  if (c.comm === 'radio' && s.unheard >= 2)
+    tips.push(`${s.unheard} finds were radioed with nobody in range to hear them. A longer radio range reaches more of the fleet.`);
   if (s.over === 'lose' && !tips.length)
     tips.push(`You were ${s.quota - s.delivered} ore short. Try a different mix of scouts and haulers.`);
   if (s.over === 'win' && !tips.length)
