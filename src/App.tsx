@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { LEVELS } from './sim';
+import { LEVELS, atDefaults } from './sim';
 import { useGame } from './game/useGame';
 import type { Speed } from './game/useGame';
 import { MissionBar } from './components/MissionBar';
@@ -67,6 +67,12 @@ export default function App() {
             </div>
             <button type="button" className="btn" onClick={g.reset}>
               Reset map
+            </button>
+            <button
+              type="button" className="btn" onClick={g.resetSettings} disabled={atDefaults(sim)}
+              title="Put every rule back to this mission's defaults. Otherwise your rules carry over between runs."
+            >
+              Reset settings
             </button>
             <span className="hint">Rules can be changed while it runs. Click an agent to see what it is thinking. Scroll or pinch to zoom.</span>
           </div>

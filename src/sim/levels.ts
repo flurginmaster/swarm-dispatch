@@ -1,4 +1,4 @@
-import { UNREACHED } from './grid';
+﻿import { UNREACHED } from './grid';
 import type { Level, MapBuilder } from './types';
 
 export const LEVELS: Level[] = [
@@ -11,7 +11,7 @@ export const LEVELS: Level[] = [
     quota: 38,
     time: 100,
     budget: 12,
-    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12 },
+    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10 },
     build(g) {
       g.setBase(5, 14);
       g.blob(14, 6, 2); g.blob(15, 22, 3); g.blob(24, 18, 2); g.blob(26, 8, 2); g.blob(36, 20, 3); g.blob(38, 6, 2);
@@ -27,7 +27,7 @@ export const LEVELS: Level[] = [
     quota: 42,
     time: 105,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10 },
     build(g) {
       g.setBase(4, 14);
       g.blob(12, 8, 3); g.blob(14, 20, 3); g.blob(24, 10, 2); g.blob(28, 20, 3); g.blob(34, 12, 2); g.blob(20, 14, 2);
@@ -43,7 +43,7 @@ export const LEVELS: Level[] = [
     quota: 40,
     time: 170,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12, hops: 0, spacing: 10 },
     build(g) {
       g.setBase(5, 14);
       g.rect(20, 0, 23, 27); g.carve(20, 14, 23, 14);
@@ -60,7 +60,7 @@ export const LEVELS: Level[] = [
     quota: 76,
     time: 130,
     budget: 16,
-    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12 },
+    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10 },
     events: [
       { t: 500, x: 6, y: 4, r: 2, amt: 26 },
       { t: 850, x: 40, y: 24, r: 2, amt: 26 },
@@ -69,6 +69,33 @@ export const LEVELS: Level[] = [
       g.setBase(22, 14);
       g.blob(12, 10, 2); g.blob(32, 10, 2); g.blob(12, 19, 2); g.blob(32, 19, 2); g.blob(22, 7, 2); g.blob(22, 21, 2);
       g.dep(34, 14, 2, 12); g.dep(10, 14, 2, 12); g.dep(22, 25, 2, 12);
+    },
+  },
+  {
+    id: 'echo-canyon',
+    name: 'Echo Canyon',
+    concept: 'Networks and relays',
+    goal: 'Deliver 60 ore. The rich deposits lie deep in a winding canyon, far beyond radio range of base.',
+    brief: 'A radio only reaches so far, and by default nobody repeats news they only heard. Let agents pass it on with relay hops, and watch how far one sighting travels.',
+    quota: 60,
+    time: 175,
+    budget: 20,
+    size: 'medium',
+    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10 },
+    build(g) {
+      g.rect(0, 0, g.w - 1, g.h - 1);
+      g.setBase(5, 21);
+      g.carve(1, 15, 10, 27); // base chamber
+      g.carve(10, 20, 20, 22); // first passage
+      g.carve(19, 14, 28, 28); // first chamber
+      g.carve(22, 4, 25, 14); g.carve(8, 3, 25, 7); // a dead-end gallery to the north-west
+      g.carve(28, 18, 38, 20); // second passage
+      g.carve(37, 11, 49, 26); // far chamber
+      g.carve(43, 26, 46, 31); g.carve(34, 31, 58, 39); // down to the deepest chamber
+      g.carve(49, 14, 60, 16); g.carve(56, 4, 63, 16); // a side cave to the east
+      g.blob(24, 24, 1); g.blob(43, 21, 1); g.blob(40, 35, 1); g.blob(52, 34, 1);
+      g.dep(25, 17, 1, 6); g.dep(12, 5, 1, 6);
+      g.dep(45, 15, 2, 26); g.dep(50, 36, 2, 26); g.dep(60, 8, 1, 14);
     },
   },
   {
@@ -81,7 +108,7 @@ export const LEVELS: Level[] = [
     quota: 0,
     time: 140,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10 },
     build: randomMap,
   },
   {
@@ -91,11 +118,12 @@ export const LEVELS: Level[] = [
     random: true,
     size: 'large',
     goal: 'A random map four times the size, with a fleet to match. Deliver about half of all the ore.',
-    brief: 'Zoom with the wheel or a pinch, drag to pan, and click an agent then Follow to ride along. Watch the patterns that only show up at scale.',
+    brief: 'Zoom with the wheel or a pinch, drag to pan, and click an agent then Follow to ride along. Beacons are here too: with radio on, they walk out, plant themselves and relay. Watch the patterns that only show up at scale.',
     quota: 0,
     time: 260,
     budget: 52,
-    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16 },
+    roles: ['scout', 'hauler', 'beacon'],
+    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16, hops: 0, spacing: 10 },
     build: randomMap,
   },
 ];

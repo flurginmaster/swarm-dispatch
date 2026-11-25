@@ -1,13 +1,18 @@
-import type { CSSProperties } from 'react';
-import { FILLER, RADIO_COST, ROLES, ROLE_LIST, agentLabel, fleetPlan, fleetSize, vision } from '../sim';
-import type { Comm, Config, Level, Policy, Report, Role, Sim } from '../sim';
+import type { CSSProperties, ReactNode } from 'react';
+import { FILLER, RADIO_COST, ROLES, ROLE_LIST, agentLabel, fleetPlan, fleetSize, rolesOf, vision } from '../sim';
+import type { Agent, Comm, Config, Level, Policy, Report, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
 const COMM_NOTE: Record<Comm, string> = {
   silent: 'No sharing. Each agent only knows what it has seen and remembers its own last deposit.',
-  trails: 'Haulers leave a scent on the way home and scouts walk their finds back. Others follow it outward. The scent fades.',
-  radio: `Agents radio what they see to anyone within range, and repeat it every second. Nobody relays news they only heard. Costs ${RADIO_COST} fleet slots.`,
+  trails: 'A scout that spots ore goes to it, then walks home laying a scent. Haulers lay scent on the way home too. Others follow it outward. The scent fades.',
+  radio: `Agents radio what they see to anyone within range, and repeat it every second. Costs ${RADIO_COST} fleet slots.`,
 };
+
+const HOPS_NOTE = (h: number) =>
+  h === 0
+    ? 'Nobody passes on news they only heard. A sighting reaches only the agents in range of whoever saw it.'
+    : `Agents pass on what they hear, up to ${h} ${h === 1 ? 'time' : 'times'}. News reaches farther, but a relayed report can be out of date by the time it lands.`;
 
 const LEAD_TEXT = {
   trail: 'following a trail out',
@@ -17,7 +22,7 @@ const LEAD_TEXT = {
 const POLICY_NOTE: Record<Policy, string> = {
   0: 'Wait for the cell to clear, however long it takes. Two agents facing each other will wait forever.',
   1: 'After a short wait, step to a random free cell and try again. Slow and messy, but nothing locks up.',
-  2: 'Loaded haulers outrank empty haulers, which outrank scouts. When two meet head-on, the lower rank gives way.',
+  2: 'Loaded haulers outrank empty haulers, which outrank scouts and beacons. When two meet head-on, the lower rank gives way.',
 };
 
 const STATE_TEXT: Record<string, string> = {
@@ -25,18 +30,25 @@ const STATE_TEXT: Record<string, string> = {
   return: 'hauling ore home',
   mining: 'loading ore',
   explore: 'exploring the dark',
+  verify: 'heading in to check a find',
   recruit: 'walking a find home, laying a trail',
+  deploy: 'walking out to plant itself',
+  planted: 'planted, relaying radio',
 };
 
 function knownText(known: Map<unknown, Report>) {
   let seen = 0;
   let heard = 0;
-  for (const r of known.values()) if (r.has) r.first ? seen++ : heard++;
-  if (!seen && !heard) return 'no deposits';
-  return [seen && `${seen} seen`, heard && `${heard} heard on radio`].filter(Boolean).join(', ');
+  let relayed = 0;
+  for (const r of known.values()) if (r.has) r.first ? seen++ : r.hop ? relayed++ : heard++;
+  if (!seen && !heard && !relayed) return 'no deposits';
+  return [seen && `${seen} seen`, heard && `${heard} heard first-hand`, relayed && `${relayed} passed along`]
+    .filter(Boolean)
+    .join(', ');
 }
 
-const plural =(n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const capitalize = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
 export function BriefPanel({ level }: { level: Level }) {
   return (
@@ -54,6 +66,18 @@ interface ConfigProps {
   configure: (patch: Partial<Config>) => void;
 }
 
+/** A control the mission has fixed: shown greyed out, with a note saying so. */
+function Ctl({ fixed, dim, children }: { fixed?: boolean; dim?: boolean; children: ReactNode }) {
+  return (
+    <div className={`ctl${fixed ? ' fixed' : dim ? ' dim' : ''}`} aria-disabled={fixed || undefined}>
+      {children}
+      {fixed && <div className="fixed-note">FIXED BY THIS MISSION</div>}
+    </div>
+  );
+}
+
+const isFixed = (sim: Sim, key: keyof Settings) => sim.level.fixed?.[key] !== undefined;
+
 /** Above this budget, one square per slot gets too busy and a proportional bar reads better. */
 const PIP_LIMIT = 24;
 
@@ -61,19 +85,21 @@ export function FleetPanel({ sim, configure }: ConfigProps) {
   const c = sim.cfg;
   const fs = fleetSize(sim);
   const plan = fleetPlan(sim);
+  const roles = ROLE_LIST.filter((d) => rolesOf(sim.level).includes(d.role));
   const radio = c.comm === 'radio' ? RADIO_COST : 0;
   const slots: { key: string; slots: number }[] = [
-    ...ROLE_LIST.map((d) => ({ key: d.role, slots: plan[d.role] * d.cost })),
+    ...roles.map((d) => ({ key: d.role, slots: plan[d.role] * d.cost })),
     { key: 'radio', slots: radio },
   ];
-  const adjustable = ROLE_LIST.filter((d) => d.role !== FILLER);
+  const adjustable = roles.filter((d) => d.role !== FILLER);
   // The most of one type the budget allows, given what the other types already use.
   const maxFor = (role: Role) => {
     const def = ROLES[role];
     const others = adjustable.reduce((sum, d) => sum + (d.role === role ? 0 : plan[d.role] * d.cost), 0);
     return Math.floor((fs - ROLES[FILLER].cost - others) / def.cost);
   };
-  const total = ROLE_LIST.reduce((sum, d) => sum + plan[d.role], 0);
+  const total = roles.reduce((sum, d) => sum + plan[d.role], 0);
+  const beacons = roles.some((d) => d.role === 'beacon');
   return (
     <section className="panel">
       <h3>
@@ -93,7 +119,7 @@ export function FleetPanel({ sim, configure }: ConfigProps) {
         </div>
       )}
       <div className="legend">
-        {ROLE_LIST.map((d) => (
+        {roles.map((d) => (
           <span key={d.role} style={{ '--c': `var(--${d.role})` } as CSSProperties}>
             {d.name}s: {d.blurb}
           </span>
@@ -112,66 +138,101 @@ export function FleetPanel({ sim, configure }: ConfigProps) {
           />
         </div>
       ))}
+      {beacons && (
+        <Ctl dim={!plan.beacon || c.comm !== 'radio'} fixed={isFixed(sim, 'spacing')}>
+          <div className="row">
+            <label htmlFor="spacing">Beacon spacing</label>
+            <b>{c.spacing} cells</b>
+          </div>
+          <input
+            type="range" id="spacing" min={4} max={24} step={1} value={c.spacing} disabled={isFixed(sim, 'spacing')}
+            onChange={(e) => configure({ spacing: Number(e.target.value) })}
+          />
+          <div className="note">
+            {c.spacing > c.range
+              ? `Wider than radio range (${c.range}), so each beacon will be out of earshot of the last.`
+              : 'Each beacon plants this far from the base and from the beacons it can hear.'}
+          </div>
+        </Ctl>
+      )}
       <div className="note">
-        {total} agents in total: {ROLE_LIST.map((d) => plural(plan[d.role], d.name)).join(', ')}.
+        {total} agents in total: {roles.map((d) => plural(plan[d.role], d.name)).join(', ')}.
         {radio > 0 && ` Radio takes ${RADIO_COST} of the budget.`}
       </div>
     </section>
   );
 }
 
-const capitalize = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
-
 export function CommsPanel({ sim, configure }: ConfigProps) {
   const c = sim.cfg;
   const memLabel = c.memory < 34 ? 'short' : c.memory < 67 ? 'medium' : 'long';
+  const commFixed = isFixed(sim, 'comm');
   return (
     <section className="panel">
       <h3>
         <em>B</em>How they share news
       </h3>
-      <Segmented<Comm>
-        label="Communication"
-        value={c.comm}
-        onChange={(comm) => configure({ comm })}
-        options={[
-          { value: 'silent', label: 'Silent' },
-          { value: 'trails', label: 'Trails' },
-          { value: 'radio', label: `Radio −${RADIO_COST}` },
-        ]}
-      />
+      <div className={commFixed ? 'fixed' : undefined}>
+        <Segmented<Comm>
+          label="Communication"
+          value={c.comm}
+          disabled={commFixed}
+          onChange={(comm) => configure({ comm })}
+          options={[
+            { value: 'silent', label: 'Silent' },
+            { value: 'trails', label: 'Trails' },
+            { value: 'radio', label: `Radio −${RADIO_COST}` },
+          ]}
+        />
+      </div>
+      {commFixed && <div className="fixed-note">FIXED BY THIS MISSION</div>}
       <div className="note">{COMM_NOTE[c.comm]}</div>
-      <div className={`ctl${c.comm === 'trails' ? '' : ' dim'}`}>
+      <Ctl dim={c.comm !== 'trails'} fixed={isFixed(sim, 'memory')}>
         <div className="row">
           <label htmlFor="mem">Trail memory</label>
           <b>{memLabel}</b>
         </div>
         <input
-          type="range" id="mem" min={0} max={100} step={1} value={c.memory}
+          type="range" id="mem" min={0} max={100} step={1} value={c.memory} disabled={isFixed(sim, 'memory')}
           onChange={(e) => configure({ memory: Number(e.target.value) })}
         />
-      </div>
-      <div className={`ctl${c.comm === 'radio' ? '' : ' dim'}`}>
+      </Ctl>
+      <Ctl dim={c.comm !== 'radio'} fixed={isFixed(sim, 'range')}>
         <div className="row">
           <label htmlFor="range">Radio range</label>
           <b>{c.range} cells</b>
         </div>
         <input
-          type="range" id="range" min={3} max={30} step={1} value={c.range}
+          type="range" id="range" min={3} max={30} step={1} value={c.range} disabled={isFixed(sim, 'range')}
           onChange={(e) => configure({ range: Number(e.target.value) })}
         />
-      </div>
-      <div className="ctl">
+      </Ctl>
+      <Ctl dim={c.comm !== 'radio'} fixed={isFixed(sim, 'hops')}>
+        <div className="row">
+          <span>Relay hops</span>
+          <b>{c.hops}</b>
+        </div>
+        <Segmented<number>
+          label="Relay hops"
+          value={c.hops}
+          disabled={isFixed(sim, 'hops')}
+          onChange={(hops) => configure({ hops })}
+          options={[0, 1, 2, 3, 4].map((h) => ({ value: h, label: String(h) }))}
+        />
+        <div className="note">{HOPS_NOTE(c.hops)}</div>
+      </Ctl>
+      <Ctl fixed={isFixed(sim, 'curiosity')}>
         <div className="row">
           <label htmlFor="cur">Curiosity</label>
           <b>{Math.round(c.curiosity * 100)}%</b>
         </div>
         <input
           type="range" id="cur" min={0} max={60} step={1} value={Math.round(c.curiosity * 100)}
+          disabled={isFixed(sim, 'curiosity')}
           onChange={(e) => configure({ curiosity: Number(e.target.value) / 100 })}
         />
         <div className="note">Chance a hauler ignores a lead and wanders instead.</div>
-      </div>
+      </Ctl>
     </section>
   );
 }
@@ -198,6 +259,16 @@ export function PolicyPanel({ sim, configure }: ConfigProps) {
   );
 }
 
+/** What the agent is heading for, in its own terms: only what it has seen or heard. */
+function targetText(a: Agent) {
+  if (a.target) {
+    const how = a.state === 'verify' ? 'checking ore it spotted at' : 'deposit at';
+    return `${how} (${a.target.x},${a.target.y})`;
+  }
+  if (a.mem && a.known.get(a.mem)?.has !== false) return `remembers (${a.mem.x},${a.mem.y})`;
+  return 'none';
+}
+
 export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | null }) {
   const a = selectedId != null ? sim.byId.get(selectedId) : undefined;
   if (!a) {
@@ -210,11 +281,6 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
       </section>
     );
   }
-  const target = a.target
-    ? `deposit at (${a.target.x},${a.target.y})`
-    : a.mem && a.mem.amt > 0
-      ? `remembers (${a.mem.x},${a.mem.y})`
-      : 'none';
   return (
     <section className="panel inspect">
       <h3>
@@ -233,7 +299,7 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
         <dt>Carrying</dt>
         <dd>{a.carry ? `${a.carry} ore` : 'nothing'}</dd>
         <dt>Target</dt>
-        <dd>{target}</dd>
+        <dd>{targetText(a)}</dd>
         <dt>Waiting</dt>
         <dd>{a.blocked ? `${a.blocked} ticks` : 'no'}</dd>
         <dt>Sees</dt>

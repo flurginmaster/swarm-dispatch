@@ -1,4 +1,4 @@
-import { DIRS, PING_TICKS, vision } from '../sim';
+﻿import { DIRS, PING_TICKS, vision } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -9,6 +9,7 @@ export interface Palette {
   rock: string;
   scout: string;
   hauler: string;
+  beacon: string;
   ore: string;
   trail: string;
   danger: string;
@@ -25,16 +26,17 @@ export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (n: string) => css.getPropertyValue(n).trim();
   return {
-    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), scout: v('--scout'), hauler: v('--hauler'),
+    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'),
   };
 }
 
 /** How each agent type is drawn. New agent types add a shape here. */
-const SHAPES: Record<Role, 'triangle' | 'circle'> = {
+const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond'> = {
   scout: 'triangle',
   hauler: 'circle',
+  beacon: 'diamond',
 };
 
 const TAU = Math.PI * 2;
@@ -94,7 +96,7 @@ function rgb(hex: string): [number, number, number] {
 }
 
 const agentColor = (a: Agent, P: Palette) =>
-  a.carry ? P.ore : a.role === 'scout' ? P.scout : a.lead ? P.lead : P.hauler;
+  a.carry ? P.ore : a.role !== 'hauler' ? P[a.role] : a.lead ? P.lead : P.hauler;
 
 /** Draw one frame. Also eases each agent's render position toward its cell. */
 export function drawMap(
@@ -198,6 +200,27 @@ export function drawMap(
   }
   cx.globalAlpha = 1;
 
+  // The beacon network: a line between planted beacons close enough to hear each other.
+  const posts = s.agents.filter((a) => a.state === 'planted');
+  if (posts.length) {
+    const r2 = s.cfg.range * s.cfg.range;
+    cx.strokeStyle = P.beacon;
+    cx.lineWidth = 1;
+    cx.globalAlpha = s.cfg.comm === 'radio' ? 0.45 : 0.15;
+    cx.setLineDash([2, 3]);
+    cx.beginPath();
+    for (let i = 0; i < posts.length; i++)
+      for (let j = i + 1; j < posts.length; j++) {
+        const [a, b] = [posts[i], posts[j]];
+        if ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 > r2) continue;
+        cx.moveTo((a.x + 0.5) * c, (a.y + 0.5) * c);
+        cx.lineTo((b.x + 0.5) * c, (b.y + 0.5) * c);
+      }
+    cx.stroke();
+    cx.setLineDash([]);
+    cx.globalAlpha = 1;
+  }
+
   // Agents.
   for (const a of s.agents) {
     a.rx += (a.x - a.rx) * 0.3;
@@ -231,6 +254,24 @@ export function drawMap(
       cx.closePath();
       cx.fill();
       cx.restore();
+    } else if (SHAPES[a.role] === 'diamond') {
+      const k = c * 0.42;
+      cx.fillStyle = P[a.role];
+      cx.beginPath();
+      cx.moveTo(px, py - k);
+      cx.lineTo(px + k, py);
+      cx.lineTo(px, py + k);
+      cx.lineTo(px - k, py);
+      cx.closePath();
+      cx.fill();
+      if (a.state === 'planted') {
+        // A planted beacon gets a mast ring, so the network's posts read at a glance.
+        cx.strokeStyle = P[a.role];
+        cx.lineWidth = 1;
+        cx.beginPath();
+        cx.arc(px, py, c * 0.7, 0, TAU);
+        cx.stroke();
+      }
     } else {
       cx.fillStyle = a.lead && !a.carry ? P.lead : P[a.role];
       cx.beginPath();

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LEVELS, TPS, applyConfig, createSim, decayOf, levelSeed, starsFor, step } from '../sim';
-import type { Config, Sim } from '../sim';
-import { loadStars, saveStars } from './storage';
+import { LEVELS, TPS, applyConfig, createSim, levelSeed, settingsOf, starsFor, step, withDefaults } from '../sim';
+import type { Config, Settings, Sim } from '../sim';
+import { loadSettings, loadStars, saveSettings, saveStars } from './storage';
 
 export type Speed = 1 | 2 | 4 | 8;
 /** Max sim steps per animation frame, so a slow frame cannot snowball. */
@@ -9,18 +9,20 @@ const MAX_STEPS_PER_FRAME = 12;
 /** How often the panels re-render while the sim runs. */
 const UI_REFRESH_MS = 120;
 
-function buildSim(levelIndex: number, seed: number): Sim {
+/** A fresh run of a mission, on the rules last used there (or its defaults the first time). */
+function buildSim(levelIndex: number, seed: number, saved: Record<string, Partial<Settings>>): Sim {
   const level = LEVELS[levelIndex];
-  const d = level.defaults;
-  return createSim(level, { ...d, decay: decayOf(d.memory) }, seed);
+  return createSim(level, withDefaults(level, saved[level.id]), seed);
 }
 
 const seedFor = (levelIndex: number) =>
   LEVELS[levelIndex].random ? (Math.random() * 1e9) | 0 : levelSeed(levelIndex);
 
 export function useGame() {
+  const settingsRef = useRef<Record<string, Partial<Settings>> | null>(null);
+  settingsRef.current ??= loadSettings();
   const simRef = useRef<Sim | null>(null);
-  if (simRef.current === null) simRef.current = buildSim(0, seedFor(0));
+  if (simRef.current === null) simRef.current = buildSim(0, seedFor(0), settingsRef.current);
 
   const [levelIndex, setLevelIndex] = useState(0);
   const [running, setRunning] = useState(false);
@@ -84,7 +86,7 @@ export function useGame() {
   const loadLevel = useCallback(
     (i: number, freshSeed = true) => {
       const seed = freshSeed || LEVELS[i].random ? seedFor(i) : levelSeed(i);
-      simRef.current = buildSim(i, seed);
+      simRef.current = buildSim(i, seed, settingsRef.current!);
       setLevelIndex(i);
       setRunning(false);
       setSelectedId(null);
@@ -110,13 +112,33 @@ export function useGame() {
     setRunning(true);
   }, [levelIndex, loadLevel]);
 
+  // Every change is remembered for this mission, so Try again and mission switches keep it.
+  const remember = useCallback((s: Sim, settings: Settings | null) => {
+    const all = { ...settingsRef.current! };
+    if (settings) all[s.level.id] = settings;
+    else delete all[s.level.id];
+    settingsRef.current = all;
+    saveSettings(all);
+  }, []);
+
   const configure = useCallback(
     (patch: Partial<Config>) => {
-      applyConfig(simRef.current!, patch);
+      const s = simRef.current!;
+      applyConfig(s, patch);
+      remember(s, settingsOf(s.cfg));
       refresh();
     },
-    [refresh],
+    [refresh, remember],
   );
+
+  /** Back to the mission's own rules. Applies at once, even mid-run. */
+  const resetSettings = useCallback(() => {
+    const s = simRef.current!;
+    const d = s.level.defaults;
+    applyConfig(s, { ...d, crew: { ...d.crew } });
+    remember(s, null);
+    refresh();
+  }, [refresh, remember]);
 
   const select = useCallback(
     (id: number | null) => {
@@ -141,6 +163,7 @@ export function useGame() {
     retry,
     setSpeed,
     configure,
+    resetSettings,
     select,
     closeDebrief: () => setDebriefOpen(false),
   };

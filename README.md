@@ -2,15 +2,18 @@
 
 A browser game about multiagent systems. You never move a unit: you set the rules an autonomous fleet follows, then watch what the group does with them.
 
-A fleet of scouts and haulers works a fogged 44 × 28 grid to bring ore back to base before a storm hits. Each agent only knows what it can see. You choose:
+A fleet of scouts and haulers works a fogged grid to bring ore back to base before a storm hits. Each agent only acts on what it has seen or heard: it targets deposits it has a report of, plans routes around rock the fleet has seen (unseen ground counts as open until someone looks), and judges crowding from the destinations it can hear on the radio. You choose:
 
-- **Fleet mix:** a fixed budget split between scouts (fast, see 7 cells, carry nothing) and haulers (carry ore, see 2 cells).
-- **How they share news:** Silent, Trails (a fading scent laid on the way home), or Radio (first-hand sightings reach only agents within radio range, costs 3 fleet slots).
-- **Radio range:** how far a broadcast carries. Nobody relays news they only heard.
+- **Fleet mix:** a fixed budget split between scouts (fast, see 7 cells, carry nothing), haulers (carry ore, see 2 cells) and, where a mission offers them, beacons.
+- **How they share news:** Silent, Trails (a fading scent; a scout that spots ore walks to it, then lays the trail home from there), or Radio (sightings reach only agents within radio range, costs 3 fleet slots).
+- **Radio range and relay hops:** how far a broadcast carries, and how many times agents may pass on news they only heard.
+- **Beacons and spacing:** beacons walk out toward the farthest news, plant themselves a set distance past the last beacon they passed, and relay everything they hear.
 - **Trail memory and curiosity:** how long scent lasts, and how often a hauler ignores a lead.
 - **Right of way:** Stubborn, Shuffle or Priority, for when agents block each other.
 
-On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead.
+Your settings are remembered per mission, across Try again, mission switches and reloads. **Reset settings** puts a mission back to its own defaults.
+
+On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds; planted ones get a ring, and dotted lines join beacons close enough to hear each other.
 
 | Mission | Idea it teaches |
 | --- | --- |
@@ -18,8 +21,9 @@ On the map, an empty hauler turns violet while it heads out on a lead (a trail o
 | Needle Field | Stigmergy vs. broadcast |
 | The Gap | Coordination and deadlock |
 | Running Dry | Adapting to change |
+| Echo Canyon | Networks and relays: far finds only reach base if agents pass news on |
 | Free Play | Emergence, on a random map |
-| Sandbox | Emergence at scale: a large random map with 52 agents |
+| Sandbox | Emergence at scale: a large random map with 52 agents, beacons included |
 
 Maps come in four sizes (44 × 28 up to 132 × 84 cells), set per mission. Scroll or pinch to zoom, drag to pan, click the minimap to jump, and select an agent then press Follow to ride along.
 

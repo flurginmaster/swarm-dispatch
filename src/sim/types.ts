@@ -1,12 +1,12 @@
 import type { Grid, MapSize } from './grid';
 
-export type Role = 'scout' | 'hauler';
+export type Role = 'scout' | 'hauler' | 'beacon';
 export type Comm = 'silent' | 'trails' | 'radio';
 /** 0 = Stubborn, 1 = Shuffle, 2 = Priority */
 export type Policy = 0 | 1 | 2;
-export type AgentState = 'explore' | 'recruit' | 'seek' | 'mining' | 'return';
+export type AgentState = 'explore' | 'verify' | 'recruit' | 'seek' | 'mining' | 'return' | 'deploy' | 'planted';
 export type Outcome = 'win' | 'lose' | null;
-export type LogKind = 's' | 'h' | 'w' | 'g';
+export type LogKind = 's' | 'h' | 'w' | 'g' | 'b';
 
 /** How many of each non-filler agent type to field. The filler type (haulers) takes the rest of the budget. */
 export type Crew = Partial<Record<Role, number>>;
@@ -23,7 +23,14 @@ export interface Config {
   decay: number;
   /** Radio range in cells. Only agents this close to the sender hear a message. */
   range: number;
+  /** How many times radio news may be passed on by agents who only heard it. Beacons relay without using a hop. */
+  hops: number;
+  /** Beacons plant themselves at least this many cells from the base and from every beacon they can hear. */
+  spacing: number;
 }
+
+/** The player-set part of a config: what the controls change and what is saved between runs. */
+export type Settings = Omit<Config, 'decay'>;
 
 /** What one agent believes about one deposit. */
 export interface Report {
@@ -31,8 +38,12 @@ export interface Report {
   has: boolean;
   /** Tick of the sighting. Newer reports replace older ones. */
   t: number;
-  /** Seen with its own eyes, rather than heard on the radio. Only first-hand news is broadcast. */
+  /** Seen with its own eyes, rather than heard on the radio. */
   first: boolean;
+  /** How many times the news was passed on before it reached this agent. 0 means heard from the eyewitness. */
+  hop: number;
+  /** For scouts: the tick it last walked this find home as a trail. */
+  walked?: number;
 }
 
 export type Lead = 'trail' | 'radio' | null;
@@ -40,6 +51,15 @@ export type Lead = 'trail' | 'radio' | null;
 export interface Ping {
   x: number;
   y: number;
+  t: number;
+}
+
+/** A distance field toward one goal, planned over the ground the fleet has seen. */
+export interface Field {
+  f: Int16Array;
+  /** Map version it was planned on. */
+  v: number;
+  /** Tick it was planned. */
   t: number;
 }
 
@@ -59,12 +79,11 @@ export interface Deposit extends DepositSpec {
   id: number;
   amt0: number;
   dots: [number, number][];
+  /** Someone in the fleet has seen it. Drawing only; agents use their own reports. */
   seen: boolean;
   /** Its first radio report has been logged. */
   announced: boolean;
-  lastRecruit: number;
-  field: Int16Array | null;
-  claims: number;
+  field: Field | null;
 }
 
 export interface Agent {
@@ -81,10 +100,16 @@ export interface Agent {
   state: AgentState;
   carry: number;
   cd: number;
+  /** Where it is heading. Haulers: a deposit to mine. Scouts: a find to check before laying a trail. */
   target: Deposit | null;
   mem: Deposit | null;
+  /** The deposit this hauler has said on the radio it is heading to. */
   claim: Deposit | null;
   blocked: number;
+  /** Turns without finding a way outward, for beacons. */
+  idle: number;
+  /** For beacons: the last planted beacon (or the base) it walked past, which it measures spacing from. */
+  post: Point | null;
   onTrail: boolean;
   /** An empty hauler heading out on news from a trail or the radio. */
   lead: Lead;
@@ -133,8 +158,12 @@ export interface Level {
   budget: number;
   /** Map size. Defaults to small (44 by 28). */
   size?: MapSize;
+  /** Agent types the player may field. Defaults to scouts and haulers. */
+  roles?: Role[];
   random?: boolean;
-  defaults: Omit<Config, 'decay'>;
+  defaults: Settings;
+  /** Settings this mission fixes. The controls for them are shown greyed out. */
+  fixed?: Partial<Settings>;
   events?: DepositEvent[];
   build(g: MapBuilder): void;
 }
@@ -145,6 +174,19 @@ export interface Sim {
   grid: Grid;
   rand: () => number;
   rock: Uint8Array;
+  /** Rock the fleet has seen. Agents plan routes over this, treating unseen ground as open. */
+  knownRock: Uint8Array;
+  /** Legal steps out of each cell on the known map, one bit per direction. */
+  moves: Uint8Array;
+  /** Bumped whenever the fleet sees a rock cell it did not know about. */
+  mapV: number;
+  /** Route home, planned over the known map. */
+  home: Field | null;
+  /** Routes to single cells, for beacons heading out. */
+  routes: Map<number, Field>;
+  /** The farthest open cell from base the fleet has seen, and the tick it was found. */
+  frontier: number;
+  frontierT: number;
   base: Point;
   deposits: Deposit[];
   agents: Agent[];
@@ -174,6 +216,7 @@ export interface Sim {
   nextId: number;
   counters: Record<Role, number>;
   events: DepositEvent[];
+  /** True distance from base. Map building and tests only; agents never read it. */
   distBase: Int16Array;
   over: Outcome;
 }

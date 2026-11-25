@@ -25,11 +25,14 @@ export class Grid {
   readonly w: number;
   readonly h: number;
   readonly size: number;
+  /** Index offsets for each entry in DIRS. */
+  private readonly offs: number[];
 
   constructor(w: number, h: number) {
     this.w = w;
     this.h = h;
     this.size = w * h;
+    this.offs = DIRS.map(([dx, dy]) => dy * w + dx);
   }
 
   static of(size: MapSize) {
@@ -52,6 +55,41 @@ export class Grid {
     if (!this.inBounds(nx, ny) || rock[this.idx(nx, ny)]) return false;
     if (dx && dy && (rock[this.idx(nx, y)] || rock[this.idx(x, ny)])) return false;
     return true;
+  }
+
+  /** Legal steps out of (x, y) on this rock map, one bit per entry in DIRS. */
+  moveBits(rock: Uint8Array, x: number, y: number): number {
+    let m = 0;
+    for (let k = 0; k < 8; k++) if (this.canStep(rock, x, y, DIRS[k][0], DIRS[k][1])) m |= 1 << k;
+    return m;
+  }
+
+  /**
+   * Breadth-first step distance from (sx, sy), stepping only where the move bits allow.
+   * Much faster than bfs(), so routes can be replanned as the fleet uncovers rock.
+   */
+  bfsMoves(moves: Uint8Array, sx: number, sy: number, out?: Int16Array): Int16Array {
+    const d = out ?? new Int16Array(this.size);
+    d.fill(UNREACHED);
+    const q = new Int32Array(this.size);
+    let tail = 0;
+    q[tail++] = this.idx(sx, sy);
+    d[q[0]] = 0;
+    const offs = this.offs;
+    for (let head = 0; head < tail; head++) {
+      const i = q[head];
+      const m = moves[i];
+      const next = d[i] + 1;
+      for (let k = 0; k < 8; k++) {
+        if (!(m & (1 << k))) continue;
+        const j = i + offs[k];
+        if (d[j] === UNREACHED) {
+          d[j] = next;
+          q[tail++] = j;
+        }
+      }
+    }
+    return d;
   }
 
   /** Breadth-first step distance from (sx, sy) to every cell. */

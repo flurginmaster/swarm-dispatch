@@ -1,4 +1,4 @@
-/* Layout: survey-sheet field map on the left, rule panel on the right, fleet chatter under the map.
+﻿/* Layout: survey-sheet field map on the left, rule panel on the right, fleet chatter under the map.
    Look: one deliberate dark "night survey" world, so every color is set explicitly. */
 :root {
   --bg: #0b1115;
@@ -12,6 +12,8 @@
   /* An empty hauler heading out on a trail or a radio call. */
   --lead: #c792ff;
   --radio: #c792ff;
+  /* Beacons: they plant themselves and relay radio. */
+  --beacon: #f78fb3;
   --ore: #e5803c;
   --trail: #2fd6b8;
   --danger: #ff6464;
@@ -115,6 +117,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pips i { width: 14px; height: 14px; border-radius: 2px; display: block; }
 .pip-scout { background: var(--scout); }
 .pip-hauler { background: var(--hauler); }
+.pip-beacon { background: var(--beacon); }
 .pip-radio { background: repeating-linear-gradient(135deg, var(--line) 0 3px, var(--mute) 3px 5px); }
 .budget { display: flex; gap: 2px; height: 14px; }
 .budget i { display: block; flex-basis: 0; border-radius: 2px; min-width: 4px; }
@@ -132,6 +135,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ctl .row b { font: 500 12px var(--font-mono); color: var(--scout); }
 input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 .dim { opacity: 0.45; }
+.fixed { opacity: 0.45; pointer-events: none; }
+.fixed-note { font: 500 11px var(--font-mono); color: var(--mute); letter-spacing: 0.5px; }
 
 .inspect dl { margin: 0; display: grid; grid-template-columns: 78px 1fr; gap: 3px 8px; font-size: 13px; }
 .inspect dt { color: var(--mute); font: 400 11px/1.9 var(--font-mono); text-transform: uppercase; }
@@ -143,6 +148,7 @@ input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 .logbox time { color: var(--mute); }
 .logbox .s { color: var(--scout); font-weight: 500; }
 .logbox .h { color: var(--hauler); font-weight: 500; }
+.logbox .b { color: var(--beacon); font-weight: 500; }
 .logbox .w { color: var(--ore); font-weight: 500; }
 .logbox .g { color: var(--good); font-weight: 500; }
 .logbox .empty { color: var(--mute); display: block; }

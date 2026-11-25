@@ -1,18 +1,30 @@
-const KEY = 'swarm-dispatch-stars';
+import type { Settings } from '../sim';
 
-/** Best stars per mission, kept in this browser only. Storage can be blocked, so every access is guarded. */
-export function loadStars(): Record<string, number> {
+const STARS_KEY = 'swarm-dispatch-stars';
+const SETTINGS_KEY = 'swarm-dispatch-settings';
+
+/** Storage can be blocked (private windows, strict settings), so every access is guarded. */
+function load<T>(key: string, fallback: T): T {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, number>;
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
-    return {};
+    return fallback;
   }
 }
 
-export function saveStars(stars: Record<string, number>) {
+function save(key: string, value: unknown) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(stars));
+    localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    /* private window or blocked storage: progress just is not remembered */
+    /* progress just is not remembered */
   }
 }
+
+/** Best stars per mission, kept in this browser only. */
+export const loadStars = () => load<Record<string, number>>(STARS_KEY, {});
+export const saveStars = (stars: Record<string, number>) => save(STARS_KEY, stars);
+
+/** The rules last used on each mission, so they survive Try again, mission switches and reloads. */
+export const loadSettings = () => load<Record<string, Partial<Settings>>>(SETTINGS_KEY, {});
+export const saveSettings = (all: Record<string, Partial<Settings>>) => save(SETTINGS_KEY, all);

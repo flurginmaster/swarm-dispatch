@@ -35,9 +35,16 @@ export const ROLES: Record<Role, RoleDef> = {
     role: 'hauler', name: 'hauler', letter: 'H', vision: 2, capacity: 1, cost: 1,
     stride: 3, loadedStride: 4, rank: 1, blurb: 'carry ore, see 2',
   },
+  beacon: {
+    role: 'beacon', name: 'beacon', letter: 'B', vision: 3, capacity: 0, cost: 1,
+    stride: 2, loadedStride: 2, rank: 0, blurb: 'walk out, plant, relay radio',
+  },
 };
 
 /** The role that fills whatever budget the other roles leave. */
 export const FILLER: Role = 'hauler';
 
 export const ROLE_LIST = Object.values(ROLES);
+
+/** Agent types a mission offers when it does not list its own. */
+export const BASIC_ROLES: Role[] = ['scout', 'hauler'];

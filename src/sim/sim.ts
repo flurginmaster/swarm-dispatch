@@ -1,11 +1,19 @@
-import { DIRS, Grid, RADIO_COST, TPS, dirIndex, mulberry32, visionOffsets } from './grid';
-import { FILLER, ROLES, ROLE_LIST } from './roles';
-import type { Agent, Config, Deposit, DepositSpec, Level, LogKind, MapBuilder, Report, Role, Sim } from './types';
+import { DIRS, Grid, RADIO_COST, TPS, UNREACHED, dirIndex, mulberry32, visionOffsets } from './grid';
+import { BASIC_ROLES, FILLER, ROLES, ROLE_LIST } from './roles';
+import type { Agent, Config, Deposit, DepositSpec, Field, Level, LogKind, MapBuilder, Report, Role, Settings, Sim } from './types';
 
-/** Agents repeat their first-hand radio news every this many ticks. */
+/** Agents repeat their radio news every this many ticks. */
 export const RADIO_REPEAT = 10;
 /** How long a broadcast ring stays on the map, in ticks. */
 export const PING_TICKS = 8;
+/** A route is replanned at most this often while the map keeps changing, unless it leads nowhere. */
+const REPLAN_TICKS = 15;
+/** Scent this strong at a find means someone walked it home recently, so a scout leaves it be. */
+const FRESH_TRAIL = 1.5;
+/** A scout does not walk the same find home twice within this many ticks. */
+const REWALK_TICKS = 300;
+/** A beacon that finds no way outward for this many turns plants where it is. */
+const BEACON_PATIENCE = 30;
 
 /** Map the 0..100 trail-memory slider to a per-tick scent multiplier (half-life about 4.6 s to 139 s). */
 export const decayOf = (memory: number) => 0.985 + (memory / 100) * 0.0145;
@@ -14,8 +22,11 @@ export const vision = (a: Agent) => ROLES[a.role].vision;
 /** Budget slots left for agents once radio is paid for. */
 export const fleetSize = (s: Sim) => s.level.budget - (s.cfg.comm === 'radio' ? RADIO_COST : 0);
 export const agentLabel = (a: Agent) => ROLES[a.role].letter + a.n;
-/** Loaded haulers outrank empty haulers, which outrank scouts. */
+/** Agent types this mission lets the player field. */
+export const rolesOf = (level: Level) => level.roles ?? BASIC_ROLES;
+/** Loaded haulers outrank empty haulers, which outrank scouts and beacons. */
 const rank = (a: Agent) => (a.carry ? 2 : 0) + ROLES[a.role].rank;
+const planted = (a: Agent) => a.role === 'beacon' && a.state === 'planted';
 
 /**
  * How many agents of each type the budget pays for. Non-filler types are clamped so at least
@@ -23,10 +34,11 @@ const rank = (a: Agent) => (a.carry ? 2 : 0) + ROLES[a.role].rank;
  */
 export function fleetPlan(s: Sim): Record<Role, number> {
   let left = fleetSize(s) - ROLES[FILLER].cost;
+  const allowed = rolesOf(s.level);
   const plan = {} as Record<Role, number>;
   for (const def of ROLE_LIST) {
     if (def.role === FILLER) continue;
-    const want = Math.max(0, Math.floor(s.cfg.crew[def.role] ?? 0));
+    const want = allowed.includes(def.role) ? Math.max(0, Math.floor(s.cfg.crew[def.role] ?? 0)) : 0;
     const n = Math.min(want, Math.floor(left / def.cost));
     plan[def.role] = n;
     left -= n * def.cost;
@@ -67,12 +79,24 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
   g.clearBase();
   for (const d of [...specs, ...(level.events ?? [])]) g.carve(d.x - d.r - 1, d.y - d.r - 1, d.x + d.r + 1, d.y + d.r + 1);
 
+  // Nobody has seen any rock yet, so every in-bounds step looks open.
+  const knownRock = new Uint8Array(grid.size);
+  const moves = new Uint8Array(grid.size);
+  for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) moves[grid.idx(x, y)] = grid.moveBits(knownRock, x, y);
+
   const s: Sim = {
     level,
-    cfg: { ...cfg, crew: { ...cfg.crew } },
+    cfg: { ...cfg, crew: { ...cfg.crew }, ...level.fixed },
     grid,
     rand,
     rock,
+    knownRock,
+    moves,
+    mapV: 0,
+    home: null,
+    routes: new Map(),
+    frontier: -1,
+    frontierT: -1,
     base: g.base,
     deposits: [],
     agents: [],
@@ -117,10 +141,7 @@ function addDeposit(s: Sim, d: DepositSpec) {
     const rr = Math.sqrt(r()) * (d.r + 0.6);
     dots.push([Math.cos(a) * rr, Math.sin(a) * rr]);
   }
-  s.deposits.push({
-    ...d, id: s.deposits.length + 1, amt0: d.amt, dots,
-    seen: false, announced: false, lastRecruit: -1e9, field: null, claims: 0,
-  });
+  s.deposits.push({ ...d, id: s.deposits.length + 1, amt0: d.amt, dots, seen: false, announced: false, field: null });
   rebuildFree(s);
 }
 
@@ -154,21 +175,47 @@ export function syncFleet(s: Sim) {
   }
 }
 
+/** The player-set part of a config, as saved between runs. */
+export function settingsOf(c: Config): Settings {
+  const { decay: _, ...rest } = c;
+  return { ...rest, crew: { ...c.crew } };
+}
+
+/** Saved settings laid over a mission's defaults, so settings added later still get a value. */
+export function withDefaults(level: Level, saved?: Partial<Settings>): Config {
+  const d = level.defaults;
+  const st: Settings = { ...d, ...saved, crew: { ...d.crew, ...saved?.crew }, ...level.fixed };
+  return { ...st, decay: decayOf(st.memory) };
+}
+
+/** True when every setting matches the mission's defaults. */
+export function atDefaults(s: Sim): boolean {
+  const d = s.level.defaults;
+  const c = s.cfg;
+  const keys = Object.keys(d) as (keyof Settings)[];
+  return keys.every((k) =>
+    k === 'crew' ? ROLE_LIST.every((r) => (c.crew[r.role] ?? 0) === (d.crew[r.role] ?? 0) || r.role === FILLER) : c[k] === d[k],
+  );
+}
+
 /** Change rules mid-run. The fleet is rebuilt to match the new budget split. */
 export function applyConfig(s: Sim, patch: Partial<Config>) {
-  Object.assign(s.cfg, patch);
+  Object.assign(s.cfg, patch, s.level.fixed);
   if (patch.crew) s.cfg.crew = { ...patch.crew };
   if (patch.memory !== undefined) s.cfg.decay = decayOf(patch.memory);
   syncFleet(s);
 }
+
+const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'deploy' };
 
 function spawn(s: Sim, role: Role): Agent {
   const x = s.base.x + ((s.rand() * 3) | 0) - 1;
   const y = s.base.y + ((s.rand() * 3) | 0) - 1;
   const a: Agent = {
     id: s.nextId++, role, n: ++s.counters[role], x, y, rx: x, ry: y,
-    heading: (s.rand() * 8) | 0, state: role === 'scout' ? 'explore' : 'seek',
-    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, onTrail: false,
+    heading: (s.rand() * 8) | 0, state: START_STATE[role],
+    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0,
+    post: role === 'beacon' ? { ...s.base } : null, onTrail: false,
     lead: null, known: new Map(),
   };
   s.agents.push(a);
@@ -178,33 +225,37 @@ function spawn(s: Sim, role: Role): Agent {
 }
 
 function removeAgent(s: Sim, a: Agent) {
-  release(a);
+  a.claim = null;
   const i = s.grid.idx(a.x, a.y);
-  if (!s.free[i]) s.occ[i] = 0;
+  if (!s.free[i] && s.occ[i] === a.id) s.occ[i] = 0;
   s.agents.splice(s.agents.indexOf(a), 1);
   s.byId.delete(a.id);
-}
-
-function release(a: Agent) {
-  if (a.claim) {
-    a.claim.claims = Math.max(0, a.claim.claims - 1);
-    a.claim = null;
-  }
 }
 
 // ---------------------------------------------------------------- perception
 
 function reveal(s: Sim, a: Agent) {
+  const { grid } = s;
   for (const [dx, dy] of visionOffsets(vision(a))) {
     const x = a.x + dx;
     const y = a.y + dy;
-    if (!s.grid.inBounds(x, y)) continue;
-    const i = s.grid.idx(x, y);
-    if (!s.seen[i]) {
-      s.seen[i] = 1;
-      s.seenCount++;
-    }
+    if (!grid.inBounds(x, y)) continue;
+    const i = grid.idx(x, y);
+    if (s.seen[i]) continue;
+    s.seen[i] = 1;
+    s.seenCount++;
+    if (s.rock[i]) learnRock(s, x, y);
   }
+}
+
+/** The fleet now knows (x, y) is rock: steps into it, and diagonals past it, come off the known map. */
+function learnRock(s: Sim, x: number, y: number) {
+  const { grid } = s;
+  s.knownRock[grid.idx(x, y)] = 1;
+  for (let yy = y - 1; yy <= y + 1; yy++)
+    for (let xx = x - 1; xx <= x + 1; xx++)
+      if (grid.inBounds(xx, yy)) s.moves[grid.idx(xx, yy)] = grid.moveBits(s.knownRock, xx, yy);
+  s.mapV++;
 }
 
 function senseSites(s: Sim, a: Agent) {
@@ -214,11 +265,11 @@ function senseSites(s: Sim, a: Agent) {
     d.seen = true;
     const has = d.amt > 0;
     const before = a.known.get(d);
-    const rep: Report = { has, t: s.tick, first: true };
+    const rep: Report = { has, t: s.tick, first: true, hop: 0, walked: before?.walked };
     a.known.set(d, rep);
     // Radio news goes out the moment an agent sees something new; repeats happen in step().
     if (s.cfg.comm === 'radio' && (!before || !before.first || before.has !== has)) {
-      const heard = broadcast(s, a, d, rep);
+      const heard = broadcast(s, a, d, rep, 0);
       if (has && !d.announced) {
         d.announced = true;
         if (!heard) s.unheard++;
@@ -227,24 +278,26 @@ function senseSites(s: Sim, a: Agent) {
           heard
             ? `radioed ${d.amt} ore at (${d.x},${d.y}). ${heard} in range heard it`
             : `found ${d.amt} ore at (${d.x},${d.y}), but nobody was in radio range`,
-          a.role === 'scout' ? 's' : 'h',
+          a.role === 'hauler' ? 'h' : a.role === 'beacon' ? 'b' : 's',
         );
       }
     }
-    if (!has) continue;
-    if (a.role === 'scout' && s.cfg.comm === 'trails' && a.state !== 'recruit' && s.tick - d.lastRecruit > 300) {
-      a.state = 'recruit';
-      d.lastRecruit = s.tick;
-      note(s, agentLabel(a), `found ${d.amt} ore at (${d.x},${d.y}), walking it home as a trail`, 's');
+    // On trails, a scout that spots ore goes to it first, so the trail it lays starts at the ore.
+    if (
+      has && a.role === 'scout' && s.cfg.comm === 'trails' && a.state === 'explore' &&
+      s.tick - (rep.walked ?? -1e9) > REWALK_TICKS
+    ) {
+      a.state = 'verify';
+      a.target = d;
     }
   }
 }
 
 /**
- * Send one first-hand report to every agent within radio range. Listeners keep whichever
- * report is newer, and never pass it on. Returns how many listeners learned something new.
+ * Send one report to every agent within radio range of the sender. Listeners keep whichever
+ * report is newer, and store how many times it has been passed on. Returns how many learned something new.
  */
-function broadcast(s: Sim, a: Agent, d: Deposit, rep: Report): number {
+function broadcast(s: Sim, a: Agent, d: Deposit, rep: Report, hop: number): number {
   const r2 = s.cfg.range * s.cfg.range;
   let reached = 0;
   for (const b of s.agents) {
@@ -252,26 +305,59 @@ function broadcast(s: Sim, a: Agent, d: Deposit, rep: Report): number {
     const old = b.known.get(d);
     if (old && old.t >= rep.t) continue;
     if (!old || old.has !== rep.has) reached++;
-    b.known.set(d, { has: rep.has, t: rep.t, first: false });
+    b.known.set(d, { has: rep.has, t: rep.t, first: false, hop, walked: old?.walked });
   }
   if (reached) s.pings.push({ x: a.x, y: a.y, t: s.tick });
   return reached;
 }
 
-/** Each agent repeats its own sightings on a fixed beat, staggered by id. */
+/**
+ * Each agent repeats its own sightings on a fixed beat, staggered by id. News it only heard is
+ * passed on while the relay-hop limit allows. Planted beacons pass on everything without using a hop.
+ */
 function radioRepeats(s: Sim) {
   for (const a of s.agents) {
     if ((s.tick + a.id) % RADIO_REPEAT) continue;
-    for (const [d, rep] of a.known) if (rep.first) broadcast(s, a, d, rep);
+    const relay = planted(a);
+    for (const [d, rep] of a.known) {
+      if (rep.first) broadcast(s, a, d, rep, 0);
+      else if (relay) broadcast(s, a, d, rep, rep.hop);
+      else if (rep.hop < s.cfg.hops) broadcast(s, a, d, rep, rep.hop + 1);
+    }
   }
   s.pings = s.pings.filter((p) => s.tick - p.t < PING_TICKS);
 }
+
+// ---------------------------------------------------------------- routes
+
+/** A route planned over the known map, replanned when the fleet has since found rock. */
+function plan(s: Sim, f: Field | null, x: number, y: number, force: boolean): Field {
+  if (f && (f.v === s.mapV || (!force && s.tick - f.t < REPLAN_TICKS))) return f;
+  return { f: s.grid.bfsMoves(s.moves, x, y, f?.f), v: s.mapV, t: s.tick };
+}
+
+const homeField = (s: Sim, force = false) => (s.home = plan(s, s.home, s.base.x, s.base.y, force));
+const siteField = (s: Sim, d: Deposit, force = false) => (d.field = plan(s, d.field, d.x, d.y, force));
+
+const atBase = (s: Sim, a: Agent) => Math.max(Math.abs(a.x - s.base.x), Math.abs(a.y - s.base.y)) <= 1;
+const inArea = (a: Agent, d: Deposit) => Math.max(Math.abs(a.x - d.x), Math.abs(a.y - d.y)) <= d.r;
+
+/**
+ * One step along a planned route. When the route runs into rock the fleet has found since it was
+ * planned, it is replanned and tried again.
+ */
+function travel(s: Sim, a: Agent, route: (force: boolean) => Field): 'moved' | 'blocked' | 'none' {
+  const res = navStep(s, a, route(false).f);
+  return res === 'none' ? navStep(s, a, route(true).f) : res;
+}
+const goHome = (s: Sim, a: Agent) => travel(s, a, (force) => homeField(s, force));
+const goTo = (s: Sim, a: Agent, d: Deposit) => travel(s, a, (force) => siteField(s, d, force));
 
 // ---------------------------------------------------------------- movement
 
 function place(s: Sim, a: Agent, x: number, y: number) {
   const old = s.grid.idx(a.x, a.y);
-  if (!s.free[old]) s.occ[old] = 0;
+  if (!s.free[old] && s.occ[old] === a.id) s.occ[old] = 0;
   a.x = x;
   a.y = y;
   const now = s.grid.idx(x, y);
@@ -339,7 +425,7 @@ function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
   }
 }
 
-/** Step downhill on a distance field. Returns 'none' when already at the bottom. */
+/** Step downhill on a distance field. Returns 'none' when no neighbor is lower. */
 function navStep(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'none' {
   const cur = field[s.grid.idx(a.x, a.y)];
   const c: { dx: number; dy: number; v: number; r: number }[] = [];
@@ -386,16 +472,47 @@ function lay(s: Sim, x: number, y: number, v: number) {
 // ---------------------------------------------------------------- scouts
 
 function actScout(s: Sim, a: Agent) {
+  a.cd = ROLES[a.role].stride;
   if (a.state === 'recruit') {
     lay(s, a.x, a.y, 2.5);
-    if (s.distBase[s.grid.idx(a.x, a.y)] <= 1) {
+    if (atBase(s, a)) {
       a.state = 'explore';
       a.heading = (s.rand() * 8) | 0;
-    } else navStep(s, a, s.distBase);
-    a.cd = ROLES[a.role].stride;
+    } else goHome(s, a);
     return;
   }
-  // Score the five forward headings by how much unseen ground lies ahead.
+  if (a.state === 'verify') {
+    const d = a.target;
+    const rep = d && a.known.get(d);
+    if (!d || !rep?.has || s.cfg.comm !== 'trails') {
+      a.state = 'explore';
+      a.target = null;
+      return;
+    }
+    if (!inArea(a, d)) {
+      if (goTo(s, a, d) === 'none') {
+        a.state = 'explore';
+        a.target = null;
+      }
+      return;
+    }
+    // At the ore. A strong scent here means someone already walked it home; otherwise lay one.
+    a.target = null;
+    rep.walked = s.tick;
+    if (s.ph[s.grid.idx(a.x, a.y)] >= FRESH_TRAIL) {
+      a.state = 'explore';
+      return;
+    }
+    a.state = 'recruit';
+    lay(s, a.x, a.y, 2.5);
+    note(s, agentLabel(a), `reached ${d.amt} ore at (${d.x},${d.y}), walking it home as a trail`, 's');
+    return;
+  }
+  wander(s, a, outlook(s, a));
+}
+
+/** The five forward headings, best first, scored by how much unseen ground lies ahead. */
+function outlook(s: Sim, a: Agent): number[] {
   const opts: { k: number; sc: number }[] = [];
   for (let k = -2; k <= 2; k++) {
     const h = (a.heading + k + 8) % 8;
@@ -405,7 +522,7 @@ function actScout(s: Sim, a: Agent) {
     for (let i = 2; i <= 8; i++) {
       const x = a.x + dx * i;
       const y = a.y + dy * i;
-      if (!s.grid.inBounds(x, y) || s.rock[s.grid.idx(x, y)]) {
+      if (!s.grid.inBounds(x, y) || s.knownRock[s.grid.idx(x, y)]) {
         sc -= 0.4;
         continue;
       }
@@ -415,69 +532,151 @@ function actScout(s: Sim, a: Agent) {
     opts.push({ k, sc });
   }
   opts.sort((p, q) => q.sc - p.sc);
-  wander(s, a, [...opts.map((o) => o.k), -3, 3, 4]);
+  return [...opts.map((o) => o.k), -3, 3, 4];
+}
+
+// ---------------------------------------------------------------- beacons
+
+/**
+ * A beacon heads for the farthest find it has heard of, or else the farthest ground the fleet has
+ * seen. It plants itself once it is `spacing` cells past the last planted beacon it walked by (or the
+ * base). Planted, it stands aside so others can pass, and relays radio.
+ */
+function actBeacon(s: Sim, a: Agent) {
+  if (a.state === 'planted') {
+    a.cd = RADIO_REPEAT;
+    return;
+  }
   a.cd = ROLES[a.role].stride;
+  // Any planted beacon in sight that is farther out than its current post becomes the new post.
+  const home = homeField(s).f;
+  const vr = vision(a);
+  for (const b of s.agents) {
+    if (!planted(b) || Math.hypot(b.x - a.x, b.y - a.y) > vr) continue;
+    const post = a.post ?? s.base;
+    if (home[s.grid.idx(b.x, b.y)] > home[s.grid.idx(post.x, post.y)]) a.post = { x: b.x, y: b.y };
+  }
+  const post = a.post ?? s.base;
+  const far = Math.hypot(a.x - post.x, a.y - post.y) >= s.cfg.spacing;
+  const crowded = s.agents.some((b) => planted(b) && Math.hypot(b.x - a.x, b.y - a.y) <= vr);
+  if ((far && !crowded) || a.idle >= BEACON_PATIENCE) {
+    plant(s, a);
+    return;
+  }
+  const goal = beaconGoal(s, a);
+  const res = goal < 0 ? 'none' : travel(s, a, (force) => cellField(s, goal, force));
+  if (res === 'moved') a.idle = 0;
+  else if (res === 'blocked') a.idle++;
+  // Already as far out as anything it knows of: wait here for the fleet to find more.
+  else a.idle += 0.25;
+}
+
+/** Where a deploying beacon walks to, as a cell index, or -1 if nowhere is farther out. */
+function beaconGoal(s: Sim, a: Agent): number {
+  const home = homeField(s).f;
+  let best = -1;
+  let bv = home[s.grid.idx(a.x, a.y)];
+  for (const [d, rep] of a.known) {
+    const i = s.grid.idx(d.x, d.y);
+    if (rep.has && home[i] < UNREACHED && home[i] > bv) {
+      bv = home[i];
+      best = i;
+    }
+  }
+  if (best >= 0) return best;
+  // No news to walk toward: the farthest open ground the fleet has seen, found once per tick.
+  if (s.frontierT !== s.tick) {
+    s.frontierT = s.tick;
+    s.frontier = -1;
+    let fv = 0;
+    for (let i = 0; i < s.grid.size; i++)
+      if (s.seen[i] && !s.knownRock[i] && home[i] < UNREACHED && home[i] > fv) {
+        fv = home[i];
+        s.frontier = i;
+      }
+  }
+  return s.frontier >= 0 && home[s.frontier] > bv ? s.frontier : -1;
+}
+
+/** A route to any cell, kept for a while since several beacons often share a goal. */
+function cellField(s: Sim, i: number, force: boolean): Field {
+  const f = plan(s, s.routes.get(i) ?? null, i % s.grid.w, (i / s.grid.w) | 0, force);
+  if (s.routes.size > 12 && !s.routes.has(i)) s.routes.clear();
+  s.routes.set(i, f);
+  return f;
+}
+
+function plant(s: Sim, a: Agent) {
+  a.state = 'planted';
+  a.cd = RADIO_REPEAT;
+  const i = s.grid.idx(a.x, a.y);
+  if (s.occ[i] === a.id) s.occ[i] = 0;
+  note(s, agentLabel(a), `planted at (${a.x},${a.y})`, 'b');
 }
 
 // ---------------------------------------------------------------- haulers
 
-function siteField(s: Sim, d: Deposit) {
-  return (d.field ??= s.grid.bfs(s.rock, d.x, d.y));
-}
-const inArea = (a: Agent, d: Deposit) => Math.max(Math.abs(a.x - d.x), Math.abs(a.y - d.y)) <= d.r;
-
 function dropTarget(a: Agent) {
   const d = a.target;
-  release(a);
+  a.claim = null;
   a.target = null;
   a.lead = null;
   if (d && a.mem === d) a.mem = null;
 }
 
 /** Keep a target unless the hauler knows it is empty, by sight or by radio. */
-function validTarget(s: Sim, a: Agent): boolean {
+function validTarget(a: Agent): boolean {
   const d = a.target;
   if (!d) return false;
-  if (d.amt > 0) return true;
-  const near = Math.hypot(a.x - d.x, a.y - d.y) <= vision(a) + d.r;
-  if (near || (s.cfg.comm === 'radio' && a.known.get(d)?.has === false)) {
+  if (a.known.get(d)?.has === false) {
     dropTarget(a);
     return false;
   }
   return true;
 }
 
-/** Claims are capped so a whole fleet doesn't pile onto one small deposit. */
+/** Haulers stop heading to a deposit once they hear this many others say they are going there. */
 const MAX_CLAIMS = 5;
+
+/** How many other haulers within radio range have said they are heading to this deposit. */
+function claimsHeard(s: Sim, a: Agent, d: Deposit) {
+  const r2 = s.cfg.range * s.cfg.range;
+  let n = 0;
+  for (const b of s.agents) if (b !== a && b.claim === d && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2) n++;
+  return n;
+}
 
 function chooseTarget(s: Sim, a: Agent) {
   if (s.cfg.comm === 'radio') {
-    // Only news this hauler has actually heard (or seen) counts.
+    // Only news this hauler has actually heard (or seen) counts, ranked by its own route home.
+    const home = homeField(s).f;
     let best: Deposit | null = null;
     let bestRep: Report | null = null;
     let bv = Infinity;
     for (const [d, rep] of a.known) {
-      if (!rep.has || d.claims >= MAX_CLAIMS) continue;
-      const v = s.distBase[s.grid.idx(d.x, d.y)];
-      if (v < bv) {
+      if (!rep.has) continue;
+      const v = home[s.grid.idx(d.x, d.y)];
+      if (v < bv && claimsHeard(s, a, d) < MAX_CLAIMS) {
         bv = v;
         best = d;
         bestRep = rep;
       }
     }
     if (best && bestRep) {
-      best.claims++;
       a.claim = best;
       a.target = best;
       a.lead = bestRep.first ? null : 'radio';
       return;
     }
   }
-  if (a.mem && a.mem.amt > 0) {
+  // Back to the deposit it last loaded from, unless it has since learned that one is empty.
+  if (a.mem && a.known.get(a.mem)?.has !== false) {
     a.target = a.mem;
     a.lead = null;
     return;
   }
+  // Look around first, so anything it picks by sight is also in what it knows.
+  senseSites(s, a);
   let best: Deposit | null = null;
   let bd = Infinity;
   for (const d of s.deposits) {
@@ -497,13 +696,14 @@ function chooseTarget(s: Sim, a: Agent) {
 
 /** Follow the strongest scent that leads away from base. Clears dead-end trails. */
 function followTrail(s: Sim, a: Agent): boolean {
-  const cur = s.distBase[s.grid.idx(a.x, a.y)];
+  const home = homeField(s).f;
+  const cur = home[s.grid.idx(a.x, a.y)];
   let best: [number, number] | null = null;
   let bv = 0.08;
   for (const [dx, dy] of DIRS) {
     if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
     const j = s.grid.idx(a.x + dx, a.y + dy);
-    if (s.distBase[j] > cur && s.ph[j] > bv) {
+    if (home[j] > cur && s.ph[j] > bv) {
       bv = s.ph[j];
       best = [dx, dy];
     }
@@ -535,10 +735,13 @@ function actHauler(s: Sim, a: Agent) {
       a.carry = take;
       a.lead = null;
       a.mem = d;
-      release(a);
+      a.claim = null;
       a.target = null;
       a.state = 'return';
+      // It is standing at the deposit, so it sees how much is left.
+      a.known.set(d, { has: d.amt > 0, t: s.tick, first: true, hop: 0 });
     } else {
+      if (d) a.known.set(d, { has: false, t: s.tick, first: true, hop: 0 });
       dropTarget(a);
       a.state = 'seek';
     }
@@ -547,25 +750,26 @@ function actHauler(s: Sim, a: Agent) {
   }
   if (a.carry) {
     if (s.cfg.comm === 'trails') lay(s, a.x, a.y, 1);
-    if (s.distBase[s.grid.idx(a.x, a.y)] <= 1) {
+    if (atBase(s, a)) {
       s.delivered += a.carry;
       a.carry = 0;
       a.state = 'seek';
       a.cd = 2;
       return;
     }
-    navStep(s, a, s.distBase);
+    goHome(s, a);
     a.cd = ROLES[a.role].loadedStride;
     return;
   }
   a.state = 'seek';
-  if (!validTarget(s, a)) chooseTarget(s, a);
+  if (!validTarget(a)) chooseTarget(s, a);
   if (a.target) {
-    if (inArea(a, a.target) || navStep(s, a, siteField(s, a.target)) === 'none') {
+    if (inArea(a, a.target)) {
       a.state = 'mining';
       a.cd = 5;
       return;
     }
+    if (goTo(s, a, a.target) === 'none') dropTarget(a);
     a.cd = ROLES[a.role].stride;
     return;
   }
@@ -585,6 +789,7 @@ function actHauler(s: Sim, a: Agent) {
 const BEHAVIORS: Record<Role, (s: Sim, a: Agent) => void> = {
   scout: actScout,
   hauler: actHauler,
+  beacon: actBeacon,
 };
 
 // ---------------------------------------------------------------- tick
@@ -653,8 +858,13 @@ export function debrief(s: Sim): string[] {
   const c = s.cfg;
   const tips: string[] = [];
   const scouts = c.crew.scout ?? 0;
+  const beacons = c.crew.beacon ?? 0;
+  const offersBeacons = rolesOf(s.level).includes('beacon');
   if (c.comm === 'silent' && scouts > 0)
     tips.push('Your scouts found things but had no way to tell anyone. In silent mode they only use up budget.');
+  if (beacons > 0 && c.comm !== 'radio') tips.push('Beacons only relay radio. Without radio they just stand there.');
+  if (beacons > 0 && c.comm === 'radio' && c.spacing > c.range)
+    tips.push(`Beacons planted ${c.spacing} cells apart, but radios only reach ${c.range}. Each beacon was out of earshot of the last, so news could not hop along the chain.`);
   if (explored < 0.4 && s.over === 'lose')
     tips.push(`Only ${Math.round(explored * 100)}% of the map was ever seen. Scouts see 7 cells, haulers 2.`);
   if (c.policy === 0 && s.peakStuck >= 2)
@@ -666,12 +876,14 @@ export function debrief(s: Sim): string[] {
   if (c.comm === 'radio' && scouts === 0) tips.push('Radio with no scouts only works once a hauler stumbles on something.');
   if (c.comm === 'radio' && s.unheard >= 2)
     tips.push(`${s.unheard} finds were radioed with nobody in range to hear them. A longer radio range reaches more of the fleet.`);
+  if (s.over === 'lose' && offersBeacons && c.comm === 'radio' && c.hops === 0 && beacons === 0)
+    tips.push('News from far away never made it back. Let agents pass on what they hear (relay hops), or plant beacons to carry it.');
   if (s.over === 'lose' && !tips.length)
-    tips.push(`You were ${s.quota - s.delivered} ore short. Try a different mix of scouts and haulers.`);
+    tips.push(`You were ${s.quota - s.delivered} ore short. Try a different mix of agents.`);
   if (s.over === 'win' && !tips.length)
     tips.push(
       starsFor(s) < 3
-        ? 'Faster is possible. Try a different mix of scouts and haulers, or another way to share news.'
+        ? 'Faster is possible. Try a different mix of agents, or another way to share news.'
         : s.level.random
           ? 'Clean run. Press Try again for a fresh map and see whether the same rules still hold.'
           : 'Clean run. Try the next mission, where the same rules will break.',
