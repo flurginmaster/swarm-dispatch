@@ -359,6 +359,13 @@ function targetText(a: Agent) {
   return 'none';
 }
 
+/** How an agent's time per step compares with its role's. Agents differ: see VARY in sim.ts. */
+function paceText(pace: number, role: string): string {
+  const pct = Math.round(Math.abs(pace - 1) * 100);
+  if (pct < 2) return `a typical ${role}`;
+  return pace > 1 ? `${pct}% slower per step than a typical ${role}` : `${pct}% quicker per step than a typical ${role}`;
+}
+
 export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | null }) {
   const a = selectedId != null ? sim.byId.get(selectedId) : undefined;
   if (!a) {
@@ -394,6 +401,18 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
         <dd>{a.blocked ? `${a.blocked} ticks` : 'no'}</dd>
         <dt>Sees</dt>
         <dd>{vision(a)} cells around it</dd>
+        {a.pace !== 1 && a.state !== 'planted' && (
+          <>
+            <dt>Pace</dt>
+            <dd>{paceText(a.pace, ROLES[a.role].name)}</dd>
+          </>
+        )}
+        {a.cap !== 1 && ROLES[a.role].capacity >= 2 && (
+          <>
+            <dt>Load</dt>
+            <dd>{(ROLES[a.role].capacity * a.cap).toFixed(1)} units on average, against {ROLES[a.role].capacity} for its role</dd>
+          </>
+        )}
         {sim.cfg.comm === 'radio' && (
           <>
             <dt>Knows of</dt>

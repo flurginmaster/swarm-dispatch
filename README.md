@@ -16,6 +16,8 @@ Every run ends with a **run report**: a short account of what happened (when eac
 
 Your settings are remembered per mission, across Try again, mission switches and reloads. **Reset settings** puts a mission back to its own defaults.
 
+No two agents are identical. Each one's time per step is drawn within ±20% of its role's, and a digger's load within ±20% of 4 units, once when it is made, so some are simply quicker or stronger than others. The inspector shows how a selected agent compares. Runs stay repeatable from their seed. See [docs/variation.md](docs/variation.md).
+
 On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds; planted ones get a ring, and dotted lines join beacons close enough to hear each other. Diggers are tan squares, with a brown core while they carry rubble. Rubble is brown, and each block is sized by how much rubble the cell holds. Ground haulers have worn into a path shows a little lighter.
 
 Trails and radio are signals: they exist to inform. Stigmergy, in this game, is narrower: work changes the environment, and the changed environment steers later work. See [docs/ontology.md](docs/ontology.md).
@@ -49,6 +51,7 @@ npm test           # simulation tests (Vitest)
 npm run build      # type-check and production build into dist/
 npm run preview    # serve the production build
 npm run study:diggers  # balance study for the Shifting Ground experiment (a few minutes)
+npm run study:variation  # what changes when agents differ in speed and capacity (several minutes)
 ```
 
 ## Project layout

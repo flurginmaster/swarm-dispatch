@@ -307,8 +307,11 @@ function spawn(s: Sim, role: Role): Agent {
     heading: (s.rand() * 8) | 0, state: START_STATE[role],
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0,
     post: role === 'beacon' ? { ...s.base } : null, onTrail: false,
-    lead: null, known: new Map(),
+    lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
   };
+  if (VARY.speed) a.pace = 1 + VARY.speed * (2 * s.rand() - 1);
+  // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
+  if (VARY.capacity) a.cap = 1 + VARY.capacity * (2 * s.rand() - 1);
   // On a surveyed map every agent starts out knowing where the ore is. That is knowledge from before
   // the run, not a message from another agent; from then on it only changes by what it sees itself.
   if (s.level.surveyed)
@@ -781,7 +784,7 @@ function actDigger(s: Sim, a: Agent) {
     a.state = 'dig';
     a.goal = goal;
     takeRubble(s, a, goal);
-    if (a.load >= def.capacity || !s.rubble[goal]) startDump(a);
+    if (a.load >= a.limit || !s.rubble[goal]) startDump(a);
     return;
   }
   if (a.load) {
@@ -813,7 +816,8 @@ function takeRubble(s: Sim, a: Agent, i: number) {
   const x = i % s.grid.w;
   const y = (i / s.grid.w) | 0;
   if (!s.trace.moved) moment(s, 'dug', `${agentLabel(a)} started moving rubble at (${x},${y})`);
-  const take = Math.min(DIG.rate, s.rubble[i], ROLES[a.role].capacity - a.load);
+  if (!a.load) a.limit = loadLimit(s, a);
+  const take = Math.min(DIG.rate, s.rubble[i], a.limit - a.load);
   s.rubble[i] -= take;
   a.load += take;
   a.from = i;
@@ -1240,6 +1244,36 @@ function validTarget(a: Agent): boolean {
   return true;
 }
 
+/**
+ * A silent hauler picks a deposit it knows of with odds proportional to (1 / walk from base) to this
+ * power. Higher means nearer deposits win more often; with very high values every hauler picks the nearest.
+ */
+export const HAUL = { pull: 4 };
+
+/**
+ * How much agents differ from their role's figures. Each is a fraction: 0.2 means anywhere from 20%
+ * below to 20% above, evenly. 'agent' draws once when the agent is made, so some agents are simply
+ * faster or stronger than others; 'act' draws again for every step (speed) and every load (capacity).
+ * All 0 means every agent of a role is the same, and no random draws are made for it.
+ *
+ * On by default: real agents are never identical copies, and a fleet of clones on identical clocks
+ * marches in lockstep, which is clockwork, not emergence. See docs/variation.md.
+ */
+export const VARY = { speed: 0.2, capacity: 0.2, per: 'agent' as 'agent' | 'act' };
+
+/**
+ * How much this agent takes on the load it is starting, in whole units. A fractional capacity is
+ * rounded at random, so it is right on average. A role that carries 1 unit does not vary: it could
+ * only ever carry 2 more or nothing less, which would make it stronger on average, not just uneven.
+ */
+function loadLimit(s: Sim, a: Agent): number {
+  const base = ROLES[a.role].capacity;
+  if (!VARY.capacity || base < 2) return base;
+  if (VARY.per === 'act') a.cap = 1 + VARY.capacity * (2 * s.rand() - 1);
+  const c = base * a.cap;
+  const n = Math.floor(c);
+  return Math.max(1, n + (s.rand() < c - n ? 1 : 0));
+}
 /** Haulers stop heading to a deposit once they hear this many others say they are going there. */
 const MAX_CLAIMS = 5;
 
@@ -1259,14 +1293,33 @@ function chooseTarget(s: Sim, a: Agent) {
     const home = homeField(s).f;
     let best: Deposit | null = null;
     let bestRep: Report | null = null;
-    let bv = Infinity;
-    for (const [d, rep] of a.known) {
-      if (!rep.has) continue;
-      const v = home[s.grid.idx(d.x, d.y)];
-      if (v < bv && (!radio || claimsHeard(s, a, d) < MAX_CLAIMS)) {
-        bv = v;
-        best = d;
-        bestRep = rep;
+    if (radio) {
+      let bv = Infinity;
+      for (const [d, rep] of a.known) {
+        if (!rep.has) continue;
+        const v = home[s.grid.idx(d.x, d.y)];
+        if (v < bv && claimsHeard(s, a, d) < MAX_CLAIMS) {
+          bv = v;
+          best = d;
+          bestRep = rep;
+        }
+      }
+    } else {
+      // Nothing tells a silent hauler where the others are going, so each picks for itself, at random,
+      // nearer deposits more likely. Picking the nearest would send every hauler to the same one.
+      const opts: [Deposit, Report, number][] = [];
+      let total = 0;
+      for (const [d, rep] of a.known) {
+        const v = home[s.grid.idx(d.x, d.y)];
+        if (!rep.has || v >= UNREACHED) continue;
+        const w = (1 / Math.max(1, v)) ** HAUL.pull;
+        opts.push([d, rep, w]);
+        total += w;
+      }
+      let r = s.rand() * total;
+      for (const [d, rep, w] of opts) {
+        [best, bestRep] = [d, rep];
+        if ((r -= w) < 0) break;
       }
     }
     if (best && bestRep) {
@@ -1337,7 +1390,7 @@ function actHauler(s: Sim, a: Agent) {
   if (a.state === 'mining') {
     const d = a.target;
     if (d && d.amt > 0) {
-      const take = Math.min(ROLES[a.role].capacity, d.amt);
+      const take = Math.min(loadLimit(s, a), d.amt);
       d.amt -= take;
       a.carry = take;
       if (!d.amt) {
@@ -1447,8 +1500,14 @@ export function step(s: Sim) {
     if (a.role === 'hauler') s.trace.activity[activityOf(a)]++;
     else if (a.role === 'digger') s.trace.digging[digActivityOf(a)]++;
     if (--a.cd > 0) continue;
+    // Time left over from a fractional wait carries into the next, so an agent's average speed is exact.
+    const over = a.cd;
     a.cd = 0;
     BEHAVIORS[a.role](s, a);
+    if (VARY.speed && a.state !== 'planted') {
+      if (VARY.per === 'act') a.pace = 1 + VARY.speed * (2 * s.rand() - 1);
+      a.cd = a.cd * a.pace + over;
+    }
   }
   if (stuck >= 2 && s.peakStuck < 2) moment(s, 'deadlock', `${stuck} agents stuck facing each other`);
   s.stuck = stuck;

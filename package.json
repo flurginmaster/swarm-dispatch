@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "study:diggers": "vitest run --config studies/vitest.config.ts",
+    "study:diggers": "vitest run --config studies/vitest.config.ts studies/diggers.study.ts",
+    "study:variation": "vitest run --config studies/vitest.config.ts studies/variation.study.ts",
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {

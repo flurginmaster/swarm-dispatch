@@ -138,6 +138,12 @@ export interface Agent {
   carried: number;
   /** Everything this agent has seen or heard about deposits. */
   known: Map<Deposit, Report>;
+  /** Time it takes per action, as a multiple of its role's: above 1 is slower (1 unless agents vary, see VARY in sim.ts). */
+  pace: number;
+  /** Its capacity as a multiple of its role's, for the load it is on (1 unless agents vary). */
+  cap: number;
+  /** Diggers: the most rubble it takes on the load it is gathering. */
+  limit: number;
 }
 
 export interface LogEntry {
