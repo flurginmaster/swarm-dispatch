@@ -20,7 +20,7 @@ On the map, an empty hauler turns violet while it heads out on a lead (a trail o
 | Mission | Idea it teaches |
 | --- | --- |
 | First Light | Division of labor |
-| Needle Field | Stigmergy vs. broadcast |
+| Needle Field | Persistent signals vs. broadcast: a scent trail left on the ground, or radio |
 | The Gap | Coordination and deadlock |
 | Running Dry | Adapting to change |
 | Echo Canyon | Networks and relays: far finds only reach base if agents pass news on |

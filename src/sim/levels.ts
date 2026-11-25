@@ -21,7 +21,7 @@ export const LEVELS: Level[] = [
   {
     id: 'needle-field',
     name: 'Needle Field',
-    concept: 'Stigmergy vs. broadcast',
+    concept: 'Persistent signals vs. broadcast',
     goal: 'Deliver 42 ore from six small, scattered deposits.',
     brief: 'Trails are free but need scouts to walk each find home. Radio is instant but costs 3 of your budget. Decide which is worth it.',
     quota: 42,
