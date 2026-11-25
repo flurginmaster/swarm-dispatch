@@ -5,7 +5,8 @@
 The game keeps a strict distinction between signaling and stigmergy. Read `docs/ontology.md` before naming any mechanism, variable, UI label, mission concept, debrief line or doc text.
 
 - A modification whose main job is to inform another agent is a **signal**, even when it persists in the environment. Trails (scent) are signals, not stigmergy.
-- **Stigmergy** is only work → environmental state → work: the product of one agent's task work becomes the stimulus for another's. In the current game, deposit depletion and diggers moving rubble between piles (Shifting Ground) are the stigmergic mechanisms.
+- **Stigmergy** is only work → environmental state → work: the product of one agent's task work becomes the stimulus for another's. In the current game, deposit depletion, diggers moving rubble between piles, and the paths haulers wear (Shifting Ground) are the stigmergic mechanisms.
+- Shifting Ground is an experiment: no quota, no radio, no scouts, ore known from a survey. Keep anything that informs agents out of it.
 - Digger balance: rerun `npm run study:diggers` after changing digger stats, `DIG` tunables or the Shifting Ground map, and update `docs/digger-balance.md`.
 - Never describe trails, markers, beacons or radio as stigmergic, even though some literature does.
 

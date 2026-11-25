@@ -2,15 +2,15 @@ import { writeFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { LEVELS, levelSeed } from '../src/sim/levels';
 import { ROLES } from '../src/sim/roles';
-import { DIG, createSim, runToEnd, withDefaults } from '../src/sim/sim';
+import { DIG, createSim, routeOpen, runToEnd, withDefaults } from '../src/sim/sim';
 import type { Settings, Sim } from '../src/sim/types';
 
 /**
- * Balance study for diggers on Shifting Ground. Not part of the test suite: run it with
- * `npm run study:diggers`. Each row changes one thing from the baseline (the mission's defaults
- * with 6 diggers) and runs the mission's own seed plus STUDY_SEEDS more (default 20). STUDY_ONLY
- * limits it to some groups, for example STUDY_ONLY=vision,capacity. The table is printed, and also
- * written to STUDY_OUT if set. See docs/digger-balance.md for what the numbers mean.
+ * Balance study for the Shifting Ground experiment. Not part of the test suite: run it with
+ * `npm run study:diggers`. Each row changes one thing from the mission's defaults and runs the
+ * mission's own seed plus STUDY_SEEDS more (default 20). STUDY_ONLY limits it to some groups, for
+ * example STUDY_ONLY=diggers,collapse. The table is printed, and also written to STUDY_OUT if set.
+ * See docs/digger-balance.md for what the numbers mean.
  */
 type Knobs = {
   cfg?: Partial<Settings>;
@@ -18,20 +18,30 @@ type Knobs = {
   dig?: Partial<typeof DIG>;
 };
 
-/** The mission starts with too few diggers on purpose; the study starts from a fleet that can win. */
-const BASELINE_DIGGERS = 6;
 const BASE_ROLE = { ...ROLES.digger };
 const BASE_DIG = { ...DIG };
 
 function run(level: (typeof LEVELS)[number], k: Knobs, seed: number): Sim {
   Object.assign(ROLES.digger, BASE_ROLE, k.role);
   Object.assign(DIG, BASE_DIG, k.dig);
-  const crew = { ...level.defaults.crew, digger: BASELINE_DIGGERS, ...k.cfg?.crew };
+  const crew = { ...level.defaults.crew, ...k.cfg?.crew };
   const cfg = withDefaults(level, { ...level.defaults, ...k.cfg, crew });
   const s = runToEnd(createSim(level, cfg, seed));
   Object.assign(ROLES.digger, BASE_ROLE);
   Object.assign(DIG, BASE_DIG);
   return s;
+}
+
+/** Rubble left in the fault zone (the canyon) when the run ends: units, or (cells) cells it blocks. */
+function canyon(s: Sim, cells = false): number {
+  let n = 0;
+  for (const [x0, y0, x1, y1] of s.level.faults ?? [])
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const i = s.grid.idx(x, y);
+        if (s.rock[i] === 2) n += cells ? 1 : s.rubble[i];
+      }
+  return n;
 }
 
 test('digger study', () => {
@@ -42,26 +52,29 @@ test('digger study', () => {
   const rows: [string, string, Knobs][] = [];
   const add = (group: string, label: string, k: Knobs) => rows.push([group, label, k]);
   add('baseline', 'defaults', {});
-  for (const n of [0, 2, 4, 8, 10, 12]) add('diggers', String(n), { cfg: { crew: { digger: n } } });
-  for (const n of [4, 12, 20, 80, 160]) add('pileLimit', String(n), { cfg: { pileLimit: n } });
-  for (const n of [2, 3, 6, 8]) add('vision', String(n), { role: { vision: n } });
-  for (const n of [1, 2, 8]) add('capacity', String(n), { role: { capacity: n } });
-  for (const [a, b] of [[3, 4], [5, 6], [6, 8]]) add('speed', `${a}/${b} ticks`, { role: { stride: a, loadedStride: b } });
-  for (const n of [2, 3, 6]) add('dropReach', String(n), { dig: { dropReach: n } });
-  for (const n of [2, 4]) add('digRate', String(n), { dig: { rate: n } });
-  add('gather', 'off', { dig: { gather: false } });
+  for (const n of [0, 2, 3, 5, 6, 8]) add('diggers', String(n), { cfg: { crew: { digger: n } } });
+  for (const n of [0, 2, 4, 9, 12]) add('collapse', `${n}/min`, { cfg: { collapse: n } });
+  add('avoidPaths', 'off', { cfg: { avoidPaths: false } });
+  for (const n of [8, 20, 80, 160]) add('pileLimit', String(n), { cfg: { pileLimit: n } });
+  for (const n of [2, 6, 8]) add('vision', String(n), { role: { vision: n } });
+  for (const n of [2, 8]) add('capacity', String(n), { role: { capacity: n } });
+  for (const [a, b] of [[3, 4], [6, 8]]) add('speed', `${a}/${b} ticks`, { role: { stride: a, loadedStride: b } });
+  for (const n of [2, 6]) add('dropReach', String(n), { dig: { dropReach: n } });
   add('pick', 'near', { dig: { pick: 'near' } });
-  for (const n of [4, 8, 10]) add('pick near', `${n} diggers`, { dig: { pick: 'near' }, cfg: { crew: { digger: n } } });
+  add('remember', 'off', { dig: { remember: false } });
+  add('gather', 'off', { dig: { gather: false } });
+  for (const n of [0, 12, 24]) add('spread', 'pickDense ' + n, { cfg: { drop: 'spread' }, dig: { pickDense: n } });
+  add('carry', 'defaults', { cfg: { drop: 'carry' } });
+  add('carry', 'carry 60', { cfg: { drop: 'carry' }, dig: { carryMax: 60 } });
   const lines: string[] = [
-    'group      | setting    | own seed                      | wins   | ore   | open s | churn | piles | dig time: search/dig/carry/wait | hauler wait',
+    'group      | setting          | own seed: open, ore        | open  | ore   | fell | moved | churn | on path | piles | carry | canyon | cells | digger time: search/dig/carry/wait',
   ];
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
   for (const [group, label, k] of rows) {
     if (only && !only.split(',').includes(group)) continue;
     const own = run(level, k, levelSeed(i));
     const all = [own, ...Array.from({ length: seeds }, (_, n) => run(level, k, 1000 + n * 7919))];
-    const opened = (s: Sim) => s.trace.moments.find((m) => m.kind === 'opened')?.t;
     const avg = (f: (s: Sim) => number) => all.reduce((n, s) => n + f(s), 0) / all.length;
-    const opens = all.map(opened).filter((t): t is number => t !== undefined);
     const dig = all.reduce(
       (acc, s) => {
         for (const key of ['search', 'dig', 'carry', 'wait'] as const) acc[key] += s.trace.digging[key];
@@ -70,25 +83,25 @@ test('digger study', () => {
       { search: 0, dig: 0, carry: 0, wait: 0 },
     );
     const dt = dig.search + dig.dig + dig.carry + dig.wait || 1;
-    const pc = (v: number) => `${Math.round((v / dt) * 100)}`.padStart(2);
-    const churn = avg((s) => (s.trace.moved ? (s.trace.moved - s.trace.fromStart) / s.trace.moved : 0));
-    const hWait = avg((s) => {
-      const a = s.trace.activity;
-      return a.wait / (a.search + a.lead + a.ore + a.wait || 1);
-    });
-    const ownOpen = opened(own);
+    const dp = (v: number) => `${Math.round((v / dt) * 100)}`.padStart(2);
+    const moved = avg((s) => s.trace.moved);
+    const churn = avg((s) => (s.trace.moved ? (s.trace.moved - s.trace.fresh) / s.trace.moved : 0));
     lines.push(
       [
         group.padEnd(10),
-        label.padEnd(10),
-        `${own.over} ${String(own.delivered).padStart(2)}/${own.quota} @${Math.round(own.tick / 10)}s open ${ownOpen ? Math.round(ownOpen / 10) + 's' : '-'}`.padEnd(29),
-        `${all.filter((s) => s.over === 'win').length}/${all.length}`.padEnd(6),
+        label.padEnd(16),
+        `${pct(routeOpen(own)).padStart(4)}, ${own.delivered} ore`.padEnd(26),
+        pct(avg(routeOpen)).padStart(5),
         avg((s) => s.delivered).toFixed(1).padStart(5),
-        (opens.length ? `${Math.round(opens.reduce((a, b) => a + b, 0) / opens.length / 10)}` : '-').padStart(4) + ` ${opens.length}/${all.length}`,
-        `${Math.round(churn * 100)}%`.padStart(5),
+        avg((s) => s.trace.fell).toFixed(0).padStart(4),
+        moved.toFixed(0).padStart(5),
+        pct(churn).padStart(5),
+        avg((s) => s.trace.onPath).toFixed(1).padStart(7),
         avg((s) => s.trace.newPiles).toFixed(0).padStart(5),
-        `${pc(dig.search)}/${pc(dig.dig)}/${pc(dig.carry)}/${pc(dig.wait)}`.padEnd(31),
-        `${Math.round(hWait * 100)}%`,
+        avg((s) => (s.trace.drops ? s.trace.carryDist / s.trace.drops : 0)).toFixed(1).padStart(5),
+        avg((s) => canyon(s)).toFixed(0).padStart(6),
+        avg((s) => canyon(s, true)).toFixed(0).padStart(5),
+        `${dp(dig.search)}/${dp(dig.dig)}/${dp(dig.carry)}/${dp(dig.wait)}`,
       ].join(' | '),
     );
   }

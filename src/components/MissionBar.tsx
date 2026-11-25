@@ -16,9 +16,13 @@ export function MissionBar({ current, stars, onPick }: Props) {
           <button key={l.id} type="button" className="mission" aria-current={i === current} onClick={() => onPick(i)}>
             <small>Mission {i + 1}</small>
             <b>{l.name}</b>{' '}
-            <span className="st" aria-label={`${st} stars`}>
-              {starString(st)}
-            </span>
+            {l.experiment ? (
+              <span className="st lab">Experiment</span>
+            ) : (
+              <span className="st" aria-label={`${st} stars`}>
+                {starString(st)}
+              </span>
+            )}
           </button>
         );
       })}

@@ -138,6 +138,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .s2 { background: var(--s2); }
 .s3 { background: var(--s3); }
 .s4 { background: var(--s4); }
+.road svg { display: block; width: 100%; height: auto; }
+.road-open { fill: var(--s3); }
+.road-closed { fill: var(--line); }
+.road-key { background: var(--line); }
+.road .legend-row { margin-top: 4px; }
+.question { font-size: 15px; color: var(--ink); margin: 0 0 6px; }
+.mission .st.lab { font: 500 10px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
 
 .table-scroll { overflow-x: auto; }
 .deps { border-collapse: collapse; width: 100%; font: 400 12px/1.4 var(--font-mono); white-space: nowrap; }

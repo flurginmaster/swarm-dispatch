@@ -1,89 +1,115 @@
-# Digger balance on Shifting Ground
+# Shifting Ground: the experiment and its balance
 
-How the digger rules and stats change how well the fleet clears the rubble wall. Run it again with `npm run study:diggers` (about 35 s) after changing digger stats in `src/sim/roles.ts`, the `DIG` tunables in `src/sim/sim.ts`, or the mission map.
+Shifting Ground is an experiment, not a mission to win. A canyon road links the base to the ore, and the ground keeps caving in across it. The run lasts until the storm. The report then says how much of the time the short way was open, what that cost, and what to try next.
 
-## The model
+Rerun the numbers with `npm run study:diggers` (a few minutes). Do it after changing digger stats in `src/sim/roles.ts`, the `DIG` tunables in `src/sim/sim.ts`, or the mission map.
 
-- A digger looks for the **biggest pile it can see**, judged only by the rubble in its own sight. A small pile out of sight of the wall is the biggest thing a digger near it knows of.
-- It takes rubble from that pile's **thinnest cell in sight** (`DIG.pick = 'thin'`), one unit per turn, until it carries its capacity or the cell is empty.
-- It carries the load 2 to 4 cells and drops it on open ground, or onto a small pile's cell that has room. It never drops against solid rock, and never onto or next to a pile it can see holding more than the **pile limit**. That rule is what keeps rubble from going back on the wall.
-- It leaves alone the pile it just dropped onto until it has taken from another.
+## Why it is set up this way
 
-Every load leaves two marks in the environment: a thinner cell where it was taken, and a new or bigger pile where it was dropped. Other diggers respond only to those marks. That is the stigmergy. Nothing is signalled.
+The mission teaches stigmergy, so nothing in it is a signal:
+
+- **No radio, no scouts.** The ore was surveyed before the run, so every agent starts knowing where it is. That is prior knowledge, not a message from another agent. From then on an agent's knowledge changes only by what it sees: a hauler that finds a deposit empty learns that by arriving.
+- **Diggers react only to rubble in sight.** They work the biggest pile they can see and take from its thinnest cell. They drop each load a few cells away, never onto or next to a pile bigger than the pile limit.
+- **Diggers keep off worn paths.** Every hauler that walks a cell wears it a little, and the wear fades (half-life about 40 s). With "keep off worn paths" on, diggers will not drop rubble on worn ground. Nobody lays the path to inform anyone: it is a by-product of hauling.
+- **The fleet shares one map of rock and rubble, updated by what anyone sees.** Haulers plan around rubble they know of and take the long way when the canyon is cut. This is the same simplification as on every other mission.
+
+Stigmergy is slow and wasteful as a strategy. The experiment shows where it does work: in upkeep, where the environment is always the up-to-date to-do list. Rubble that falls is a job, rubble that has been moved is a smaller job, and the haulers' path marks where not to put it.
 
 ## Method
 
-The baseline is the mission's defaults with 6 diggers: 2 scouts, 13 haulers, radio, and the following stats:
+The defaults are 4 diggers, 14 haulers, 4 cave-ins a minute (40 units each, spread 10 to a cell) and a pile limit of 40. Diggers see 4 cells, carry 4 units and step every 4 ticks (5 when loaded).
 
-| Setting | Value |
+The study changes one thing at a time. Each row is the mission's own seed plus 20 more: 21 runs, each 240 s.
+
+| Column | Meaning |
 | --- | --- |
-| Vision | 4 |
-| Capacity | 4 |
-| Speed | a step every 4 ticks, 5 when loaded (haulers: 3 and 4) |
-| Pile limit | 40 |
-| Drop reach | 4 |
-| Dig rate | 1 unit per turn |
+| Open | Average share of the run the short way through the canyon was open: a walk of 60 steps or less from base to the far ore. The long way round is about 98. |
+| Ore | Average ore home in the run. |
+| Fell / moved | Rubble units dropped by cave-ins, and picked up by diggers. |
+| Churn | Share of rubble picked up that a digger had already moved once. |
+| On path | Loads dropped on ground haulers had worn into a path. |
+| Piles | New piles started on open ground. |
+| Carry | Average straight-line distance from where a load was picked up to where it was dropped, in cells. |
+| Canyon: units / cells | Rubble left in the fault zone (the canyon) when the run ends, in units and in cells it blocks. |
+| Digger time | Share spent looking for (or walking to) rubble, digging, carrying, and waiting. |
 
-The study changes one thing at a time. Each row is the mission's own seed plus 20 more, so 21 runs.
+## Results
 
-What the columns mean:
+| Change | Open | Ore | Fell | Moved | Churn | On path | Piles | Carry | Canyon: units / cells | Digger time: search / dig / carry / wait |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Defaults (4 diggers)** | **91%** | **82.1** | **445** | **342** | **49%** | **0** | **8** | **3.5** | **385 / 40** | **59 / 10 / 27 / 5** |
+| 0 diggers | 73% | 93.2 | 445 | 0 | — | 0 | 0 | — | 420 / 42 | — |
+| 2 diggers | 76% | 85.6 | 457 | 174 | 36% | 0 | 5 | 3.3 | 411 / 44 | 61 / 10 / 27 / 2 |
+| 3 diggers | 79% | 82.0 | 452 | 220 | 40% | 0 | 6 | 3.5 | 407 / 43 | 56 / 9 / 31 / 3 |
+| 5 diggers | 83% | 73.6 | 448 | 432 | 54% | 0 | 9 | 3.4 | 387 / 40 | 57 / 10 / 28 / 5 |
+| 6 diggers | 88% | 69.6 | 452 | 489 | 56% | 0 | 10 | 3.4 | 381 / 40 | 58 / 9 / 27 / 6 |
+| 8 diggers | 92% | 59.2 | 443 | 653 | 63% | 0 | 13 | 3.4 | 377 / 38 | 57 / 9 / 27 / 7 |
+| No cave-ins | 100% | 88.8 | 0 | 0 | — | 0 | 0 | — | 0 / 0 | 100 / 0 / 0 / 0 |
+| 2 cave-ins a minute | 96% | 85.7 | 245 | 309 | 62% | 0 | 7 | 3.4 | 213 / 24 | 68 / 9 / 20 / 3 |
+| 9 cave-ins a minute | 46% | 62.9 | 807 | 324 | 35% | 0 | 9 | 3.6 | 701 / 71 | 48 / 9 / 38 / 4 |
+| 12 cave-ins a minute | 28% | 56.3 | 959 | 331 | 37% | 0 | 8 | 3.6 | 827 / 84 | 43 / 10 / 42 / 5 |
+| Diggers ignore worn paths | 80% | 77.6 | 428 | 314 | 47% | 46 | 7 | 3.4 | 374 / 45 | 60 / 9 / 27 / 4 |
+| Pile limit 8 | 83% | 79.3 | 438 | 276 | 48% | 0 | 21 | 3.8 | 353 / 40 | 45 / 8 / 44 / 3 |
+| Pile limit 20 | 80% | 78.0 | 432 | 283 | 44% | 0 | 10 | 3.5 | 368 / 40 | 47 / 8 / 40 / 5 |
+| Pile limit 80 | 79% | 76.6 | 447 | 292 | 48% | 0 | 7 | 3.5 | 408 / 42 | 67 / 9 / 21 / 4 |
+| Pile limit 160 | 75% | 76.0 | 461 | 231 | 43% | 0 | 6 | 3.5 | 435 / 45 | 74 / 7 / 17 / 2 |
+| Vision 2 | 73% | 74.5 | 455 | 262 | 38% | 0 | 8 | 2.9 | 411 / 45 | 78 / 8 / 14 / 1 |
+| Vision 6 | 85% | 78.5 | 459 | 320 | 40% | 0 | 8 | 3.7 | 398 / 41 | 55 / 9 / 31 / 5 |
+| Vision 8 | 97% | 84.5 | 432 | 303 | 35% | 0 | 9 | 3.7 | 378 / 39 | 56 / 9 / 29 / 6 |
+| Capacity 2 | 83% | 77.6 | 426 | 208 | 41% | 0 | 8 | 3.6 | 380 / 44 | 60 / 4 / 32 / 4 |
+| Capacity 8 | 84% | 80.0 | 460 | 400 | 50% | 0 | 7 | 3.4 | 393 / 38 | 58 / 13 / 25 / 4 |
+| Speed 3/4 ticks (hauler speed) | 90% | 81.7 | 446 | 410 | 53% | 0 | 9 | 3.5 | 382 / 39 | 55 / 9 / 31 / 5 |
+| Speed 6/8 ticks | 83% | 79.3 | 434 | 212 | 40% | 0 | 5 | 3.5 | 386 / 42 | 56 / 9 / 30 / 5 |
+| Drop reach 2 | 82% | 77.9 | 436 | 394 | 52% | 0 | 13 | 2.9 | 383 / 41 | 63 / 11 / 23 / 3 |
+| Take the nearest cell (`pick: 'near'`) | 84% | 78.8 | 437 | 436 | 53% | 0 | 10 | 3.6 | 361 / 45 | 52 / 13 / 32 / 3 |
+| No memory of where rubble was (`remember` off) | 89% | 82.1 | 434 | 303 | 50% | 0 | 7 | 3.5 | 388 / 40 | 64 / 9 / 24 / 3 |
+| Drop on open ground only (`gather` off) | 85% | 78.8 | 444 | 413 | 48% | 0 | 19 | 3.6 | 368 / 40 | 54 / 12 / 29 / 5 |
+| Spread, take any rubble (drop rule Spread, `pickDense: 0`) | 85% | 79.2 | 460 | 394 | 49% | 0 | 36 | 4.0 | 371 / 40 | 55 / 11 / 31 / 3 |
+| Spread, take only thick rubble (`pickDense: 12`) | 85% | 79.2 | 451 | 343 | 39% | 0 | 19 | 4.1 | 356 / 38 | 64 / 10 / 24 / 2 |
+| Spread, take only thicker rubble (`pickDense: 24`) | 86% | 79.9 | 460 | 291 | 31% | 0 | 14 | 4.0 | 373 / 39 | 70 / 9 / 19 / 2 |
+| Drop rule Carry off | 76% | 75.4 | 456 | 192 | 19% | 0 | 14 | 5.6 | 362 / 41 | 63 / 6 / 27 / 4 |
+| Carry off, up to 60 steps | 75% | 75.4 | 463 | 184 | 18% | 0 | 14 | 5.7 | 374 / 42 | 60 / 6 / 30 / 4 |
 
-- **Opened:** the average time the first passage broke through, and in how many runs it did.
-- **Churn:** the share of rubble picked up that a digger had already moved once.
-- **Digger time:** the share spent searching, digging, carrying and waiting.
-
-## Results (2-cell wall, 20 units a cell, 200 s)
-
-| Change | Wins | Ore | Opened | Churn | New piles | Digger time: search / dig / carry / wait |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Baseline** | **15/21** | **56.9** | **105 s, 20/21** | **20%** | **13** | **38 / 13 / 42 / 7** |
-| 0 diggers | 0/21 | 50.0 | never | — | 0 | — |
-| 2 diggers (mission default) | 3/21 | 48.0 | 147 s, 5/21 | 13% | 6 | 47 / 17 / 35 / 1 |
-| 4 diggers | 9/21 | 51.5 | 117 s, 14/21 | 17% | 9 | 44 / 14 / 36 / 6 |
-| 8 diggers | 11/21 | 55.6 | 98 s, 20/21 | 22% | 14 | 39 / 11 / 38 / 12 |
-| 10 diggers | 12/21 | 56.0 | 75 s, 21/21 | 24% | 18 | 37 / 11 / 37 / 15 |
-| 12 diggers | 2/21 | 53.0 | 66 s, 21/21 | 25% | 19 | 33 / 10 / 38 / 19 |
-| Pile limit 4 | 1/21 | 42.5 | 158 s, 8/21 | 8% | 27 | 23 / 5 / 57 / 14 |
-| Pile limit 12 | 8/21 | 47.4 | 82 s, 10/21 | 15% | 16 | 28 / 7 / 52 / 12 |
-| Pile limit 20 | 13/21 | 52.6 | 103 s, 15/21 | 18% | 15 | 31 / 10 / 46 / 13 |
-| Pile limit 80 | 15/21 | 56.5 | 102 s, 20/21 | 19% | 9 | 46 / 13 / 32 / 9 |
-| Pile limit 160 | 12/21 | 55.0 | 112 s, 20/21 | 17% | 7 | 57 / 12 / 27 / 4 |
-| Vision 2 | 5/21 | 46.4 | 134 s, 12/21 | 30% | 13 | 74 / 12 / 13 / 1 |
-| Vision 3 | 9/21 | 50.5 | 117 s, 16/21 | 30% | 14 | 51 / 14 / 30 / 4 |
-| Vision 6 | 18/21 | 57.1 | 97 s, 20/21 | 2% | 14 | 30 / 13 / 48 / 10 |
-| Vision 8 | 20/21 | 59.9 | 81 s, 21/21 | 1% | 17 | 31 / 14 / 43 / 11 |
-| Capacity 1 | 0/21 | 38.0 | never | 13% | 6 | 68 / 0 / 27 / 4 |
-| Capacity 2 | 1/21 | 39.0 | 99 s, 1/21 | 21% | 12 | 49 / 5 / 42 / 4 |
-| Capacity 8 | 21/21 | 60.0 | 61 s, 21/21 | 13% | 12 | 34 / 21 / 33 / 12 |
-| Speed 3/4 ticks (as fast as a hauler) | 17/21 | 57.5 | 92 s, 20/21 | 23% | 14 | 37 / 11 / 42 / 10 |
-| Speed 5/6 ticks | 7/21 | 47.1 | 125 s, 12/21 | 17% | 12 | 42 / 13 / 36 / 9 |
-| Speed 6/8 ticks | 9/21 | 49.2 | 122 s, 15/21 | 16% | 10 | 45 / 14 / 34 / 7 |
-| Drop reach 2 | 18/21 | 57.2 | 86 s, 19/21 | 10% | 16 | 36 / 14 / 38 / 13 |
-| Drop reach 3 | 9/21 | 52.0 | 110 s, 17/21 | 15% | 15 | 39 / 13 / 31 / 17 |
-| Dig rate 2 | 15/21 | 55.9 | 87 s, 19/21 | 23% | 13 | 42 / 5 / 44 / 9 |
-| Dig rate 4 | 17/21 | 57.6 | 79 s, 20/21 | 25% | 14 | 44 / 0 / 45 / 11 |
-| Drop on open ground only (`gather` off) | 12/21 | 55.0 | 115 s, 20/21 | 17% | 29 | 36 / 13 / 46 / 6 |
-| Take the nearest cell (`pick: 'near'`) | 7/21 | 49.0 | 128 s, 17/21 | 35% | 15 | 33 / 16 / 45 / 7 |
-| Nearest cell, 4 diggers | 1/21 | 42.9 | 93 s, 1/21 | 28% | 12 | 37 / 17 / 44 / 3 |
-| Nearest cell, 8 diggers | 4/21 | 46.3 | 131 s, 18/21 | 38% | 17 | 34 / 14 / 45 / 8 |
-| Nearest cell, 10 diggers | 1/21 | 42.0 | 121 s, 16/21 | 43% | 21 | 32 / 13 / 47 / 8 |
-
-Drop reach 6 gives exactly the baseline: reach is capped at the digger's vision, which is 4.
+The defaults row comes out a few points above several one-change rows that should make little difference, such as pile limit 80 against 40. Read differences under about 5 points as noise. One run on one seed varies far more: the mission's own seed gives 10% open with no diggers, against 73% on average.
 
 ## What it shows
 
-1. **Capacity is the biggest lever.** A digger spends most of its time getting to rubble and carrying it away, not digging (13% digging at the baseline). Doubling capacity halves the trips per unit moved: 21/21 wins and a passage by 61 s. At 1 or 2 units the walking swamps the work and nothing opens. Dig rate barely matters for the same reason.
-2. **Vision decides what a digger counts as "the biggest pile".** At 2 cells, diggers spend three quarters of their time searching, and almost a third of what they move is other diggers' piles. At 6 to 8 cells they nearly always see the wall over the small piles, so churn falls to 1 to 2% and wins rise to 18 to 20 of 21. Limited perception is what makes small piles compete with the wall. It is also the cost the design asks for.
-3. **The pile limit has a sweet spot, around 40 to 80.** Too low (4 to 12) and nearly every pile near the wall is off limits, so diggers wander with full loads looking for somewhere legal: carrying climbs to 52 to 57% of their time. Too high (160) and piles grow big enough to pull diggers away from the wall, so search time climbs to 57%. Win rate drops at both ends.
-4. **Speed matters, but less than capacity.** Matching hauler speed adds about two wins; one tick slower per step costs about half the wins.
-5. **More diggers is not always better.** Every digger replaces a hauler, so the fleet trades ore-carrying for digging. From 8 diggers up, more diggers queue at the same thin cells (wait 12 to 19%). At 12, the wall opens at 66 s but too few haulers are left to carry 60 ore in time. The best results come from 6 to 10 diggers.
-6. **Working the thinnest cell is itself stigmergic, and it is what makes a passage.** With `pick: 'near'`, each digger erodes the face where it happens to stand: churn doubles, fewer passages open, and wins fall from 15 to 7. With `'thin'`, a cell another digger has started on is the most attractive cell in sight, so work piles up in one line until it breaks through.
-7. **Joining small piles (`gather`) halves the new piles** (13 against 29). Fewer piles means less clutter for haulers to route around, and the passage opens about 10 s sooner.
-8. **Drop reach 2 looks best.** Shorter carries mean less churn and more wins. The 3-cell row is probably noise: it sits below both of its neighbours.
+1. **There is a collapse rate the crew can absorb, and past it the road fails quickly.** Four diggers keep the short way open about 90% of the time at up to 4 cave-ins a minute. At 9 a minute it is open less than half the time, and at 12 barely a quarter. The diggers do not move more rubble at higher rates (about 330 units either way); they just fall behind. That is the balance point between collapse and repair.
+2. **Keeping the road open and delivering ore are different goals.** Each digger takes a hauler's place. Going from 0 to 4 diggers raises the road from 73% to 91% open, but ore falls from 93 to 82, and with 8 diggers to 59. Each hauler delivers more, because the road is open more often, but there are fewer of them. Stigmergy buys upkeep, not throughput.
+3. **The worn path is a second stigmergic loop, and it matters.** When diggers ignore it, about 46 loads a run land on the haulers' path, and the road is open 11 points less. When they keep off it, none do. The haulers never mean to mark the road: walking it does, and the diggers respond.
+4. **Vision is still the strongest digger stat.** At 8 cells diggers see more rubble and the road is open 97% of the time; at 2 cells they spend 78% of their time searching. Capacity and speed matter less than on the old wall map, because cave-ins are scattered small jobs, not one big one.
+5. **Churn is high and mostly harmless.** About half of all rubble picked up had already been moved once, as diggers shuffle small piles around the canyon. More diggers means more churn: 63% with 8. That is the cost of having no plan for where rubble should end up.
+6. **A low pile limit makes many small piles; a high one makes diggers idle.** At 8, diggers start 21 new piles and spend 44% of their time carrying, hunting for somewhere legal to drop. At 160, piles stay big and few and diggers spend three quarters of their time searching. The limit shapes what the canyon looks like more than whether the road stays open.
 
-## Mission tuning
+## Where to drop: heap, spread or carry away
 
-- **Map:** the wall is 2 cells thick with 20 units a cell, so each line through it holds 40 units.
-- **Start:** the mission begins with 2 diggers, which loses on its own seed (3/21 overall). The player has to discover that more diggers, at the cost of haulers, are what open the way.
-- **Pile limit:** it is a player control. It defaults to 40, inside the sweet spot.
-- **Vision, capacity and speed** stay fixed as role data: 4 cells, 4 units, and 4 or 5 ticks a step. At those values the pile-to-pile dynamics stay visible and the mission is not trivial.
+Watching a run, diggers seem to build a new heap two cells from the one they took it from. Three drop rules were tried against that, all still stigmergic (a digger reacts only to rubble it sees, its own memory and the haulers' worn path). They are the player's **Drop rule** setting (`Config.drop`), with thresholds in `DIG` in `src/sim/sim.ts`.
+
+- **Heap (`'heap'`, the default).** Drop 2 to 4 cells away, onto the biggest pile the pile limit allows.
+- **Spread (`'spread'`).** Drop 2 to 4 cells away where the least rubble lies within 2 cells, so loads thin out. Only take rubble where at least `pickDense` units lie within 2 cells, or from a worn path. Thin scatterings are left alone, so nobody carries them back.
+- **Carry off (`'carry'`).** A density rule: walk away from the pickup, by walking distance and toward the side with less rubble, until fewer than `dropDense` units lie within 2 cells. Drop there, then go back to the last work site. Only take rubble where at least `carryPick` units lie, or from a worn path. Drop anyway after `carryMax` steps.
+
+A fourth rule, carrying loads to open ground (few rock or rubble cells around), did no better than Carry off and was removed. So was a crowding rule (a pile looks smaller for every other digger already at it). It made no measurable difference, and it would be the one rule where a digger reacts to other agents instead of to the work.
+
+Differences of a few points need more runs than the main table, so these rows are the mission's own seed plus 60 more (61 runs each):
+
+| Drop rule | Open | Ore | Moved | Churn | Piles | Carry | Canyon: units / cells | Digger time: search / dig / carry / wait |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Heap (default)** | **90%** | **81.4** | **327** | **49%** | **8** | **3.5** | **397 / 41** | **59 / 10 / 27 / 4** |
+| Heap, `gather` off | 88% | 80.0 | 408 | 49% | 18 | 3.6 | 374 / 40 | 55 / 12 / 29 / 5 |
+| Spread, `pickDense` 12 | 87% | 79.8 | 351 | 40% | 19 | 4.1 | 361 / 39 | 62 / 11 / 25 / 2 |
+| Carry off | 83% | 78.6 | 201 | 19% | 15 | 5.6 | 367 / 41 | 64 / 6 / 27 / 3 |
+| Carry off, up to 60 steps | 82% | 78.2 | 181 | 18% | 14 | 5.5 | 374 / 42 | 62 / 5 / 29 / 4 |
+
+What this shows:
+
+1. **The rules change where the rubble goes, not how often the road is open.** Spreading leaves about 10% less rubble in the canyon and cuts churn from 49% to 40%. Carrying off cuts churn to 19% and carries loads 60% farther. Yet the road is open slightly less under both, and the canyon ends with about 40 blocked cells under every rule. Heaping packs the same rubble into fewer, bigger piles. With "keep off worn paths" on, those piles sit beside the road, not on it.
+2. **Carrying far is paid for in rubble not moved.** Carry off moves about 40% less rubble than heaping, because each load takes a long walk. Rubble that would close the road waits longer for a digger. Raising the carry limit to 60 steps changes nothing: the ground thins out within 5 to 6 cells, long before the canyon ends.
+3. **Moving rubble back is real but cheap to stop.** With spreading and no pickup threshold (`pickDense` 0) churn is back at 49%, and diggers start 36 new piles a run, shuffling scatterings around. Ignoring thin rubble off the path stops that, at no cost to the road.
+4. **Crowding is not what holds diggers back.** Diggers spend 2 to 5% of their time waiting on others, against about 60% looking for rubble. Finding new cave-ins sooner (vision, memory) matters more than any drop or crowding rule.
+
+## Tuning
+
+- **Defaults:** 4 diggers and 4 cave-ins a minute sit just inside what the crew can absorb (91% open). One more cave-in a minute, or two fewer diggers, shows the road starting to fail.
+- **Player settings:** the cave-in rate, diggers, pile limit, "keep off worn paths" and the drop rule are all player settings, since varying them is the experiment.
+- **Fixed settings:** radio range, relay hops, trail memory and curiosity are fixed by the mission, because nothing on it communicates.

@@ -11,7 +11,7 @@ export const LEVELS: Level[] = [
     quota: 38,
     time: 100,
     budget: 12,
-    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40 },
+    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
     build(g) {
       g.setBase(5, 14);
       g.blob(14, 6, 2); g.blob(15, 22, 3); g.blob(24, 18, 2); g.blob(26, 8, 2); g.blob(36, 20, 3); g.blob(38, 6, 2);
@@ -27,7 +27,7 @@ export const LEVELS: Level[] = [
     quota: 42,
     time: 105,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
     build(g) {
       g.setBase(4, 14);
       g.blob(12, 8, 3); g.blob(14, 20, 3); g.blob(24, 10, 2); g.blob(28, 20, 3); g.blob(34, 12, 2); g.blob(20, 14, 2);
@@ -43,7 +43,7 @@ export const LEVELS: Level[] = [
     quota: 40,
     time: 170,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12, hops: 0, spacing: 10, pileLimit: 40 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
     build(g) {
       g.setBase(5, 14);
       g.rect(20, 0, 23, 27); g.carve(20, 14, 23, 14);
@@ -60,7 +60,7 @@ export const LEVELS: Level[] = [
     quota: 76,
     time: 130,
     budget: 16,
-    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40 },
+    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
     events: [
       { t: 500, x: 6, y: 4, r: 2, amt: 26 },
       { t: 850, x: 40, y: 24, r: 2, amt: 26 },
@@ -81,7 +81,7 @@ export const LEVELS: Level[] = [
     time: 175,
     budget: 20,
     size: 'medium',
-    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40 },
+    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -102,25 +102,36 @@ export const LEVELS: Level[] = [
     id: 'shifting-ground',
     name: 'Shifting Ground',
     concept: 'Stigmergy',
-    goal: 'Deliver 60 ore. The rich deposits sit behind a wall of loose rubble; the only open way round is long.',
-    brief: 'Haulers cannot clear rubble; diggers can. A digger heads for the biggest pile it can see, carries a load a short way and drops it, starting a new pile that other diggers may move again. It never drops onto a pile bigger than the pile limit, so nothing goes back on the wall.',
-    quota: 60,
-    time: 200,
-    budget: 24,
+    goal: 'An experiment, with no quota. The canyon road to the ore keeps caving in. Set up a crew, run it until the storm, then read what happened.',
+    brief: 'Nobody talks: the ore was charted before the run, and there is no radio. Diggers go for the biggest rubble pile they can see, carry a load a few cells and drop it, never onto a pile bigger than the pile limit. Every hauler that walks the road wears a path into it.',
+    quota: 0,
+    time: 240,
+    budget: 18,
     size: 'medium',
-    roles: ['scout', 'hauler', 'digger'],
-    fixed: { comm: 'radio', hops: 3 },
-    defaults: { comm: 'radio', crew: { scout: 2, digger: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 3, spacing: 10, pileLimit: 40 },
+    roles: ['hauler', 'digger'],
+    surveyed: true,
+    faults: [[21, 18, 42, 24]],
+    caveIn: 40,
+    route: { x: 57, y: 21, open: 60 },
+    experiment: {
+      question: 'Can a crew that never communicates keep a road open while the ground keeps falling in?',
+      look: [
+        'How many diggers does it take to keep pace with the cave-ins? What happens just below that number?',
+        'Where does the rubble end up, and how often is the same rubble moved twice?',
+        'What changes when diggers stop keeping off the path the haulers wear?',
+      ],
+    },
+    fixed: { comm: 'silent', range: 16, hops: 0, memory: 60, curiosity: 0.1 },
+    defaults: { comm: 'silent', crew: { digger: 4 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 4, avoidPaths: true, drop: 'heap' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
-      g.carve(1, 6, 27, 35); // home chamber
-      g.carve(30, 4, 64, 33); // far chamber
-      g.rubble(28, 8, 29, 33, 20); // the rubble wall between them
-      g.carve(1, 36, 3, 39); g.carve(1, 38, 64, 39); g.carve(62, 34, 64, 39); // the long way round
-      g.blob(15, 13, 1); g.blob(16, 29, 1); g.blob(45, 15, 1); g.blob(45, 27, 1);
-      g.dep(12, 9, 1, 6); g.dep(14, 33, 1, 6);
-      g.dep(34, 10, 2, 20); g.dep(34, 21, 2, 20); g.dep(34, 31, 2, 20); g.dep(55, 21, 2, 24);
+      g.carve(1, 10, 18, 32); // home chamber
+      g.carve(19, 18, 44, 24); // the canyon, where the ground caves in
+      g.carve(45, 6, 64, 36); // far chamber
+      g.carve(1, 1, 3, 9); g.carve(1, 1, 64, 2); g.carve(62, 1, 64, 5); // the long way round, over the top
+      g.blob(10, 14, 1); g.blob(12, 28, 1); g.blob(50, 9, 1); g.blob(50, 33, 1);
+      g.dep(54, 12, 2, 60); g.dep(58, 21, 2, 60); g.dep(54, 30, 2, 60);
     },
   },
   {
@@ -133,7 +144,7 @@ export const LEVELS: Level[] = [
     quota: 0,
     time: 140,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
     build: randomMap,
   },
   {
@@ -148,7 +159,7 @@ export const LEVELS: Level[] = [
     time: 260,
     budget: 52,
     roles: ['scout', 'hauler', 'beacon'],
-    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40 },
+    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
     build: randomMap,
   },
 ];

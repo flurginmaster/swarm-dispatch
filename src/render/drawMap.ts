@@ -146,6 +146,19 @@ export function drawMap(
     }
   cx.globalAlpha = 1;
 
+  // Ground worn by haulers' feet: a faint lightening, so the path diggers keep off is visible.
+  if (s.hasRubble) {
+    cx.fillStyle = P.line;
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const w = s.wear[y * gw + x];
+        if (w < 0.5 || s.rock[y * gw + x]) continue;
+        cx.globalAlpha = Math.min(0.7, w / 12);
+        cx.fillRect(x * c, y * c, c, c);
+      }
+    cx.globalAlpha = 1;
+  }
+
   // Rubble cells holding less than a full cell: open ground with a block sized to what is there, so
   // a wall being worked, and the small piles diggers leave, read at a glance.
   if (s.hasRubble) {

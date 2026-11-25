@@ -1,6 +1,6 @@
 import { TPS } from './grid';
-import { createSim, rolesOf, runToEnd, starsFor, withDefaults } from './sim';
-import type { Activity, Comm, DigActivity, Outcome, Policy, Settings, Sim } from './types';
+import { TRACE_EVERY, createSim, rolesOf, routeOpen, runToEnd, starsFor, withDefaults } from './sim';
+import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
 
 /** Ticks as m:ss. */
 export const clock = (t: number) => {
@@ -11,6 +11,7 @@ const secs = (t: number) => `${Math.round(t / TPS)} s`;
 
 const COMM_NAME: Record<Comm, string> = { silent: 'Silent', trails: 'Trails', radio: 'Radio' };
 const POLICY_NAME: Record<Policy, string> = { 0: 'Stubborn', 1: 'Shuffle', 2: 'Priority' };
+const DROP_NAME: Record<DropRule, string> = { heap: 'Heap', spread: 'Spread', carry: 'Carry off' };
 
 export const ACTIVITY_LABEL: Record<Activity, string> = {
   search: 'searching with no lead',
@@ -58,26 +59,59 @@ function digStory(s: Sim): string[] {
     );
     return out;
   }
-  const opened = tr.moments.find((m) => m.kind === 'opened');
-  const again = tr.moved - tr.fromStart;
+  const again = tr.moved - tr.fresh;
   out.push(
     `${diggers} diggers moved ${tr.moved} units of rubble and emptied ${tr.cleared} cell${tr.cleared === 1 ? '' : 's'}. ` +
       (again
         ? `${again} of those units (${Math.round((again / tr.moved) * 100)}%) were rubble a digger had already moved once, picked up again from the piles diggers made.`
-        : 'All of it came off the original blockage.'),
-  );
-  out.push(
-    opened
-      ? `The first way through opened at ${clock(opened.t)}. ${opened.text.replace(/^[^:]*: /, 'After that, ').replace(/\.?$/, '.')}`
-      : 'No passage ever broke through, so the digging never shortened a single trip.',
+        : 'None of it had been moved before.'),
   );
   if (tr.newPiles)
     out.push(
       `Diggers started ${tr.newPiles} new pile${tr.newPiles === 1 ? '' : 's'} on open ground.` +
         (again
-          ? ' A digger that could not see the wall saw those as the biggest rubble around and worked them instead: no digger told another anything, the piles did.'
-          : ' Every digger that saw one could also see the wall, which was bigger, so nobody moved them again.'),
+          ? ' A digger that could see nothing bigger worked those piles instead: no digger told another anything, the piles did.'
+          : ' Every digger that saw one could also see something bigger, so nobody moved them again.'),
     );
+  if (s.level.route && !s.cfg.avoidPaths && tr.onPath)
+    out.push(`${tr.onPath} loads were dropped on ground the haulers had worn into a path.`);
+  if (tr.drops)
+    out.push(
+      `Under the ${DROP_NAME[s.cfg.drop]} rule, a load ended up ${(tr.carryDist / tr.drops).toFixed(1)} cells from where it was picked up, on average.`,
+    );
+  return out;
+}
+
+/** How the road fared: how long the short way was open, how often it closed, and the longest closure. */
+function roadStory(s: Sim): string[] {
+  const r = s.level.route!;
+  const v = s.trace.route.slice(1);
+  if (!v.length) return [];
+  const open = routeOpen(s);
+  let closures = 0;
+  let longest = 0;
+  let run = 0;
+  let prevOpen = s.trace.route[0] <= r.open;
+  for (const n of v) {
+    const isOpen = n <= r.open;
+    if (!isOpen) {
+      run++;
+      longest = Math.max(longest, run);
+      if (prevOpen) closures++;
+    } else run = 0;
+    prevOpen = isOpen;
+  }
+  const tr = s.trace;
+  const out = [
+    `The ground caved in ${tr.caveIns} time${tr.caveIns === 1 ? '' : 's'}, dropping ${tr.fell} units of rubble. The short way through was open ${Math.round(open * 100)}% of the run.`,
+  ];
+  if (closures)
+    out.push(
+      `It closed ${closures} time${closures === 1 ? '' : 's'}; the longest closure lasted ${secs(longest * TRACE_EVERY)}. While it was closed, haulers took the long way round.`,
+    );
+  else out.push('It never closed: whatever fell was cleared before it cut the road.');
+  const haulers = s.agents.filter((a) => a.role === 'hauler').length;
+  if (haulers) out.push(`${haulers} haulers brought home ${(s.delivered / haulers).toFixed(1)} ore each.`);
   return out;
 }
 
@@ -99,13 +133,18 @@ export function story(s: Sim): string[] {
     out.push(`Quota met at ${clock(s.tick)}, with ${clock(s.limit - s.tick)} to spare.`);
   } else if (s.over === 'lose') {
     out.push(`The storm hit with ${s.delivered} of ${s.quota} ore home: ${s.quota - s.delivered} short.`);
+  } else if (s.over === 'done') {
+    out.push(`The storm ended the experiment at ${clock(s.tick)}, with ${s.delivered} ore home.`);
   }
+  if (s.level.route) out.push(...roadStory(s));
 
-  // Finding the ore.
-  const deps = tr.deposits;
+  // Finding the ore. On a surveyed map everyone knew where it was from the start, so there is no news story.
+  const deps = s.level.surveyed ? [] : tr.deposits;
   const found = deps.filter((d) => d.seen >= 0);
   const missed = deps.filter((d) => d.seen < 0);
-  if (!found.length) out.push('Nobody found a single deposit.');
+  if (!deps.length) {
+    // Nothing to say about finding ore.
+  } else if (!found.length) out.push('Nobody found a single deposit.');
   else if (deps.length === 1) out.push(`The fleet found the only deposit at ${clock(found[0].seen)}.`);
   else {
     const first = Math.min(...found.map((d) => d.seen));
@@ -132,7 +171,7 @@ export function story(s: Sim): string[] {
   const lags = told.map((d) => ({ d, lag: d.known - d.seen })).sort((p, q) => q.lag - p.lag);
   const unheard = deps.filter((d) => d.seen >= 0 && d.known < 0 && d.amt0 > 0);
   const slow = lags.find((l) => l.lag >= 10 * TPS);
-  const HOW = { radio: ', and arrived by radio', trail: ', and arrived along a trail', 'saw it': ', and only when a hauler stumbled on it', '': '' };
+  const HOW = { radio: ', and arrived by radio', trail: ', and arrived along a trail', 'saw it': ', and only when a hauler stumbled on it', survey: ' from the survey', '': '' };
   if (slow) {
     const { d, lag } = slow;
     out.push(
@@ -191,6 +230,8 @@ export interface Replay extends Variant {
   delivered: number;
   tick: number;
   stars: number;
+  /** Share of the run the short way was open, on missions that track a route. */
+  open: number;
   /** The player's own opening rules, replayed. */
   mine: boolean;
 }
@@ -214,9 +255,23 @@ export function variantsFor(s: Sim): Variant[] {
     out.push({ label: `Pile limit ${c.pileLimit * 2}`, patch: { pileLimit: c.pileLimit * 2 } });
     if (c.pileLimit >= 8) out.push({ label: `Pile limit ${Math.round(c.pileLimit / 2)}`, patch: { pileLimit: Math.round(c.pileLimit / 2) } });
   }
+  if (s.level.faults && fixed.collapse === undefined) {
+    out.push({ label: `${c.collapse * 2} cave-ins a minute`, patch: { collapse: c.collapse * 2 } });
+    if (c.collapse >= 2) out.push({ label: `${Math.round(c.collapse / 2)} cave-ins a minute`, patch: { collapse: Math.round(c.collapse / 2) } });
+  }
+  if (roles.includes('digger') && fixed.avoidPaths === undefined)
+    out.push({
+      label: c.avoidPaths ? 'Diggers ignore worn paths' : 'Diggers keep off worn paths',
+      patch: { avoidPaths: !c.avoidPaths },
+    });
+  if (roles.includes('digger') && fixed.drop === undefined)
+    for (const drop of ['heap', 'spread', 'carry'] as const)
+      if (drop !== c.drop) out.push({ label: `Drop rule: ${DROP_NAME[drop]}`, patch: { drop } });
   const scouts = c.crew.scout ?? 0;
-  out.push({ label: 'One more scout', patch: { crew: { ...c.crew, scout: scouts + 1 } } });
-  if (scouts > 0) out.push({ label: 'One fewer scout', patch: { crew: { ...c.crew, scout: scouts - 1 } } });
+  if (roles.includes('scout')) {
+    out.push({ label: 'One more scout', patch: { crew: { ...c.crew, scout: scouts + 1 } } });
+    if (scouts > 0) out.push({ label: 'One fewer scout', patch: { crew: { ...c.crew, scout: scouts - 1 } } });
+  }
   if (roles.includes('beacon') && c.comm === 'radio') {
     const b = c.crew.beacon ?? 0;
     out.push(b ? { label: 'No beacons', patch: { crew: { ...c.crew, beacon: 0 } } } : { label: 'Four beacons', patch: { crew: { ...c.crew, beacon: 4 } } });
@@ -244,7 +299,7 @@ export function replay(s: Sim, v: Variant, seed = s.seed, mine = false): Replay 
   const level = s.level;
   const cfg = withDefaults(level, { ...s.startCfg, ...v.patch, crew: { ...s.startCfg.crew, ...v.patch.crew } });
   const r = runToEnd(createSim(level, cfg, seed));
-  return { ...v, over: r.over, delivered: r.delivered, tick: r.tick, stars: starsFor(r), mine };
+  return { ...v, over: r.over, delivered: r.delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), mine };
 }
 
 /** The player's own opening rules, replayed: matches the run exactly unless rules changed mid-run. */

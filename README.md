@@ -10,13 +10,13 @@ A fleet of scouts and haulers works a fogged grid to bring ore back to base befo
 - **Beacons and spacing:** beacons walk out toward the farthest news, plant themselves a set distance past the last beacon they passed, and relay everything they hear.
 - **Trail memory and curiosity:** how long scent lasts, and how often a hauler ignores a lead.
 - **Right of way:** Stubborn, Shuffle or Priority, for when agents block each other.
-- **Diggers and the pile limit,** on maps with rubble: diggers (slow, see 4 cells, carry 4 units) work the biggest pile in sight, take from its thinnest cell, carry the load a few cells and drop it, never onto or next to a pile bigger than the pile limit.
+- **Diggers, the pile limit, worn paths and cave-ins,** on Shifting Ground: diggers (slow, see 4 cells, carry 4 units) work the biggest pile in sight, take from its thinnest cell, carry the load a few cells and drop it, never onto or next to a pile bigger than the pile limit, and optionally never on ground haulers have worn into a path. The drop rule sets where a load goes: heaped on the biggest pile nearby, spread where rubble is thinnest, or carried off until the rubble around thins out. You also set how often the canyon caves in.
 
 Every run ends with a **run report**: a short account of what happened (when each find was spotted, how long news of it took to reach a hauler, where the haulers' time went), ore home over time with the key moments marked, a table of every deposit, and **Same map, one change**, which replays the run from your opening rules with one rule changed at a time. Each replay uses the same map and dice as your run, plus four more runs with new dice to show whether a result was luck. Changing rules before you press Start rebuilds the run from its seed, so the replay of your own rules matches what you watched.
 
 Your settings are remembered per mission, across Try again, mission switches and reloads. **Reset settings** puts a mission back to its own defaults.
 
-On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds; planted ones get a ring, and dotted lines join beacons close enough to hear each other. Diggers are tan squares, with a brown core while they carry rubble. Rubble is brown, and each block is sized by how much rubble the cell holds.
+On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds; planted ones get a ring, and dotted lines join beacons close enough to hear each other. Diggers are tan squares, with a brown core while they carry rubble. Rubble is brown, and each block is sized by how much rubble the cell holds. Ground haulers have worn into a path shows a little lighter.
 
 Trails and radio are signals: they exist to inform. Stigmergy, in this game, is narrower: work changes the environment, and the changed environment steers later work. See [docs/ontology.md](docs/ontology.md).
 
@@ -27,7 +27,7 @@ Trails and radio are signals: they exist to inform. Stigmergy, in this game, is 
 | The Gap | Coordination and deadlock |
 | Running Dry | Adapting to change |
 | Echo Canyon | Networks and relays: far finds only reach base if agents pass news on |
-| Shifting Ground | Stigmergy: diggers never coordinate, they only react to the piles of rubble other diggers leave, and that is enough to open a way through |
+| Shifting Ground | Stigmergy, as an experiment with no quota: nobody communicates, the canyon road keeps caving in, and diggers keep it open only by reacting to rubble and to the path haulers wear. The report measures how long the road stayed open and what that cost |
 | Free Play | Emergence, on a random map |
 | Sandbox | Emergence at scale: a large random map with 52 agents, beacons included |
 
@@ -48,7 +48,7 @@ Other scripts:
 npm test           # simulation tests (Vitest)
 npm run build      # type-check and production build into dist/
 npm run preview    # serve the production build
-npm run study:diggers  # digger balance study on Shifting Ground (about 30 s)
+npm run study:diggers  # balance study for the Shifting Ground experiment (a few minutes)
 ```
 
 ## Project layout

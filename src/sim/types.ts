@@ -5,7 +5,8 @@ export type Comm = 'silent' | 'trails' | 'radio';
 /** 0 = Stubborn, 1 = Shuffle, 2 = Priority */
 export type Policy = 0 | 1 | 2;
 export type AgentState = 'explore' | 'verify' | 'recruit' | 'seek' | 'mining' | 'return' | 'deploy' | 'planted' | 'forage' | 'dig' | 'dump';
-export type Outcome = 'win' | 'lose' | null;
+/** 'done' ends an experiment: it runs until the storm, with nothing to win or lose. */
+export type Outcome = 'win' | 'lose' | 'done' | null;
 export type LogKind = 's' | 'h' | 'w' | 'g' | 'b' | 'd';
 
 /** How many of each non-filler agent type to field. The filler type (haulers) takes the rest of the budget. */
@@ -29,7 +30,15 @@ export interface Config {
   spacing: number;
   /** Diggers will not drop rubble onto, or next to, a pile they can see holding more than this. */
   pileLimit: number;
+  /** Cave-ins per minute, on maps with fault zones. */
+  collapse: number;
+  /** Diggers will not drop rubble on ground haulers have worn into a path. */
+  avoidPaths: boolean;
+  /** Where diggers drop a load: heap it on the biggest pile nearby, spread it thin nearby, or carry it until the rubble around thins out. */
+  drop: DropRule;
 }
+
+export type DropRule = 'heap' | 'spread' | 'carry';
 
 /** The player-set part of a config: what the controls change and what is saved between runs. */
 export type Settings = Omit<Config, 'decay'>;
@@ -121,6 +130,10 @@ export interface Agent {
   from: number;
   /** Diggers: the cell it last dropped a load on. It leaves that pile alone until it has taken from another. */
   dropped: number;
+  /** Diggers: where it last saw rubble worth working, remembered for when it sees none. */
+  work: number;
+  /** Diggers: steps walked with the current load. */
+  carried: number;
   /** Everything this agent has seen or heard about deposits. */
   known: Map<Deposit, Report>;
 }
@@ -175,6 +188,15 @@ export interface Level {
   /** Settings this mission fixes. The controls for them are shown greyed out. */
   fixed?: Partial<Settings>;
   events?: DepositEvent[];
+  /** Every agent starts knowing where the deposits are, from a survey made before the run. */
+  surveyed?: boolean;
+  /** Boxes (x0, y0, x1, y1) where the ground may cave in, and the rubble each cave-in drops. */
+  faults?: [number, number, number, number][];
+  caveIn?: number;
+  /** A far point whose walking distance from base the run tracks, and the distance at or under which the way counts as open. */
+  route?: { x: number; y: number; open: number };
+  /** An experiment has no quota: it runs until the storm, then reports what happened. */
+  experiment?: { question: string; look: string[] };
   build(g: MapBuilder): void;
 }
 
@@ -195,13 +217,13 @@ export interface DepositTrace {
   seenBy: string;
   /** First tick any hauler knew it had ore, and how it found out. */
   known: number;
-  knownHow: 'saw it' | 'radio' | 'trail' | '';
+  knownHow: 'saw it' | 'radio' | 'trail' | 'survey' | '';
   firstOre: number;
   emptied: number;
   delivered: number;
 }
 
-export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened';
+export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened' | 'closed' | 'cave-in';
 
 export interface Moment {
   t: number;
@@ -217,14 +239,24 @@ export interface Trace {
   deposits: DepositTrace[];
   /** Hauler-ticks spent on each activity. */
   activity: Record<Activity, number>;
-  /** Rubble units diggers picked up in all, and how many of those came from rubble that was there at the start. */
+  /** Rubble units diggers picked up in all, and how many of those no digger had moved before. */
   moved: number;
-  fromStart: number;
-  /** Rubble cells cleared, and fresh piles started on open ground. */
+  fresh: number;
+  /** Rubble cells cleared, and new piles started on open ground. */
   cleared: number;
   newPiles: number;
   /** Digger-ticks spent on each activity. */
   digging: Record<DigActivity, number>;
+  /** Walking distance from base to the mission's route point, sampled with `delivered`. UNREACHED when cut off. */
+  route: number[];
+  /** Cave-ins so far, and the rubble they dropped. */
+  caveIns: number;
+  fell: number;
+  /** Loads diggers dropped on ground haulers had worn into a path. */
+  onPath: number;
+  /** Loads diggers dropped, and the straight-line distance from pickup to drop, summed. */
+  drops: number;
+  carryDist: number;
 }
 
 export interface Sim {
@@ -258,6 +290,12 @@ export interface Sim {
   pile: Int32Array;
   pileV: number;
   pileAt: number;
+  /** How worn each cell is by haulers walking it. Fades over time. */
+  wear: Float32Array;
+  /** Rubble units in each cell that a digger dropped there, as opposed to rubble that was there or fell there. */
+  handled: Uint16Array;
+  /** Dice for cave-ins, apart from the agents' dice. */
+  caveRand: () => number;
   /** Routes to single cells, for beacons heading out. */
   routes: Map<number, Field>;
   /** The farthest open cell from base the fleet has seen, and the tick it was found. */

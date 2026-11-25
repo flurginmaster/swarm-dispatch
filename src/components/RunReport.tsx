@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, clock, debrief, digShares, extraSeeds, replay,
-  starsFor, stats, story, variantsFor,
+  routeOpen, starsFor, stats, story, variantsFor,
 } from '../sim';
 import type { Activity, DigActivity, Moment, Replay, Sim, Variant } from '../sim';
 import { pct, starString } from '../game/format';
@@ -26,6 +26,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
   }, [onClose]);
 
   const won = sim.over === 'win';
+  const exp = sim.level.experiment;
   const stars = starsFor(sim);
   const { explored, waitFrac } = stats(sim);
   const lines = useMemo(() => story(sim), [sim]);
@@ -36,20 +37,43 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
       <article className="report" role="dialog" aria-modal="true" aria-labelledby="report-title">
         <header className="report-head">
           <div>
-            <span className="tag">{sim.level.name} · run report</span>
-            <h2 id="report-title">{won ? 'Quota met' : 'The storm hit first'}</h2>
+            <span className="tag">{sim.level.name} · {exp ? 'experiment results' : 'run report'}</span>
+            <h2 id="report-title">{exp ? 'Experiment complete' : won ? 'Quota met' : 'The storm hit first'}</h2>
           </div>
-          <div className="stars" aria-label={`${stars} of 3 stars`}>
-            {starString(stars)}
-          </div>
+          {!exp && (
+            <div className="stars" aria-label={`${stars} of 3 stars`}>
+              {starString(stars)}
+            </div>
+          )}
         </header>
 
-        <div className="tiles">
-          <Tile label="Ore home" value={`${sim.delivered} / ${sim.quota}`} />
-          <Tile label={won ? 'Finished at' : 'Ran for'} value={clock(sim.tick)} />
-          <Tile label="Mapped" value={pct(explored)} />
-          <Tile label="Agent time waiting" value={pct(waitFrac)} />
-        </div>
+        {exp ? (
+          <div className="tiles">
+            <Tile label="Short way open" value={pct(routeOpen(sim))} />
+            <Tile label="Ore home" value={String(sim.delivered)} />
+            <Tile label="Rubble fallen" value={`${sim.trace.fell} in ${sim.trace.caveIns} cave-ins`} />
+            <Tile label="Rubble moved" value={String(sim.trace.moved)} />
+          </div>
+        ) : (
+          <div className="tiles">
+            <Tile label="Ore home" value={`${sim.delivered} / ${sim.quota}`} />
+            <Tile label={won ? 'Finished at' : 'Ran for'} value={clock(sim.tick)} />
+            <Tile label="Mapped" value={pct(explored)} />
+            <Tile label="Agent time waiting" value={pct(waitFrac)} />
+          </div>
+        )}
+
+        {exp && (
+          <section>
+            <h3>The question</h3>
+            <p className="question">{exp.question}</p>
+            <ul className="story">
+              {exp.look.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section>
           <h3>What happened</h3>
@@ -61,7 +85,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
         </section>
 
         <section>
-          <h3>Ore home over time</h3>
+          <h3>{sim.level.route ? 'Ore home, and the short way, over time' : 'Ore home over time'}</h3>
           <OreChart sim={sim} />
         </section>
 
@@ -88,7 +112,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
         </section>
 
         <section>
-          <h3>What to try</h3>
+          <h3>{exp ? 'What to try next' : 'What to try'}</h3>
           <ul className="story">
             {tips.map((t) => (
               <li key={t}>{t}</li>
@@ -98,7 +122,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
 
         <div className="btns">
           <button ref={primary} type="button" className="btn primary" onClick={onRetry}>
-            Try again
+            {exp ? 'Run again' : 'Try again'}
           </button>
           {won && hasNext && (
             <button type="button" className="btn" onClick={onNext}>
@@ -125,7 +149,9 @@ function Tile({ label, value }: { label: string; value: string }) {
 
 // ---------------------------------------------------------------- ore over time
 
-const MOMENT_SHOWN: Moment['kind'][] = ['found', 'known', 'first-ore', 'emptied', 'surfaced', 'deadlock', 'planted', 'dug', 'opened'];
+const MOMENT_SHOWN: Moment['kind'][] = [
+  'found', 'known', 'first-ore', 'emptied', 'surfaced', 'deadlock', 'planted', 'dug', 'opened', 'closed', 'cave-in',
+];
 const CW = 640;
 const CH = 210;
 const PAD = { l: 34, r: 12, t: 12, b: 34 };
@@ -134,6 +160,7 @@ const PAD = { l: 34, r: 12, t: 12, b: 34 };
 function OreChart({ sim }: { sim: Sim }) {
   const series = sim.trace.delivered;
   const moments = sim.trace.moments.filter((m) => MOMENT_SHOWN.includes(m.kind));
+  const quota = sim.quota > 0;
   const yMax = Math.max(sim.quota, sim.delivered, 1) * 1.08;
   const x = (t: number) => PAD.l + (t / sim.limit) * (CW - PAD.l - PAD.r);
   const y = (v: number) => CH - PAD.b - (v / yMax) * (CH - PAD.t - PAD.b);
@@ -151,13 +178,14 @@ function OreChart({ sim }: { sim: Sim }) {
   const ht = hover != null ? Math.min(hover * TRACE_EVERY, sim.tick) : 0;
   const near = hover != null ? moments.filter((m) => Math.abs(m.t - ht) <= 25) : [];
   const minutes = Array.from({ length: Math.floor(sim.limit / 600) + 1 }, (_, k) => k * 600);
-  const yTicks = [0, Math.round(sim.quota / 2), sim.quota];
+  const top = quota ? sim.quota : Math.max(10, Math.ceil(sim.delivered / 10) * 10);
+  const yTicks = [0, Math.round(top / 2), top];
 
   return (
     <div className="chart">
       <svg
         ref={svgRef} viewBox={`0 0 ${CW} ${CH}`} role="img"
-        aria-label={`Ore delivered over time: ${sim.delivered} of ${sim.quota} by ${clock(sim.tick)}`}
+        aria-label={`Ore delivered over time: ${sim.delivered}${quota ? ` of ${sim.quota}` : ''} by ${clock(sim.tick)}`}
         onPointerMove={onMove} onPointerLeave={() => setHover(null)}
       >
         {yTicks.map((v) => (
@@ -169,8 +197,12 @@ function OreChart({ sim }: { sim: Sim }) {
         {minutes.map((t) => (
           <text key={t} className="axis" x={x(t)} y={CH - PAD.b + 14} textAnchor="middle">{clock(t)}</text>
         ))}
-        <line className="quota" x1={PAD.l} x2={CW - PAD.r} y1={y(sim.quota)} y2={y(sim.quota)} />
-        <text className="axis" x={CW - PAD.r} y={y(sim.quota) - 5} textAnchor="end">quota {sim.quota}</text>
+        {quota && (
+          <>
+            <line className="quota" x1={PAD.l} x2={CW - PAD.r} y1={y(sim.quota)} y2={y(sim.quota)} />
+            <text className="axis" x={CW - PAD.r} y={y(sim.quota) - 5} textAnchor="end">quota {sim.quota}</text>
+          </>
+        )}
         <polyline className="series" points={pts} />
         <circle className="series-end" cx={x(sim.tick)} cy={y(sim.delivered)} r={4} />
         {/* Key moments, as ticks on a lane under the axis. */}
@@ -182,10 +214,14 @@ function OreChart({ sim }: { sim: Sim }) {
         ))}
         {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={CH - PAD.b} />}
       </svg>
+      {sim.level.route && <RoadStrip sim={sim} x={x} />}
       <div className="chart-read" aria-live="polite">
         {hover != null ? (
           <>
             <b>{series[hover]} ore</b> at {clock(ht)}
+            {sim.level.route && sim.trace.route[hover] !== undefined && (
+              <> · short way {sim.trace.route[hover] <= sim.level.route.open ? 'open' : 'closed'}</>
+            )}
             {near.map((m, k) => (
               <span key={k}> · {m.text}</span>
             ))}
@@ -204,6 +240,39 @@ function OreChart({ sim }: { sim: Sim }) {
           ))}
         </ol>
       </details>
+    </div>
+  );
+}
+
+/** A strip under the ore chart, on the same time axis: filled where the short way was open. */
+function RoadStrip({ sim, x }: { sim: Sim; x: (t: number) => number }) {
+  const r = sim.level.route!;
+  const v = sim.trace.route;
+  const spans: [number, number][] = [];
+  for (let i = 0; i < v.length; i++) {
+    if (v[i] > r.open) continue;
+    const t0 = i * TRACE_EVERY;
+    const t1 = Math.min((i + 1) * TRACE_EVERY, sim.tick);
+    const last = spans[spans.length - 1];
+    if (last && last[1] === t0) last[1] = t1;
+    else spans.push([t0, t1]);
+  }
+  return (
+    <div className="road">
+      <svg viewBox={`0 0 ${CW} 16`} role="img" aria-label={`The short way was open ${pct(routeOpen(sim))} of the run`}>
+        <rect className="road-closed" x={x(0)} y={2} width={x(sim.tick) - x(0)} height={12} rx={2} />
+        {spans.map(([a, b]) => (
+          <rect key={a} className="road-open" x={x(a)} y={2} width={Math.max(1, x(b) - x(a))} height={12} />
+        ))}
+      </svg>
+      <ul className="legend-row">
+        <li>
+          <i className="s3" /> short way open
+        </li>
+        <li>
+          <i className="road-key" /> closed: haulers go the long way round
+        </li>
+      </ul>
     </div>
   );
 }
@@ -252,7 +321,7 @@ function StackBar<K extends string>({
 
 function DepositTable({ sim }: { sim: Sim }) {
   const when = (t: number) => (t >= 0 ? clock(t) : '—');
-  const HOW = { radio: 'radio', trail: 'trail', 'saw it': 'saw it', '': '' };
+  const HOW = { radio: 'radio', trail: 'trail', 'saw it': 'saw it', survey: 'survey', '': '' };
   return (
     <div className="table-scroll">
       <table className="deps">
@@ -333,9 +402,12 @@ function WhatIf({ sim }: { sim: Sim }) {
   }, [sim, variants, seeds]);
 
   const max = Math.max(sim.quota, ...rows.map((r) => r.here?.delivered ?? 0)) || 1;
+  const exp = !!sim.level.experiment;
+  const rank = exp ? (r: Row) => (r.here ? r.here.open : -1) : score;
   // Rows keep their place while replays come in, then sort best first once every bar is known.
-  const sorted = rows.every((r) => r.here) ? [rows[0], ...rows.slice(1).sort((a, b) => score(b) - score(a))] : rows;
+  const sorted = rows.every((r) => r.here) ? [rows[0], ...rows.slice(1).sort((a, b) => rank(b) - rank(a))] : rows;
   const random = sim.level.random;
+  const avgOpen = (rs: Replay[]) => pct(rs.reduce((n, r) => n + r.open, 0) / (rs.length || 1));
   return (
     <div className="whatif">
       <p className="note">
@@ -347,26 +419,39 @@ function WhatIf({ sim }: { sim: Sim }) {
       <div className="wi-rows" role="table" aria-label="One-change replays">
         <div className="wi-row wi-headrow" role="row">
           <span role="columnheader">Change</span>
-          <span role="columnheader">Ore home, this map and dice</span>
+          <span role="columnheader">{exp ? 'Short way open, this map and dice' : 'Ore home, this map and dice'}</span>
           <span role="columnheader">Result</span>
-          <span role="columnheader">Wins, {seeds.length} more runs</span>
+          <span role="columnheader">{exp ? `Open, ${seeds.length} more runs` : `Wins, ${seeds.length} more runs`}</span>
         </div>
         {sorted.map((row) => (
           <div key={row.v.label} className={`wi-row${row.mine ? ' mine' : ''}`} role="row">
             <span role="cell">{row.v.label}</span>
             <span role="cell" className="wi-bar">
-              {row.here && (
-                <>
-                  <i style={{ width: `${(row.here.delivered / max) * 100}%` }} />
-                  <em style={{ left: `${(sim.quota / max) * 100}%` }} aria-hidden="true" />
-                </>
-              )}
+              {row.here &&
+                (exp ? (
+                  <i style={{ width: `${row.here.open * 100}%` }} />
+                ) : (
+                  <>
+                    <i style={{ width: `${(row.here.delivered / max) * 100}%` }} />
+                    <em style={{ left: `${(sim.quota / max) * 100}%` }} aria-hidden="true" />
+                  </>
+                ))}
             </span>
             <span role="cell">
-              {!row.here ? '…' : row.here.over === 'win' ? `won at ${clock(row.here.tick)}` : `lost, ${row.here.delivered} ore`}
+              {!row.here
+                ? '…'
+                : exp
+                  ? `${pct(row.here.open)} open, ${row.here.delivered} ore`
+                  : row.here.over === 'win'
+                    ? `won at ${clock(row.here.tick)}`
+                    : `lost, ${row.here.delivered} ore`}
             </span>
             <span role="cell">
-              {row.more.length < seeds.length ? '…' : `${row.more.filter((r) => r.over === 'win').length} of ${seeds.length}`}
+              {row.more.length < seeds.length
+                ? '…'
+                : exp
+                  ? `${avgOpen(row.more)} on average`
+                  : `${row.more.filter((r) => r.over === 'win').length} of ${seeds.length}`}
             </span>
           </div>
         ))}

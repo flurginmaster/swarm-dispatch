@@ -1,7 +1,15 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { FILLER, RADIO_COST, ROLES, ROLE_LIST, agentLabel, fleetPlan, fleetSize, rolesOf, vision } from '../sim';
-import type { Agent, Comm, Config, Level, Policy, Report, Role, Settings, Sim } from '../sim';
+import type { Agent, Comm, Config, DropRule, Level, Policy, Report, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
+
+const DROP_NOTE: Record<DropRule, string> = {
+  heap: 'Carry a load 2 to 4 cells and drop it on the biggest pile allowed there. Rubble ends up in a few big heaps.',
+  spread:
+    'Carry a load 2 to 4 cells and drop it where the least rubble lies. Rubble only gets picked up where it lies thick, or from a worn path, so thin scatterings stay put.',
+  carry:
+    'Walk away from where the load was taken until little rubble lies around, drop it there, then go back. Loads go farther, but each trip takes longer.',
+};
 
 const COMM_NOTE: Record<Comm, string> = {
   silent: 'No sharing. Each agent only knows what it has seen and remembers its own last deposit.',
@@ -258,11 +266,63 @@ export function DigPanel({ sim, configure }: ConfigProps) {
           onChange={(e) => configure({ pileLimit: Number(e.target.value) })}
         />
         <div className="note">
-          A digger works the biggest pile it can see, carries a load a few cells and drops it. It never drops onto, or
-          next to, a pile it can see holding more than {limit} units, so rubble never goes back on the wall. One cell of
-          the wall holds 20.
+          A digger works the biggest pile it can see and drops each load by its drop rule. It never drops onto, or
+          next to, a pile it can see holding more than {limit} units, so it cannot carry rubble back onto a big heap. A
+          full cell holds 20.
         </div>
       </Ctl>
+      <Ctl dim={!sim.cfg.crew.digger} fixed={isFixed(sim, 'avoidPaths')}>
+        <div className="row">
+          <span>Worn paths</span>
+        </div>
+        <Segmented<number>
+          label="Worn paths"
+          value={sim.cfg.avoidPaths ? 1 : 0}
+          disabled={isFixed(sim, 'avoidPaths')}
+          onChange={(v) => configure({ avoidPaths: v === 1 })}
+          options={[
+            { value: 1, label: 'Keep off them' },
+            { value: 0, label: 'Ignore them' },
+          ]}
+        />
+        <div className="note">
+          Every hauler that walks a cell wears it a little, and the wear fades. Nobody lays the path to tell anyone
+          anything; diggers that keep off it simply leave the haulers' road clear.
+        </div>
+      </Ctl>
+      <Ctl dim={!sim.cfg.crew.digger} fixed={isFixed(sim, 'drop')}>
+        <div className="row">
+          <span>Drop rule</span>
+        </div>
+        <Segmented<DropRule>
+          label="Drop rule"
+          value={sim.cfg.drop}
+          disabled={isFixed(sim, 'drop')}
+          onChange={(v) => configure({ drop: v })}
+          options={[
+            { value: 'heap', label: 'Heap' },
+            { value: 'spread', label: 'Spread' },
+            { value: 'carry', label: 'Carry off' },
+          ]}
+        />
+        <div className="note">{DROP_NOTE[sim.cfg.drop]}</div>
+      </Ctl>
+      {sim.level.faults && (
+        <Ctl fixed={isFixed(sim, 'collapse')}>
+          <div className="row">
+            <label htmlFor="collapse">Cave-ins</label>
+            <b>{sim.cfg.collapse} a minute</b>
+          </div>
+          <input
+            type="range" id="collapse" min={0} max={12} step={1} value={sim.cfg.collapse} disabled={isFixed(sim, 'collapse')}
+            onChange={(e) => configure({ collapse: Number(e.target.value) })}
+          />
+          <div className="note">
+            How often the canyon gives way, each time dropping {sim.level.caveIn ?? 40} units of rubble. Nobody is told
+            where: diggers find it by seeing it.
+          </div>
+        </Ctl>
+      )}
     </section>
   );
 }
