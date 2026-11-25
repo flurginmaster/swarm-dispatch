@@ -117,7 +117,7 @@ function Tile({ label, value }: { label: string; value: string }) {
 
 // ---------------------------------------------------------------- ore over time
 
-const MOMENT_SHOWN: Moment['kind'][] = ['found', 'known', 'first-ore', 'emptied', 'surfaced', 'deadlock', 'planted'];
+const MOMENT_SHOWN: Moment['kind'][] = ['found', 'known', 'first-ore', 'emptied', 'surfaced', 'deadlock', 'planted', 'dug', 'opened'];
 const CW = 640;
 const CH = 210;
 const PAD = { l: 34, r: 12, t: 12, b: 34 };
@@ -202,7 +202,7 @@ function OreChart({ sim }: { sim: Sim }) {
 
 // ---------------------------------------------------------------- hauler time
 
-const ACTIVITY_SLOT: Record<Activity, string> = { search: 's1', lead: 's2', ore: 's3', wait: 's4' };
+const ACTIVITY_SLOT: Record<Activity, string> = { search: 's1', lead: 's2', ore: 's3', dig: 's5', wait: 's4' };
 
 function ActivityBar({ sim }: { sim: Sim }) {
   const shares = activityShares(sim);

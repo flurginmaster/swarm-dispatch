@@ -92,6 +92,84 @@ export class Grid {
     return d;
   }
 
+  /**
+   * Legal steps out of (x, y) for an agent willing to dig: it may step into anything but solid
+   * rock, and a diagonal may not cut past any rock or rubble corner.
+   */
+  digBits(rock: Uint8Array, solid: Uint8Array, x: number, y: number): number {
+    let m = 0;
+    for (let k = 0; k < 8; k++) {
+      const [dx, dy] = DIRS[k];
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!this.inBounds(nx, ny) || solid[this.idx(nx, ny)]) continue;
+      if (dx && dy && (rock[this.idx(nx, y)] || rock[this.idx(x, ny)])) continue;
+      m |= 1 << k;
+    }
+    return m;
+  }
+
+  /**
+   * Cheapest cost to reach (sx, sy) from every cell, where each step costs 1 plus the cost of the
+   * cell stepped into. The value of a cell includes its own cost, so an agent always steps to the
+   * neighbor with the lowest value. Stepping only where the move bits allow.
+   */
+  costMoves(moves: Uint8Array, cost: Uint16Array, sx: number, sy: number, out?: Int16Array): Int16Array {
+    const d = out ?? new Int16Array(this.size);
+    d.fill(UNREACHED);
+    const n = this.size;
+    // A binary heap of (value * size + cell), with stale entries skipped when popped.
+    const heap: number[] = [];
+    const push = (k: number) => {
+      let i = heap.push(k) - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heap[p] <= k) break;
+        heap[i] = heap[p];
+        i = p;
+      }
+      heap[i] = k;
+    };
+    const pop = () => {
+      const top = heap[0];
+      const last = heap.pop()!;
+      if (heap.length) {
+        let i = 0;
+        for (;;) {
+          const l = 2 * i + 1;
+          if (l >= heap.length) break;
+          const c = l + 1 < heap.length && heap[l + 1] < heap[l] ? l + 1 : l;
+          if (heap[c] >= last) break;
+          heap[i] = heap[c];
+          i = c;
+        }
+        heap[i] = last;
+      }
+      return top;
+    };
+    const s = this.idx(sx, sy);
+    d[s] = cost[s];
+    push(d[s] * n + s);
+    const offs = this.offs;
+    while (heap.length) {
+      const k = pop();
+      const j = k % n;
+      const v = (k - j) / n;
+      if (v !== d[j]) continue;
+      const m = moves[j];
+      for (let q = 0; q < 8; q++) {
+        if (!(m & (1 << q))) continue;
+        const i = j + offs[q];
+        const nv = Math.min(UNREACHED - 1, v + 1 + cost[i]);
+        if (nv < d[i]) {
+          d[i] = nv;
+          push(nv * n + i);
+        }
+      }
+    }
+    return d;
+  }
+
   /** Breadth-first step distance from (sx, sy) to every cell. */
   bfs(rock: Uint8Array, sx: number, sy: number): Int16Array {
     const d = new Int16Array(this.size).fill(UNREACHED);

@@ -4,6 +4,8 @@ export type Role = 'scout' | 'hauler' | 'beacon';
 export type Comm = 'silent' | 'trails' | 'radio';
 /** 0 = Stubborn, 1 = Shuffle, 2 = Priority */
 export type Policy = 0 | 1 | 2;
+/** How haulers treat rubble. 0 = Never dig, 1 = Own line (ignore what others dug), 2 = Follow the work (prefer rubble others dug into). */
+export type Dig = 0 | 1 | 2;
 export type AgentState = 'explore' | 'verify' | 'recruit' | 'seek' | 'mining' | 'return' | 'deploy' | 'planted';
 export type Outcome = 'win' | 'lose' | null;
 export type LogKind = 's' | 'h' | 'w' | 'g' | 'b';
@@ -27,6 +29,8 @@ export interface Config {
   hops: number;
   /** Beacons plant themselves at least this many cells from the base and from every beacon they can hear. */
   spacing: number;
+  /** Whether haulers dig through rubble, and whether they respond to digging others have done. */
+  dig: Dig;
 }
 
 /** The player-set part of a config: what the controls change and what is saved between runs. */
@@ -84,6 +88,8 @@ export interface Deposit extends DepositSpec {
   /** Its first radio report has been logged. */
   announced: boolean;
   field: Field | null;
+  /** Route here for a hauler willing to dig. */
+  digField: Field | null;
 }
 
 export interface Agent {
@@ -113,6 +119,10 @@ export interface Agent {
   onTrail: boolean;
   /** An empty hauler heading out on news from a trail or the radio. */
   lead: Lead;
+  /** Rubble dug on the current trip. Past the mission's patience it goes around instead. */
+  dug: number;
+  /** Last tick it dug. */
+  lastDig: number;
   /** Everything this agent has seen or heard about deposits. */
   known: Map<Deposit, Report>;
 }
@@ -141,6 +151,8 @@ export interface MapBuilder {
   blob(cx: number, cy: number, r: number): void;
   clearBase(): void;
   dep(x: number, y: number, r: number, amt: number): void;
+  /** Fill a box with rubble that takes `work` hauler turns per cell to dig out. */
+  rubble(x0: number, y0: number, x1: number, y1: number, work: number): void;
   nearDep(x: number, y: number, d: number): boolean;
   reach(): Int16Array;
 }
@@ -165,11 +177,13 @@ export interface Level {
   /** Settings this mission fixes. The controls for them are shown greyed out. */
   fixed?: Partial<Settings>;
   events?: DepositEvent[];
+  /** Rubble a hauler digs on one trip before it gives up and goes around. */
+  patience?: number;
   build(g: MapBuilder): void;
 }
 
 /** How a hauler spent one tick, for the run report. */
-export type Activity = 'search' | 'lead' | 'ore' | 'wait';
+export type Activity = 'search' | 'lead' | 'ore' | 'dig' | 'wait';
 
 /** One deposit's story over a run. Ticks are -1 until the thing happens. */
 export interface DepositTrace {
@@ -189,7 +203,7 @@ export interface DepositTrace {
   delivered: number;
 }
 
-export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail';
+export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened';
 
 export interface Moment {
   t: number;
@@ -205,6 +219,11 @@ export interface Trace {
   deposits: DepositTrace[];
   /** Hauler-ticks spent on each activity. */
   activity: Record<Activity, number>;
+  /** Rubble work done in all, and the part of it spent on cells that were later dug all the way through. */
+  dug: number;
+  dugThrough: number;
+  /** Rubble cells cleared. */
+  cleared: number;
 }
 
 export interface Sim {
@@ -227,6 +246,25 @@ export interface Sim {
   mapV: number;
   /** Route home, planned over the known map. */
   home: Field | null;
+  /** Route home for a hauler willing to dig. */
+  homeDig: Field | null;
+  /** The map has rubble. */
+  hasRubble: boolean;
+  /** Work left in each rubble cell (0 = none), and what it started with. Rock is 2 while rubble is there. */
+  rubble: Uint16Array;
+  rubble0: Uint16Array;
+  /** Work left in each rubble cell as the fleet last saw it. 0 for rubble nobody has seen. */
+  seenWork: Uint16Array;
+  /** Every cell that started as rubble. */
+  rubbleCells: number[];
+  /** Known solid rock (not rubble), and the legal steps for a hauler willing to dig. */
+  knownSolid: Uint8Array;
+  digMoves: Uint8Array;
+  /** What digging out each known rubble cell costs a hauler planning a route, and the version it was worked out for. */
+  digCost: Uint16Array;
+  digCostV: string;
+  /** Bumped whenever the fleet sees rubble change. */
+  digV: number;
   /** Routes to single cells, for beacons heading out. */
   routes: Map<number, Field>;
   /** The farthest open cell from base the fleet has seen, and the tick it was found. */

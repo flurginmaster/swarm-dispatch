@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { FILLER, RADIO_COST, ROLES, ROLE_LIST, agentLabel, fleetPlan, fleetSize, rolesOf, vision } from '../sim';
-import type { Agent, Comm, Config, Level, Policy, Report, Role, Settings, Sim } from '../sim';
+import type { Agent, Comm, Config, Dig, Level, Policy, Report, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
 const COMM_NOTE: Record<Comm, string> = {
@@ -237,6 +237,38 @@ export function CommsPanel({ sim, configure }: ConfigProps) {
   );
 }
 
+const DIG_NOTE: Record<Dig, string> = {
+  0: 'Haulers treat rubble as solid rock and take the long way round.',
+  1: 'Haulers dig a few turns where their own route meets the rubble, then go round. Each one ignores hollows others have dug.',
+  2: 'Haulers dig a few turns, then go round, but count rubble others have dug into as cheaper. So they choose those hollows, and the work adds up in one place.',
+};
+
+/** Only on maps with rubble: whether haulers dig, and whether they build on what others dug. */
+export function DigPanel({ sim, configure }: ConfigProps) {
+  const d = sim.cfg.dig;
+  return (
+    <section className="panel">
+      <h3>
+        <em>D</em>Rubble
+      </h3>
+      <div className={isFixed(sim, 'dig') ? 'fixed' : undefined}>
+        <Segmented<Dig>
+          label="Digging"
+          value={d}
+          disabled={isFixed(sim, 'dig')}
+          onChange={(dig) => configure({ dig })}
+          options={[
+            { value: 0, label: 'Never' },
+            { value: 1, label: 'Own line' },
+            { value: 2, label: 'Follow the work' },
+          ]}
+        />
+      </div>
+      <div className="note">{DIG_NOTE[d]}</div>
+    </section>
+  );
+}
+
 export function PolicyPanel({ sim, configure }: ConfigProps) {
   const p = sim.cfg.policy;
   return (
@@ -290,7 +322,9 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
       <dl>
         <dt>Doing</dt>
         <dd>
-          {a.blocked > 3
+          {sim.tick - a.lastDig <= 4
+            ? 'digging through rubble'
+            : a.blocked > 3
             ? 'blocked by another agent'
             : a.lead && !a.carry && a.state !== 'mining'
               ? LEAD_TEXT[a.lead]

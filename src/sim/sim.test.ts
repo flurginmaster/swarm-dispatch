@@ -317,6 +317,68 @@ describe('run report', () => {
   });
 });
 
+describe('Stigmergy', () => {
+  const i = at('shifting-ground');
+
+  it('Shifting Ground: only haulers that build on dug ground get through in time', () => {
+    expect(play(i, { dig: 0 }).over).toBe('lose');
+    expect(play(i, { dig: 1 }).over).toBe('lose');
+    expect(play(i, { dig: 2 }).over).toBe('win');
+    // And not just on the mission's own dice.
+    const wins = (dig: 0 | 1 | 2) =>
+      Array.from({ length: 12 }, (_, k) => play(i, { dig }, 1000 + k * 7919)).filter((s) => s.over === 'win').length;
+    expect(wins(0)).toBe(0);
+    expect(wins(1)).toBeLessThanOrEqual(2);
+    expect(wins(2)).toBeGreaterThanOrEqual(8);
+  });
+
+  it('Follow the work piles digging up where it breaks through; Own line scatters it', () => {
+    const own = play(i, { dig: 1 });
+    const follow = play(i, { dig: 2 });
+    const wasted = (s: Sim) => (s.trace.dug - s.trace.dugThrough) / s.trace.dug;
+    expect(wasted(follow)).toBeLessThan(0.15);
+    expect(wasted(own)).toBeGreaterThan(0.3);
+    const opened = (s: Sim) => s.trace.moments.find((m) => m.kind === 'opened')?.t ?? Infinity;
+    expect(opened(follow)).toBeLessThan(opened(own));
+  });
+
+  it('only haulers dig, only into rubble, and each only a few turns per trip', () => {
+    const level = LEVELS[i];
+    const patience = level.patience!;
+    watch('shifting-ground', { dig: 2 }, (s) => {
+      for (const a of s.agents) {
+        expect(s.rock[s.grid.idx(a.x, a.y)]).toBe(0);
+        if (a.role !== 'hauler') expect(a.lastDig).toBeLessThan(0);
+        expect(a.dug).toBeLessThanOrEqual(patience);
+      }
+      if (s.tick % 50) return;
+      for (const c of s.rubbleCells) {
+        // Rubble is either still there (rock 2, some work left) or dug out (open, none left).
+        expect(s.rock[c] === 2 ? s.rubble[c] > 0 : s.rock[c] === 0 && s.rubble[c] === 0).toBe(true);
+        // The fleet only knows how much is left where someone has looked.
+        if (!s.seen[c]) expect(s.seenWork[c]).toBe(0);
+      }
+    });
+  });
+
+  it('Never treats rubble as rock, and other missions have none', () => {
+    const s = play(i, { dig: 0 });
+    expect(s.trace.dug).toBe(0);
+    expect(s.trace.activity.dig).toBe(0);
+    for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground'))
+      expect(createSim(level, withDefaults(level), 1).hasRubble).toBe(false);
+  });
+
+  it('the run report explains the digging and offers the other dig rules', () => {
+    const own = play(i, { dig: 1 });
+    expect(story(own).join(' ')).toMatch(/never dug all the way through/);
+    expect(debrief(own).join(' ')).toMatch(/Follow the work/);
+    expect(variantsFor(own).map((v) => v.label)).toEqual(expect.arrayContaining(['Never dig', 'Follow the work']));
+    const follow = play(i, { dig: 2 });
+    expect(story(follow).join(' ')).toMatch(/first way through opened/);
+  });
+});
+
 describe('settings', () => {
   it('fill settings saved before a control existed from the mission defaults', () => {
     const level = LEVELS[at('echo-canyon')];

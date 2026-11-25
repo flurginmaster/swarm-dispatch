@@ -7,6 +7,7 @@ export interface Palette {
   ground: string;
   fog: string;
   rock: string;
+  rubble: string;
   scout: string;
   hauler: string;
   beacon: string;
@@ -26,7 +27,7 @@ export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (n: string) => css.getPropertyValue(n).trim();
   return {
-    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'),
+    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'),
   };
@@ -58,7 +59,7 @@ export class TerrainLayer {
   }
 
   update(s: Sim, P: Palette) {
-    const key = `${s.seenCount}:${s.terrainV}:${P.fog}${P.rock}${P.ground}`;
+    const key = `${s.seenCount}:${s.terrainV}:${P.fog}${P.rock}${P.ground}${P.rubble}`;
     if (s === this.sim && key === this.key) return;
     this.sim = s;
     this.key = key;
@@ -71,8 +72,10 @@ export class TerrainLayer {
     const fog = rgb(P.fog);
     const rock = rgb(P.rock);
     const ground = rgb(P.ground);
+    const rubble = rgb(P.rubble);
     for (let i = 0; i < size; i++) {
-      const c = !s.seen[i] ? fog : s.rock[i] ? rock : ground;
+      // Rubble that has been dug into is redrawn by the main view, shrunk to what is left of it.
+      const c = !s.seen[i] ? fog : s.rock[i] === 2 ? rubble : s.rock[i] ? rock : ground;
       const o = i * 4;
       img.data[o] = c[0];
       img.data[o + 1] = c[1];
@@ -140,6 +143,24 @@ export function drawMap(
       }
     }
   cx.globalAlpha = 1;
+
+  // Rubble dug into: open ground with a smaller block of what is left. Work stays in the ground,
+  // so the shrinking blocks show where the fleet's digging has piled up.
+  if (s.hasRubble) {
+    const gap = detailed ? 1 : 0;
+    for (const i of s.rubbleCells) {
+      const left = s.rubble[i];
+      if (!left || left === s.rubble0[i] || !s.seen[i]) continue;
+      const x = i % gw;
+      const y = (i / gw) | 0;
+      if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
+      cx.fillStyle = P.ground;
+      cx.fillRect(x * c, y * c, c, c);
+      const k = Math.max(0.25, Math.sqrt(left / s.rubble0[i])) * (c - gap * 2);
+      cx.fillStyle = P.rubble;
+      cx.fillRect(x * c + (c - k) / 2, y * c + (c - k) / 2, k, k);
+    }
+  }
 
   // Survey grid ticks every 4 cells.
   if (detailed) {

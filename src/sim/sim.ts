@@ -58,6 +58,7 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
   const rand = mulberry32(seed);
   const grid = Grid.of(level.size ?? 'small');
   const rock = new Uint8Array(grid.size);
+  const rubble = new Uint16Array(grid.size);
   const specs: DepositSpec[] = [];
   const fill = (x0: number, y0: number, x1: number, y1: number, v: number) => {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (grid.inBounds(x, y)) rock[grid.idx(x, y)] = v;
@@ -77,6 +78,10 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     },
     clearBase() { g.carve(g.base.x - 2, g.base.y - 2, g.base.x + 2, g.base.y + 2); },
     dep(x, y, r, amt) { specs.push({ x, y, r, amt }); },
+    rubble(x0, y0, x1, y1, work) {
+      fill(x0, y0, x1, y1, 2);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (grid.inBounds(x, y)) rubble[grid.idx(x, y)] = work;
+    },
     nearDep(x, y, d) { return specs.some((s) => Math.hypot(s.x - x, s.y - y) < d); },
     reach() { return grid.bfs(rock, g.base.x, g.base.y); },
   };
@@ -88,13 +93,23 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
   const knownRock = new Uint8Array(grid.size);
   const moves = new Uint8Array(grid.size);
   for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) moves[grid.idx(x, y)] = grid.moveBits(knownRock, x, y);
+  // Carving (around the base and deposits) may have cut into rubble: only cells still marked 2 keep it.
+  const rubbleCells: number[] = [];
+  for (let i = 0; i < grid.size; i++) {
+    if (rock[i] !== 2) rubble[i] = 0;
+    else if (!rubble[i]) rock[i] = 1;
+    else rubbleCells.push(i);
+  }
 
   const s: Sim = {
     level,
     seed,
     startCfg: settingsOf({ ...cfg, ...level.fixed }),
     changes: 0,
-    trace: { delivered: [0], moments: [], deposits: [], activity: { search: 0, lead: 0, ore: 0, wait: 0 } },
+    trace: {
+      delivered: [0], moments: [], deposits: [], activity: { search: 0, lead: 0, ore: 0, dig: 0, wait: 0 },
+      dug: 0, dugThrough: 0, cleared: 0,
+    },
     cfg: { ...cfg, crew: { ...cfg.crew }, ...level.fixed },
     grid,
     rand,
@@ -103,6 +118,17 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     moves,
     mapV: 0,
     home: null,
+    homeDig: null,
+    hasRubble: rubbleCells.length > 0,
+    rubble,
+    rubble0: rubble.slice(),
+    seenWork: new Uint16Array(grid.size),
+    rubbleCells,
+    knownSolid: new Uint8Array(grid.size),
+    digMoves: moves.slice(),
+    digCost: new Uint16Array(grid.size),
+    digCostV: '',
+    digV: 0,
     routes: new Map(),
     frontier: -1,
     frontierT: -1,
@@ -151,7 +177,7 @@ function addDeposit(s: Sim, d: DepositSpec) {
     dots.push([Math.cos(a) * rr, Math.sin(a) * rr]);
   }
   const id = s.deposits.length + 1;
-  s.deposits.push({ ...d, id, amt0: d.amt, dots, seen: false, announced: false, field: null });
+  s.deposits.push({ ...d, id, amt0: d.amt, dots, seen: false, announced: false, field: null, digField: null });
   s.trace.deposits.push({
     id, x: d.x, y: d.y, amt0: d.amt, surfaced: s.tick, seen: -1, seenBy: '', known: -1, knownHow: '',
     firstOre: -1, emptied: -1, delivered: 0,
@@ -189,7 +215,8 @@ function markKnown(s: Sim, d: Deposit, how: 'saw it' | 'radio' | 'trail') {
     : `A hauler saw the ore at (${d.x},${d.y}) for itself`);
 }
 
-function activityOf(a: Agent): Activity {
+function activityOf(s: Sim, a: Agent): Activity {
+  if (s.tick - a.lastDig <= ROLES[a.role].loadedStride) return 'dig';
   if (a.blocked > 0) return 'wait';
   if (a.carry || a.state === 'mining') return 'ore';
   if (a.target || a.lead) return 'lead';
@@ -256,7 +283,7 @@ function spawn(s: Sim, role: Role): Agent {
   const a: Agent = {
     id: s.nextId++, role, n: ++s.counters[role], x, y, rx: x, ry: y,
     heading: (s.rand() * 8) | 0, state: START_STATE[role],
-    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0,
+    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, dug: 0, lastDig: -1e9,
     post: role === 'beacon' ? { ...s.base } : null, onTrail: false,
     lead: null, known: new Map(),
   };
@@ -290,13 +317,30 @@ function reveal(s: Sim, a: Agent) {
   }
 }
 
-/** The fleet now knows (x, y) is rock: steps into it, and diagonals past it, come off the known map. */
+/**
+ * The fleet now knows (x, y) is rock or rubble: steps into it, and diagonals past it, come off the
+ * known map. Rubble stays on the map for haulers willing to dig, at a cost.
+ */
 function learnRock(s: Sim, x: number, y: number) {
+  const i = s.grid.idx(x, y);
+  s.knownRock[i] = 1;
+  if (s.rock[i] === 2) {
+    s.seenWork[i] = s.rubble[i];
+    s.digV++;
+  } else s.knownSolid[i] = 1;
+  remapAround(s, x, y);
+}
+
+/** Work out the legal steps again around a cell whose known state changed. */
+function remapAround(s: Sim, x: number, y: number) {
   const { grid } = s;
-  s.knownRock[grid.idx(x, y)] = 1;
   for (let yy = y - 1; yy <= y + 1; yy++)
     for (let xx = x - 1; xx <= x + 1; xx++)
-      if (grid.inBounds(xx, yy)) s.moves[grid.idx(xx, yy)] = grid.moveBits(s.knownRock, xx, yy);
+      if (grid.inBounds(xx, yy)) {
+        const j = grid.idx(xx, yy);
+        s.moves[j] = grid.moveBits(s.knownRock, xx, yy);
+        if (s.hasRubble) s.digMoves[j] = grid.digBits(s.knownRock, s.knownSolid, xx, yy);
+      }
   s.mapV++;
 }
 
@@ -380,14 +424,47 @@ function radioRepeats(s: Sim) {
 
 // ---------------------------------------------------------------- routes
 
-/** A route planned over the known map, replanned when the fleet has since found rock. */
-function plan(s: Sim, f: Field | null, x: number, y: number, force: boolean): Field {
-  if (f && (f.v === s.mapV || (!force && s.tick - f.t < REPLAN_TICKS))) return f;
-  return { f: s.grid.bfsMoves(s.moves, x, y, f?.f), v: s.mapV, t: s.tick };
+/**
+ * A route planned over the known map, replanned when the fleet has since found rock. A route for a
+ * hauler willing to dig may pass through rubble, at a cost that depends on the dig rule.
+ */
+function plan(s: Sim, f: Field | null, x: number, y: number, force: boolean, dig = false): Field {
+  const v = dig ? s.mapV + s.digV : s.mapV;
+  if (f && (f.v === v || (!force && s.tick - f.t < REPLAN_TICKS))) return f;
+  const out = dig ? s.grid.costMoves(s.digMoves, digCosts(s), x, y, f?.f) : s.grid.bfsMoves(s.moves, x, y, f?.f);
+  return { f: out, v, t: s.tick };
 }
 
-const homeField = (s: Sim, force = false) => (s.home = plan(s, s.home, s.base.x, s.base.y, force));
-const siteField = (s: Sim, d: Deposit, force = false) => (d.field = plan(s, d.field, d.x, d.y, force));
+/** One turn of digging counts as this many steps when a hauler weighs a route through rubble. */
+export const DIG_WEIGHT = 1;
+/** Rubble a hauler digs on one trip before it gives up and goes around, unless the mission says otherwise. */
+export const DIG_PATIENCE = 8;
+
+/**
+ * What each known rubble cell costs a hauler planning a route. Under Own line every rubble cell
+ * costs what it started with, whatever others have dug. Under Follow the work it costs what is left,
+ * so ground others have dug into is cheaper, and later haulers converge on it.
+ */
+function digCosts(s: Sim): Uint16Array {
+  const key = `${s.digV}:${s.mapV}:${s.cfg.dig}`;
+  if (s.digCostV === key) return s.digCost;
+  s.digCostV = key;
+  for (const i of s.rubbleCells) {
+    const left = s.seenWork[i];
+    s.digCost[i] = !left ? 0 : Math.round(DIG_WEIGHT * (s.cfg.dig === 2 ? left : s.rubble0[i]));
+  }
+  return s.digCost;
+}
+
+const canDig = (s: Sim, a: Agent) =>
+  s.hasRubble && s.cfg.dig > 0 && a.role === 'hauler' && a.dug < (s.level.patience ?? DIG_PATIENCE);
+
+const homeField = (s: Sim, force = false, dig = false) =>
+  dig
+    ? (s.homeDig = plan(s, s.homeDig, s.base.x, s.base.y, force, true))
+    : (s.home = plan(s, s.home, s.base.x, s.base.y, force));
+const siteField = (s: Sim, d: Deposit, force = false, dig = false) =>
+  dig ? (d.digField = plan(s, d.digField, d.x, d.y, force, true)) : (d.field = plan(s, d.field, d.x, d.y, force));
 
 const atBase = (s: Sim, a: Agent) => Math.max(Math.abs(a.x - s.base.x), Math.abs(a.y - s.base.y)) <= 1;
 const inArea = (a: Agent, d: Deposit) => Math.max(Math.abs(a.x - d.x), Math.abs(a.y - d.y)) <= d.r;
@@ -396,12 +473,70 @@ const inArea = (a: Agent, d: Deposit) => Math.max(Math.abs(a.x - d.x), Math.abs(
  * One step along a planned route. When the route runs into rock the fleet has found since it was
  * planned, it is replanned and tried again.
  */
-function travel(s: Sim, a: Agent, route: (force: boolean) => Field): 'moved' | 'blocked' | 'none' {
-  const res = navStep(s, a, route(false).f);
-  return res === 'none' ? navStep(s, a, route(true).f) : res;
+function travel(s: Sim, a: Agent, route: (force: boolean, dig: boolean) => Field): 'moved' | 'blocked' | 'none' {
+  const dig = canDig(s, a);
+  const res = navStep(s, a, route(false, dig).f, dig);
+  return res === 'none' ? navStep(s, a, route(true, dig).f, dig) : res;
 }
-const goHome = (s: Sim, a: Agent) => travel(s, a, (force) => homeField(s, force));
-const goTo = (s: Sim, a: Agent, d: Deposit) => travel(s, a, (force) => siteField(s, d, force));
+const goHome = (s: Sim, a: Agent) => travel(s, a, (force, dig) => homeField(s, force, dig));
+const goTo = (s: Sim, a: Agent, d: Deposit) => travel(s, a, (force, dig) => siteField(s, d, force, dig));
+
+// ---------------------------------------------------------------- digging
+
+/** A step an agent willing to dig may take: into anything but solid rock, never cutting a corner. */
+function canDigStep(s: Sim, x: number, y: number, dx: number, dy: number): boolean {
+  const nx = x + dx;
+  const ny = y + dy;
+  const { grid, rock } = s;
+  if (!grid.inBounds(nx, ny) || rock[grid.idx(nx, ny)] === 1) return false;
+  if (dx && dy && (rock[grid.idx(nx, y)] || rock[grid.idx(x, ny)])) return false;
+  return true;
+}
+
+/**
+ * One turn of digging at rubble cell i. The work stays in the ground: whoever comes next finds the
+ * rubble that much thinner. This is the game's clearest stigmergy, work that changes the
+ * environment and so steers later work.
+ */
+function digAt(s: Sim, a: Agent, i: number) {
+  const x = i % s.grid.w;
+  const y = (i / s.grid.w) | 0;
+  if (!s.trace.dug) moment(s, 'dug', `${agentLabel(a)} started digging into the rubble at (${x},${y})`);
+  s.rubble[i]--;
+  s.seenWork[i] = s.rubble[i];
+  s.digV++;
+  s.trace.dug++;
+  a.dug++;
+  a.lastDig = s.tick;
+  if (!s.rubble[i]) clearRubble(s, a, i, x, y);
+}
+
+/** A rubble cell is dug out: it becomes open ground for everyone. */
+function clearRubble(s: Sim, a: Agent, i: number, x: number, y: number) {
+  s.rock[i] = 0;
+  s.knownRock[i] = 0;
+  s.seenWork[i] = 0;
+  s.trace.cleared++;
+  s.trace.dugThrough += s.rubble0[i];
+  s.terrainV++;
+  remapAround(s, x, y);
+  // Did this open a shorter way to any deposit? The report marks the moment a tunnel breaks through.
+  const before = s.distBase;
+  s.distBase = s.grid.bfs(s.rock, s.base.x, s.base.y);
+  let best: { d: Deposit; from: number; to: number } | null = null;
+  for (const d of s.deposits) {
+    const j = s.grid.idx(d.x, d.y);
+    const from = before[j];
+    const to = s.distBase[j];
+    if (to < from && from - to >= 6 && (!best || from - to > best.from - best.to)) best = { d, from, to };
+  }
+  if (best) {
+    const { d, from, to } = best;
+    const was = from >= UNREACHED ? 'with no way through before' : `down from ${from}`;
+    moment(s, 'opened', `${agentLabel(a)} broke through at (${x},${y}): the walk to (${d.x},${d.y}) is now ${to} steps, ${was}`);
+    note(s, agentLabel(a), `broke through the rubble at (${x},${y})`, 'h');
+  }
+}
 
 // ---------------------------------------------------------------- movement
 
@@ -475,12 +610,15 @@ function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
   }
 }
 
-/** Step downhill on a distance field. Returns 'none' when no neighbor is lower. */
-function navStep(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'none' {
+/**
+ * Step downhill on a distance field. Returns 'none' when no neighbor is lower. An agent willing to
+ * dig that wants to step into rubble digs at it instead, and counts that as progress.
+ */
+function navStep(s: Sim, a: Agent, field: Int16Array, dig = false): 'moved' | 'blocked' | 'none' {
   const cur = field[s.grid.idx(a.x, a.y)];
   const c: { dx: number; dy: number; v: number; r: number }[] = [];
   for (const [dx, dy] of DIRS) {
-    if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
+    if (!(dig ? canDigStep(s, a.x, a.y, dx, dy) : s.grid.canStep(s.rock, a.x, a.y, dx, dy))) continue;
     const v = field[s.grid.idx(a.x + dx, a.y + dy)];
     if (v < cur) c.push({ dx, dy, v, r: s.rand() });
   }
@@ -488,6 +626,13 @@ function navStep(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'no
   c.sort((p, q) => p.v - q.v || p.r - q.r);
   let blocker: Agent | undefined;
   for (const m of c) {
+    const j = s.grid.idx(a.x + m.dx, a.y + m.dy);
+    if (s.rock[j] === 2) {
+      digAt(s, a, j);
+      a.blocked = 0;
+      a.heading = dirIndex(m.dx, m.dy);
+      return 'moved';
+    }
     const res = tryMove(s, a, m.dx, m.dy);
     if (res.ok) {
       a.blocked = 0;
@@ -496,6 +641,9 @@ function navStep(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'no
     }
     blocker ??= res.blocker;
   }
+  // In a tunnel, an agent that has turned back still faces the rubble it was digging. Face the way
+  // it wants to go, so right of way sees two agents meeting head-on.
+  if (s.hasRubble) a.heading = dirIndex(c[0].dx, c[0].dy);
   handleBlocked(s, a, blocker);
   return 'blocked';
 }
@@ -673,6 +821,7 @@ function dropTarget(a: Agent) {
   a.claim = null;
   a.target = null;
   a.lead = null;
+  a.dug = 0;
   if (d && a.mem === d) a.mem = null;
 }
 
@@ -701,7 +850,7 @@ function claimsHeard(s: Sim, a: Agent, d: Deposit) {
 function chooseTarget(s: Sim, a: Agent) {
   if (s.cfg.comm === 'radio') {
     // Only news this hauler has actually heard (or seen) counts, ranked by its own route home.
-    const home = homeField(s).f;
+    const home = homeField(s, false, canDig(s, a)).f;
     let best: Deposit | null = null;
     let bestRep: Report | null = null;
     let bv = Infinity;
@@ -817,6 +966,7 @@ function actHauler(s: Sim, a: Agent) {
         tr.delivered += a.carry;
       }
       a.carry = 0;
+      a.dug = 0;
       a.state = 'seek';
       a.cd = 2;
       return;
@@ -830,6 +980,7 @@ function actHauler(s: Sim, a: Agent) {
   if (a.target) {
     if (inArea(a, a.target)) {
       a.state = 'mining';
+      a.dug = 0;
       a.cd = 5;
       return;
     }
@@ -885,7 +1036,7 @@ export function step(s: Sim) {
     s.agentTicks++;
     if (a.blocked > 0) s.waitTicks++;
     if (a.blocked >= 25) stuck++;
-    if (a.role === 'hauler') s.trace.activity[activityOf(a)]++;
+    if (a.role === 'hauler') s.trace.activity[activityOf(s, a)]++;
     if (--a.cd > 0) continue;
     a.cd = 0;
     BEHAVIORS[a.role](s, a);
@@ -946,6 +1097,12 @@ export function debrief(s: Sim): string[] {
     tips.push(`${s.unheard} finds were radioed with nobody in range to hear them. A longer radio range reaches more of the fleet.`);
   if (s.over === 'lose' && offersBeacons && c.comm === 'radio' && c.hops === 0 && beacons === 0)
     tips.push('News from far away never made it back. Let agents pass on what they hear (relay hops), or plant beacons to carry it.');
+  if (s.hasRubble && s.over === 'lose') {
+    const tr = s.trace;
+    if (c.dig === 0) tips.push('Every trip to the far side went the long way round. Let haulers dig: no single hauler can get through, but dug ground stays dug.');
+    else if (c.dig === 1 && tr.dug > tr.dugThrough)
+      tips.push(`${tr.dug - tr.dugThrough} turns of digging went into hollows nobody finished. Under Follow the work, haulers choose rubble others have already dug into, so the work adds up in one place.`);
+  }
   if (s.over === 'lose' && !tips.length)
     tips.push(`You were ${s.quota - s.delivered} ore short. Try a different mix of agents.`);
   if (s.over === 'win' && !tips.length)

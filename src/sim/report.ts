@@ -1,6 +1,6 @@
 import { TPS } from './grid';
 import { createSim, rolesOf, runToEnd, starsFor, withDefaults } from './sim';
-import type { Activity, Comm, Outcome, Policy, Settings, Sim } from './types';
+import type { Activity, Comm, Dig, Outcome, Policy, Settings, Sim } from './types';
 
 /** Ticks as m:ss. */
 export const clock = (t: number) => {
@@ -16,14 +16,53 @@ export const ACTIVITY_LABEL: Record<Activity, string> = {
   search: 'searching with no lead',
   lead: 'heading to known ore',
   ore: 'loading and carrying ore',
+  dig: 'digging through rubble',
   wait: 'waiting on another agent',
 };
 
-/** Share of hauler time on each activity, in a fixed order. */
+/** Share of hauler time on each activity, in a fixed order. Digging only appears on maps with rubble. */
 export function activityShares(s: Sim): { key: Activity; share: number }[] {
   const a = s.trace.activity;
-  const total = a.search + a.lead + a.ore + a.wait || 1;
-  return (['search', 'lead', 'ore', 'wait'] as Activity[]).map((key) => ({ key, share: a[key] / total }));
+  const keys: Activity[] = s.hasRubble ? ['search', 'lead', 'ore', 'dig', 'wait'] : ['search', 'lead', 'ore', 'wait'];
+  const total = keys.reduce((n, k) => n + a[k], 0) || 1;
+  return keys.map((key) => ({ key, share: a[key] / total }));
+}
+
+const DIG_NAME: Record<Dig, string> = { 0: 'Never dig', 1: 'Own line', 2: 'Follow the work' };
+
+/**
+ * What the digging came to: how much work went in, how much of it ended up in a tunnel someone
+ * could walk through, and when the first one opened.
+ */
+function digStory(s: Sim): string[] {
+  const tr = s.trace;
+  const out: string[] = [];
+  if (!tr.dug) {
+    out.push(
+      s.cfg.dig === 0
+        ? 'Nobody dug, so every trip to the far side took the long way round.'
+        : 'Nobody dug: no hauler had a reason to cross the rubble.',
+    );
+    return out;
+  }
+  const opened = tr.moments.find((m) => m.kind === 'opened');
+  const wasted = tr.dug - tr.dugThrough;
+  out.push(
+    `Haulers put ${tr.dug} turns of digging into the rubble and cleared ${tr.cleared} cell${tr.cleared === 1 ? '' : 's'}. ` +
+      (wasted
+        ? `${wasted} of those turns (${Math.round((wasted / tr.dug) * 100)}%) went into rubble that was never dug all the way through.`
+        : 'Every turn went into rubble that was dug all the way through.'),
+  );
+  out.push(
+    opened
+      ? `The first way through opened at ${clock(opened.t)}. ${opened.text.replace(/^[^:]*: /, 'After that, ').replace(/\.?$/, '.')}`
+      : 'No tunnel ever broke through, so the digging never shortened a single trip.',
+  );
+  if (s.cfg.dig === 1 && wasted >= tr.dug * 0.3)
+    out.push('Under Own line, each hauler dug where its own route met the rubble and ignored the hollows others had started, so the work was spread across many spots.');
+  else if (s.cfg.dig === 2 && opened)
+    out.push('Under Follow the work, each hauler counted rubble others had dug into as cheaper, so it chose those hollows. The work piled up in one place until it broke through. No hauler told another anything: the dug ground did.');
+  return out;
 }
 
 /** Deposits some hauler still believes hold ore, and how much they really hold. */
@@ -99,12 +138,16 @@ export function story(s: Sim): string[] {
     );
   }
 
+  if (s.hasRubble) out.push(...digStory(s));
+
   // Where the haulers' time went, and what that says about the bottleneck.
   const share = Object.fromEntries(activityShares(s).map((a) => [a.key, a.share])) as Record<Activity, number>;
   const p = (v: number) => `${Math.round(v * 100)}%`;
   out.push(
     `Haulers spent ${p(share.search)} of their time searching with no lead, ${p(share.lead)} heading to known ore, ` +
-      `${p(share.ore)} loading and carrying, and ${p(share.wait)} waiting on each other.`,
+      `${p(share.ore)} loading and carrying, ` +
+      (s.hasRubble ? `${p(share.dig ?? 0)} digging, ` : '') +
+      `and ${p(share.wait)} waiting on each other.`,
   );
   if (share.wait >= 0.15) out.push('That much waiting means traffic was a real limit: agents queued in narrow places.');
   else if (share.search >= 0.4) out.push('Most of the fleet spent the run with nothing to go on. Getting news to haulers sooner is the lever here.');
@@ -147,6 +190,8 @@ export function variantsFor(s: Sim): Variant[] {
   if (fixed.comm === undefined)
     for (const comm of ['silent', 'trails', 'radio'] as Comm[])
       if (comm !== c.comm) out.push({ label: `${COMM_NAME[comm]} instead of ${COMM_NAME[c.comm]}`, patch: { comm } });
+  if (s.hasRubble && fixed.dig === undefined)
+    for (const dig of [0, 1, 2] as Dig[]) if (dig !== c.dig) out.push({ label: DIG_NAME[dig], patch: { dig } });
   const scouts = c.crew.scout ?? 0;
   out.push({ label: 'One more scout', patch: { crew: { ...c.crew, scout: scouts + 1 } } });
   if (scouts > 0) out.push({ label: 'One fewer scout', patch: { crew: { ...c.crew, scout: scouts - 1 } } });

@@ -7,7 +7,7 @@ import { Hud } from './components/Hud';
 import { MapCanvas } from './components/MapCanvas';
 import { ChatterLog } from './components/ChatterLog';
 import { RunReport } from './components/RunReport';
-import { BriefPanel, CommsPanel, FleetPanel, Inspector, PolicyPanel } from './components/Panels';
+import { BriefPanel, CommsPanel, DigPanel, FleetPanel, Inspector, PolicyPanel } from './components/Panels';
 
 const SPEEDS: Speed[] = [1, 2, 4, 8];
 
@@ -89,6 +89,7 @@ export default function App() {
           <FleetPanel sim={sim} configure={g.configure} />
           <CommsPanel sim={sim} configure={g.configure} />
           <PolicyPanel sim={sim} configure={g.configure} />
+          {sim.hasRubble && <DigPanel sim={sim} configure={g.configure} />}
           <Inspector sim={sim} selectedId={g.selectedId} />
         </aside>
       </div>

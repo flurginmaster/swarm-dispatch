@@ -14,11 +14,12 @@
   --radio: #c792ff;
   /* Beacons: they plant themselves and relay radio. */
   --beacon: #f78fb3;
-  /* Report charts: four categorical slots, validated together on --panel. */
+  /* Report charts: five categorical slots, validated together on --panel in the order s1 s2 s3 s5 s4. */
   --s1: #3987e5;
   --s2: #d95926;
   --s3: #199e70;
   --s4: #c98500;
+  --s5: #9b6ddb;
   --ore: #e5803c;
   --trail: #2fd6b8;
   --danger: #ff6464;
@@ -26,6 +27,8 @@
   --ground: #0f1b21;
   --fog: #070c0f;
   --rock: #2b3d47;
+  /* Loose rubble haulers can dig through: warmer and lighter than solid rock. */
+  --rubble: #5e4c3c;
   --on-accent: #1b1503;
   --on-ink: #0b1115;
   --overlay: rgba(7, 12, 15, 0.78);
@@ -134,6 +137,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .s2 { background: var(--s2); }
 .s3 { background: var(--s3); }
 .s4 { background: var(--s4); }
+.s5 { background: var(--s5); }
 
 .table-scroll { overflow-x: auto; }
 .deps { border-collapse: collapse; width: 100%; font: 400 12px/1.4 var(--font-mono); white-space: nowrap; }

@@ -38,7 +38,8 @@ When naming behaviors, variables, UI labels, documentation, or explanatory text,
 | Beacons | Signal relays | They do no task work; they only pass messages on. |
 | Destinations heard on the radio (crowding) | Signal (direct) | A hauler hears others say where they are heading. |
 | Deposit depletion | **Stigmergic** | Mining is task work that changes the deposit; a hauler that later sees it empty changes course. |
+| Digging through rubble (Shifting Ground) | **Stigmergic** | Digging is task work: it clears the way to ore. Each turn leaves the rubble thinner. Under *Follow the work*, a hauler counts rubble others have dug into as cheaper and so chooses it, and a tunnel opened by digging changes every later route. Under *Own line*, haulers still dig, but ignore partial digging, which is the comparison the mission draws. |
 | Blocking and right of way | Neither | Physical interference between agents, not a product of work or a message. |
-| The fleet's shared map | Neither (a simplification) | Agents plan routes over one map everyone draws on, without modelling how it is shared. |
+| The fleet's shared map | Neither (a simplification) | Agents plan routes over one map everyone draws on, without modelling how it is shared. On Shifting Ground this map also holds how much rubble is left in each cell anyone has seen, so a hauler can weigh a hollow it has not yet seen itself. The cue it responds to is still the dug ground, not a message. |
 
-Mission types in the expansion plan should be classified the same way before they are named. For example, "already searched" markers in a Search mission are signals; rubble cleared by repair work that reopens a route for others would be stigmergic.
+Mission types in the expansion plan should be classified the same way before they are named. For example, "already searched" markers in a Search mission are signals, while rubble dug out on Shifting Ground, which reopens a route for others, is stigmergic.

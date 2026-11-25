@@ -5,7 +5,7 @@
 The game keeps a strict distinction between signaling and stigmergy. Read `docs/ontology.md` before naming any mechanism, variable, UI label, mission concept, debrief line or doc text.
 
 - A modification whose main job is to inform another agent is a **signal**, even when it persists in the environment. Trails (scent) are signals, not stigmergy.
-- **Stigmergy** is only work → environmental state → work: the product of one agent's task work becomes the stimulus for another's. In the current game, deposit depletion is the one stigmergic mechanism.
+- **Stigmergy** is only work → environmental state → work: the product of one agent's task work becomes the stimulus for another's. In the current game, deposit depletion and digging through rubble (Shifting Ground) are the stigmergic mechanisms.
 - Never describe trails, markers, beacons or radio as stigmergic, even though some literature does.
 
 ## Editing
