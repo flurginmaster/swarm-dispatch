@@ -10,13 +10,13 @@ A fleet of scouts and haulers works a fogged grid to bring ore back to base befo
 - **Beacons and spacing:** beacons walk out toward the farthest news, plant themselves a set distance past the last beacon they passed, and relay everything they hear.
 - **Trail memory and curiosity:** how long scent lasts, and how often a hauler ignores a lead.
 - **Right of way:** Stubborn, Shuffle or Priority, for when agents block each other.
-- **Digging,** on maps with rubble: Never, Own line (each hauler digs where its own route meets the rubble), or Follow the work (haulers count rubble others have dug into as cheaper). A hauler digs only a few turns per trip, and dug ground stays dug.
+- **Diggers and the pile limit,** on maps with rubble: diggers (slow, see 4 cells, carry 4 units) work the biggest pile in sight, take from its thinnest cell, carry the load a few cells and drop it, never onto or next to a pile bigger than the pile limit.
 
 Every run ends with a **run report**: a short account of what happened (when each find was spotted, how long news of it took to reach a hauler, where the haulers' time went), ore home over time with the key moments marked, a table of every deposit, and **Same map, one change**, which replays the run from your opening rules with one rule changed at a time. Each replay uses the same map and dice as your run, plus four more runs with new dice to show whether a result was luck. Changing rules before you press Start rebuilds the run from its seed, so the replay of your own rules matches what you watched.
 
 Your settings are remembered per mission, across Try again, mission switches and reloads. **Reset settings** puts a mission back to its own defaults.
 
-On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds; planted ones get a ring, and dotted lines join beacons close enough to hear each other. Rubble is brown, and a block shrinks as haulers dig into it.
+On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds; planted ones get a ring, and dotted lines join beacons close enough to hear each other. Diggers are tan squares, with a brown core while they carry rubble. Rubble is brown, and each block is sized by how much rubble the cell holds.
 
 Trails and radio are signals: they exist to inform. Stigmergy, in this game, is narrower: work changes the environment, and the changed environment steers later work. See [docs/ontology.md](docs/ontology.md).
 
@@ -27,7 +27,7 @@ Trails and radio are signals: they exist to inform. Stigmergy, in this game, is 
 | The Gap | Coordination and deadlock |
 | Running Dry | Adapting to change |
 | Echo Canyon | Networks and relays: far finds only reach base if agents pass news on |
-| Shifting Ground | Stigmergy: no hauler can dig through rubble alone, but each turn of digging stays in the ground, and haulers that choose to build on it open a tunnel |
+| Shifting Ground | Stigmergy: diggers never coordinate, they only react to the piles of rubble other diggers leave, and that is enough to open a way through |
 | Free Play | Emergence, on a random map |
 | Sandbox | Emergence at scale: a large random map with 52 agents, beacons included |
 
@@ -48,6 +48,7 @@ Other scripts:
 npm test           # simulation tests (Vitest)
 npm run build      # type-check and production build into dist/
 npm run preview    # serve the production build
+npm run study:diggers  # digger balance study on Shifting Ground (about 30 s)
 ```
 
 ## Project layout
@@ -63,6 +64,8 @@ src/
   game/         React hook that owns the sim loop, plus storage and formatting
   render/       canvas drawing, camera math, cached terrain layer and minimap
   components/   UI panels
+studies/        slow balance studies, run on demand (not part of npm test)
+docs/           the communication ontology and balance notes
 ```
 
 The simulation is deterministic for a given seed, so every retry of a scripted mission is on the same map, and the tests can assert each mission's lesson (for example, Stubborn deadlocks in The Gap and Priority wins).

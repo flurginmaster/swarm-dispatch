@@ -1,6 +1,6 @@
 import { TPS } from './grid';
 import { createSim, rolesOf, runToEnd, starsFor, withDefaults } from './sim';
-import type { Activity, Comm, Dig, Outcome, Policy, Settings, Sim } from './types';
+import type { Activity, Comm, DigActivity, Outcome, Policy, Settings, Sim } from './types';
 
 /** Ticks as m:ss. */
 export const clock = (t: number) => {
@@ -16,52 +16,68 @@ export const ACTIVITY_LABEL: Record<Activity, string> = {
   search: 'searching with no lead',
   lead: 'heading to known ore',
   ore: 'loading and carrying ore',
-  dig: 'digging through rubble',
   wait: 'waiting on another agent',
 };
 
-/** Share of hauler time on each activity, in a fixed order. Digging only appears on maps with rubble. */
+export const DIG_ACTIVITY_LABEL: Record<DigActivity, string> = {
+  search: 'looking for rubble',
+  dig: 'digging',
+  carry: 'carrying rubble to drop',
+  wait: 'waiting on another agent',
+};
+
+/** Share of hauler time on each activity, in a fixed order. */
 export function activityShares(s: Sim): { key: Activity; share: number }[] {
   const a = s.trace.activity;
-  const keys: Activity[] = s.hasRubble ? ['search', 'lead', 'ore', 'dig', 'wait'] : ['search', 'lead', 'ore', 'wait'];
+  const keys: Activity[] = ['search', 'lead', 'ore', 'wait'];
   const total = keys.reduce((n, k) => n + a[k], 0) || 1;
   return keys.map((key) => ({ key, share: a[key] / total }));
 }
 
-const DIG_NAME: Record<Dig, string> = { 0: 'Never dig', 1: 'Own line', 2: 'Follow the work' };
+/** Share of digger time on each activity, in a fixed order. Empty when no digger ran. */
+export function digShares(s: Sim): { key: DigActivity; share: number }[] {
+  const a = s.trace.digging;
+  const keys: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
+  const total = keys.reduce((n, k) => n + a[k], 0);
+  return total ? keys.map((key) => ({ key, share: a[key] / total })) : [];
+}
 
 /**
- * What the digging came to: how much work went in, how much of it ended up in a tunnel someone
- * could walk through, and when the first one opened.
+ * What the diggers' work came to: how much rubble they moved, how much of it was the original
+ * blockage rather than piles other diggers had made, and when the first way through opened.
  */
 function digStory(s: Sim): string[] {
   const tr = s.trace;
   const out: string[] = [];
-  if (!tr.dug) {
+  const diggers = s.agents.filter((a) => a.role === 'digger').length;
+  if (!tr.moved) {
     out.push(
-      s.cfg.dig === 0
-        ? 'Nobody dug, so every trip to the far side took the long way round.'
-        : 'Nobody dug: no hauler had a reason to cross the rubble.',
+      diggers
+        ? 'The diggers never found any rubble to move.'
+        : 'Nobody moved any rubble, so every trip to the far side took the long way round.',
     );
     return out;
   }
   const opened = tr.moments.find((m) => m.kind === 'opened');
-  const wasted = tr.dug - tr.dugThrough;
+  const again = tr.moved - tr.fromStart;
   out.push(
-    `Haulers put ${tr.dug} turns of digging into the rubble and cleared ${tr.cleared} cell${tr.cleared === 1 ? '' : 's'}. ` +
-      (wasted
-        ? `${wasted} of those turns (${Math.round((wasted / tr.dug) * 100)}%) went into rubble that was never dug all the way through.`
-        : 'Every turn went into rubble that was dug all the way through.'),
+    `${diggers} diggers moved ${tr.moved} units of rubble and emptied ${tr.cleared} cell${tr.cleared === 1 ? '' : 's'}. ` +
+      (again
+        ? `${again} of those units (${Math.round((again / tr.moved) * 100)}%) were rubble a digger had already moved once, picked up again from the piles diggers made.`
+        : 'All of it came off the original blockage.'),
   );
   out.push(
     opened
       ? `The first way through opened at ${clock(opened.t)}. ${opened.text.replace(/^[^:]*: /, 'After that, ').replace(/\.?$/, '.')}`
-      : 'No tunnel ever broke through, so the digging never shortened a single trip.',
+      : 'No passage ever broke through, so the digging never shortened a single trip.',
   );
-  if (s.cfg.dig === 1 && wasted >= tr.dug * 0.3)
-    out.push('Under Own line, each hauler dug where its own route met the rubble and ignored the hollows others had started, so the work was spread across many spots.');
-  else if (s.cfg.dig === 2 && opened)
-    out.push('Under Follow the work, each hauler counted rubble others had dug into as cheaper, so it chose those hollows. The work piled up in one place until it broke through. No hauler told another anything: the dug ground did.');
+  if (tr.newPiles)
+    out.push(
+      `Diggers started ${tr.newPiles} new pile${tr.newPiles === 1 ? '' : 's'} on open ground.` +
+        (again
+          ? ' A digger that could not see the wall saw those as the biggest rubble around and worked them instead: no digger told another anything, the piles did.'
+          : ' Every digger that saw one could also see the wall, which was bigger, so nobody moved them again.'),
+    );
   return out;
 }
 
@@ -145,9 +161,7 @@ export function story(s: Sim): string[] {
   const p = (v: number) => `${Math.round(v * 100)}%`;
   out.push(
     `Haulers spent ${p(share.search)} of their time searching with no lead, ${p(share.lead)} heading to known ore, ` +
-      `${p(share.ore)} loading and carrying, ` +
-      (s.hasRubble ? `${p(share.dig ?? 0)} digging, ` : '') +
-      `and ${p(share.wait)} waiting on each other.`,
+      `${p(share.ore)} loading and carrying, and ${p(share.wait)} waiting on each other.`,
   );
   if (share.wait >= 0.15) out.push('That much waiting means traffic was a real limit: agents queued in narrow places.');
   else if (share.search >= 0.4) out.push('Most of the fleet spent the run with nothing to go on. Getting news to haulers sooner is the lever here.');
@@ -190,8 +204,16 @@ export function variantsFor(s: Sim): Variant[] {
   if (fixed.comm === undefined)
     for (const comm of ['silent', 'trails', 'radio'] as Comm[])
       if (comm !== c.comm) out.push({ label: `${COMM_NAME[comm]} instead of ${COMM_NAME[c.comm]}`, patch: { comm } });
-  if (s.hasRubble && fixed.dig === undefined)
-    for (const dig of [0, 1, 2] as Dig[]) if (dig !== c.dig) out.push({ label: DIG_NAME[dig], patch: { dig } });
+  if (roles.includes('digger')) {
+    const n = c.crew.digger ?? 0;
+    out.push({ label: 'Two more diggers', patch: { crew: { ...c.crew, digger: n + 2 } } });
+    if (n >= 2) out.push({ label: 'Two fewer diggers', patch: { crew: { ...c.crew, digger: n - 2 } } });
+    if (n) out.push({ label: 'No diggers', patch: { crew: { ...c.crew, digger: 0 } } });
+  }
+  if (s.hasRubble && fixed.pileLimit === undefined) {
+    out.push({ label: `Pile limit ${c.pileLimit * 2}`, patch: { pileLimit: c.pileLimit * 2 } });
+    if (c.pileLimit >= 8) out.push({ label: `Pile limit ${Math.round(c.pileLimit / 2)}`, patch: { pileLimit: Math.round(c.pileLimit / 2) } });
+  }
   const scouts = c.crew.scout ?? 0;
   out.push({ label: 'One more scout', patch: { crew: { ...c.crew, scout: scouts + 1 } } });
   if (scouts > 0) out.push({ label: 'One fewer scout', patch: { crew: { ...c.crew, scout: scouts - 1 } } });

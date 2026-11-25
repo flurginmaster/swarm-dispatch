@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { FILLER, RADIO_COST, ROLES, ROLE_LIST, agentLabel, fleetPlan, fleetSize, rolesOf, vision } from '../sim';
-import type { Agent, Comm, Config, Dig, Level, Policy, Report, Role, Settings, Sim } from '../sim';
+import type { Agent, Comm, Config, Level, Policy, Report, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
 const COMM_NOTE: Record<Comm, string> = {
@@ -34,6 +34,9 @@ const STATE_TEXT: Record<string, string> = {
   recruit: 'walking a find home, laying a trail',
   deploy: 'walking out to plant itself',
   planted: 'planted, relaying radio',
+  forage: 'looking for the biggest pile of rubble in sight',
+  dig: 'digging rubble',
+  dump: 'carrying rubble to drop',
 };
 
 function knownText(known: Map<unknown, Report>) {
@@ -237,34 +240,29 @@ export function CommsPanel({ sim, configure }: ConfigProps) {
   );
 }
 
-const DIG_NOTE: Record<Dig, string> = {
-  0: 'Haulers treat rubble as solid rock and take the long way round.',
-  1: 'Haulers dig a few turns where their own route meets the rubble, then go round. Each one ignores hollows others have dug.',
-  2: 'Haulers dig a few turns, then go round, but count rubble others have dug into as cheaper. So they choose those hollows, and the work adds up in one place.',
-};
-
-/** Only on maps with rubble: whether haulers dig, and whether they build on what others dug. */
+/** Only on maps with rubble: the one rule diggers follow about where rubble may go. */
 export function DigPanel({ sim, configure }: ConfigProps) {
-  const d = sim.cfg.dig;
+  const limit = sim.cfg.pileLimit;
   return (
     <section className="panel">
       <h3>
         <em>D</em>Rubble
       </h3>
-      <div className={isFixed(sim, 'dig') ? 'fixed' : undefined}>
-        <Segmented<Dig>
-          label="Digging"
-          value={d}
-          disabled={isFixed(sim, 'dig')}
-          onChange={(dig) => configure({ dig })}
-          options={[
-            { value: 0, label: 'Never' },
-            { value: 1, label: 'Own line' },
-            { value: 2, label: 'Follow the work' },
-          ]}
+      <Ctl dim={!sim.cfg.crew.digger} fixed={isFixed(sim, 'pileLimit')}>
+        <div className="row">
+          <label htmlFor="pile">Pile limit</label>
+          <b>{limit} units</b>
+        </div>
+        <input
+          type="range" id="pile" min={4} max={160} step={4} value={limit} disabled={isFixed(sim, 'pileLimit')}
+          onChange={(e) => configure({ pileLimit: Number(e.target.value) })}
         />
-      </div>
-      <div className="note">{DIG_NOTE[d]}</div>
+        <div className="note">
+          A digger works the biggest pile it can see, carries a load a few cells and drops it. It never drops onto, or
+          next to, a pile it can see holding more than {limit} units, so rubble never goes back on the wall. One cell of
+          the wall holds 20.
+        </div>
+      </Ctl>
     </section>
   );
 }
@@ -322,16 +320,14 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
       <dl>
         <dt>Doing</dt>
         <dd>
-          {sim.tick - a.lastDig <= 4
-            ? 'digging through rubble'
-            : a.blocked > 3
+          {a.blocked > 3
             ? 'blocked by another agent'
             : a.lead && !a.carry && a.state !== 'mining'
               ? LEAD_TEXT[a.lead]
               : STATE_TEXT[a.state]}
         </dd>
         <dt>Carrying</dt>
-        <dd>{a.carry ? `${a.carry} ore` : 'nothing'}</dd>
+        <dd>{a.carry ? `${a.carry} ore` : a.load ? `${a.load} rubble` : 'nothing'}</dd>
         <dt>Target</dt>
         <dd>{targetText(a)}</dd>
         <dt>Waiting</dt>

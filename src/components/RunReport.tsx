@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
-  ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, clock, debrief, extraSeeds, replay, starsFor, stats, story, variantsFor,
+  ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, clock, debrief, digShares, extraSeeds, replay,
+  starsFor, stats, story, variantsFor,
 } from '../sim';
-import type { Activity, Moment, Replay, Sim, Variant } from '../sim';
+import type { Activity, DigActivity, Moment, Replay, Sim, Variant } from '../sim';
 import { pct, starString } from '../game/format';
 
 interface Props {
@@ -68,6 +69,13 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           <h3>Where the haulers' time went</h3>
           <ActivityBar sim={sim} />
         </section>
+
+        {digShares(sim).length > 0 && (
+          <section>
+            <h3>Where the diggers' time went</h3>
+            <DigBar sim={sim} />
+          </section>
+        )}
 
         <section>
           <h3>Each deposit</h3>
@@ -202,16 +210,27 @@ function OreChart({ sim }: { sim: Sim }) {
 
 // ---------------------------------------------------------------- hauler time
 
-const ACTIVITY_SLOT: Record<Activity, string> = { search: 's1', lead: 's2', ore: 's3', dig: 's5', wait: 's4' };
+const ACTIVITY_SLOT: Record<Activity, string> = { search: 's1', lead: 's2', ore: 's3', wait: 's4' };
+const DIG_SLOT: Record<DigActivity, string> = { search: 's1', dig: 's2', carry: 's3', wait: 's4' };
 
 function ActivityBar({ sim }: { sim: Sim }) {
-  const shares = activityShares(sim);
+  return <StackBar shares={activityShares(sim)} slot={ACTIVITY_SLOT} label={ACTIVITY_LABEL} />;
+}
+
+function DigBar({ sim }: { sim: Sim }) {
+  return <StackBar shares={digShares(sim)} slot={DIG_SLOT} label={DIG_ACTIVITY_LABEL} />;
+}
+
+/** One stacked bar of time shares, with a legend that names every part. */
+function StackBar<K extends string>({
+  shares, slot, label,
+}: { shares: { key: K; share: number }[]; slot: Record<K, string>; label: Record<K, string> }) {
   return (
     <div className="activity">
-      <div className="stack" role="img" aria-label={shares.map((a) => `${pct(a.share)} ${ACTIVITY_LABEL[a.key]}`).join(', ')}>
+      <div className="stack" role="img" aria-label={shares.map((a) => `${pct(a.share)} ${label[a.key]}`).join(', ')}>
         {shares.map((a) =>
           a.share > 0.004 ? (
-            <i key={a.key} className={ACTIVITY_SLOT[a.key]} style={{ flexGrow: a.share }} title={`${pct(a.share)} ${ACTIVITY_LABEL[a.key]}`}>
+            <i key={a.key} className={slot[a.key]} style={{ flexGrow: a.share }} title={`${pct(a.share)} ${label[a.key]}`}>
               {a.share >= 0.08 ? pct(a.share) : ''}
             </i>
           ) : null,
@@ -220,8 +239,8 @@ function ActivityBar({ sim }: { sim: Sim }) {
       <ul className="legend-row">
         {shares.map((a) => (
           <li key={a.key}>
-            <i className={ACTIVITY_SLOT[a.key]} />
-            <b>{pct(a.share)}</b> {ACTIVITY_LABEL[a.key]}
+            <i className={slot[a.key]} />
+            <b>{pct(a.share)}</b> {label[a.key]}
           </li>
         ))}
       </ul>

@@ -1,4 +1,4 @@
-import { DIRS, PING_TICKS, vision } from '../sim';
+import { DIG, DIRS, PING_TICKS, vision } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -11,6 +11,7 @@ export interface Palette {
   scout: string;
   hauler: string;
   beacon: string;
+  digger: string;
   ore: string;
   trail: string;
   danger: string;
@@ -27,17 +28,18 @@ export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (n: string) => css.getPropertyValue(n).trim();
   return {
-    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'),
+    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'),
   };
 }
 
 /** How each agent type is drawn. New agent types add a shape here. */
-const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond'> = {
+const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square'> = {
   scout: 'triangle',
   hauler: 'circle',
   beacon: 'diamond',
+  digger: 'square',
 };
 
 const TAU = Math.PI * 2;
@@ -144,22 +146,21 @@ export function drawMap(
     }
   cx.globalAlpha = 1;
 
-  // Rubble dug into: open ground with a smaller block of what is left. Work stays in the ground,
-  // so the shrinking blocks show where the fleet's digging has piled up.
+  // Rubble cells holding less than a full cell: open ground with a block sized to what is there, so
+  // a wall being worked, and the small piles diggers leave, read at a glance.
   if (s.hasRubble) {
     const gap = detailed ? 1 : 0;
-    for (const i of s.rubbleCells) {
-      const left = s.rubble[i];
-      if (!left || left === s.rubble0[i] || !s.seen[i]) continue;
-      const x = i % gw;
-      const y = (i / gw) | 0;
-      if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
-      cx.fillStyle = P.ground;
-      cx.fillRect(x * c, y * c, c, c);
-      const k = Math.max(0.25, Math.sqrt(left / s.rubble0[i])) * (c - gap * 2);
-      cx.fillStyle = P.rubble;
-      cx.fillRect(x * c + (c - k) / 2, y * c + (c - k) / 2, k, k);
-    }
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const i = y * gw + x;
+        const left = s.rubble[i];
+        if (s.rock[i] !== 2 || left >= DIG.cellCap || !s.seen[i]) continue;
+        cx.fillStyle = P.ground;
+        cx.fillRect(x * c, y * c, c, c);
+        const k = Math.max(0.25, Math.sqrt(left / DIG.cellCap)) * (c - gap * 2);
+        cx.fillStyle = P.rubble;
+        cx.fillRect(x * c + (c - k) / 2, y * c + (c - k) / 2, k, k);
+      }
   }
 
   // Survey grid ticks every 4 cells.
@@ -292,6 +293,15 @@ export function drawMap(
         cx.beginPath();
         cx.arc(px, py, c * 0.7, 0, TAU);
         cx.stroke();
+      }
+    } else if (SHAPES[a.role] === 'square') {
+      const k = c * 0.62;
+      cx.fillStyle = P[a.role];
+      cx.fillRect(px - k / 2, py - k / 2, k, k);
+      if (a.load) {
+        // Carrying rubble: a rubble-colored core.
+        cx.fillStyle = P.rubble;
+        cx.fillRect(px - k / 4, py - k / 4, k / 2, k / 2);
       }
     } else {
       cx.fillStyle = a.lead && !a.carry ? P.lead : P[a.role];

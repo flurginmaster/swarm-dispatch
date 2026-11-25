@@ -14,12 +14,13 @@
   --radio: #c792ff;
   /* Beacons: they plant themselves and relay radio. */
   --beacon: #f78fb3;
-  /* Report charts: five categorical slots, validated together on --panel in the order s1 s2 s3 s5 s4. */
+  /* Diggers: they move rubble from pile to pile. */
+  --digger: #b9a28a;
+  /* Report charts: four categorical slots, validated together on --panel. */
   --s1: #3987e5;
   --s2: #d95926;
   --s3: #199e70;
   --s4: #c98500;
-  --s5: #9b6ddb;
   --ore: #e5803c;
   --trail: #2fd6b8;
   --danger: #ff6464;
@@ -137,7 +138,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .s2 { background: var(--s2); }
 .s3 { background: var(--s3); }
 .s4 { background: var(--s4); }
-.s5 { background: var(--s5); }
 
 .table-scroll { overflow-x: auto; }
 .deps { border-collapse: collapse; width: 100%; font: 400 12px/1.4 var(--font-mono); white-space: nowrap; }
@@ -192,6 +192,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pip-scout { background: var(--scout); }
 .pip-hauler { background: var(--hauler); }
 .pip-beacon { background: var(--beacon); }
+.pip-digger { background: var(--digger); }
 .pip-radio { background: repeating-linear-gradient(135deg, var(--line) 0 3px, var(--mute) 3px 5px); }
 .budget { display: flex; gap: 2px; height: 14px; }
 .budget i { display: block; flex-basis: 0; border-radius: 2px; min-width: 4px; }
@@ -223,6 +224,7 @@ input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 .logbox .s { color: var(--scout); font-weight: 500; }
 .logbox .h { color: var(--hauler); font-weight: 500; }
 .logbox .b { color: var(--beacon); font-weight: 500; }
+.logbox .d { color: var(--digger); font-weight: 500; }
 .logbox .w { color: var(--ore); font-weight: 500; }
 .logbox .g { color: var(--good); font-weight: 500; }
 .logbox .empty { color: var(--mute); display: block; }

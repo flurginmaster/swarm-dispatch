@@ -39,6 +39,10 @@ export const ROLES: Record<Role, RoleDef> = {
     role: 'beacon', name: 'beacon', letter: 'B', vision: 3, capacity: 0, cost: 1,
     stride: 2, loadedStride: 2, rank: 0, blurb: 'walk out, plant, relay radio',
   },
+  digger: {
+    role: 'digger', name: 'digger', letter: 'D', vision: 4, capacity: 4, cost: 1,
+    stride: 4, loadedStride: 5, rank: 0, blurb: 'move rubble, see 4',
+  },
 };
 
 /** The role that fills whatever budget the other roles leave. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LEVELS, levelSeed } from './levels';
 import { MAP_SIZES } from './grid';
 import { ROLES } from './roles';
-import { applyConfig, atDefaults, createSim, debrief, decayOf, runToEnd, starsFor, step, withDefaults } from './sim';
+import { DIG, applyConfig, atDefaults, createSim, debrief, decayOf, runToEnd, starsFor, step, withDefaults } from './sim';
 import type { Config, Sim } from './types';
 import { replay, replayMine, story, variantsFor } from './report';
 
@@ -319,63 +319,93 @@ describe('run report', () => {
 
 describe('Stigmergy', () => {
   const i = at('shifting-ground');
+  const diggers = (n: number) => ({ crew: { scout: 2, digger: n } });
+  const total = (s: Sim) => {
+    let n = 0;
+    for (let c = 0; c < s.grid.size; c++) n += s.rubble[c];
+    return n + s.agents.reduce((m, a) => m + a.load, 0);
+  };
 
-  it('Shifting Ground: only haulers that build on dug ground get through in time', () => {
-    expect(play(i, { dig: 0 }).over).toBe('lose');
-    expect(play(i, { dig: 1 }).over).toBe('lose');
-    expect(play(i, { dig: 2 }).over).toBe('win');
+  it('Shifting Ground: no diggers or too few lose; enough diggers open a way through and win', () => {
+    const none = play(i, diggers(0));
+    expect(none.over).toBe('lose');
+    expect(none.trace.moved).toBe(0);
+    expect(play(i).over).toBe('lose');
+    const dug = play(i, diggers(6));
+    expect(dug.over).toBe('win');
+    expect(dug.trace.moments.some((m) => m.kind === 'opened')).toBe(true);
     // And not just on the mission's own dice.
-    const wins = (dig: 0 | 1 | 2) =>
-      Array.from({ length: 12 }, (_, k) => play(i, { dig }, 1000 + k * 7919)).filter((s) => s.over === 'win').length;
-    expect(wins(0)).toBe(0);
-    expect(wins(1)).toBeLessThanOrEqual(2);
-    expect(wins(2)).toBeGreaterThanOrEqual(8);
+    const wins = (n: number) =>
+      Array.from({ length: 12 }, (_, k) => play(i, diggers(n), 1000 + k * 7919)).filter((s) => s.over === 'win').length;
+    expect(wins(2)).toBeLessThanOrEqual(3);
+    expect(wins(6)).toBeGreaterThanOrEqual(7);
   });
 
-  it('Follow the work piles digging up where it breaks through; Own line scatters it', () => {
-    const own = play(i, { dig: 1 });
-    const follow = play(i, { dig: 2 });
-    const wasted = (s: Sim) => (s.trace.dug - s.trace.dugThrough) / s.trace.dug;
-    expect(wasted(follow)).toBeLessThan(0.15);
-    expect(wasted(own)).toBeGreaterThan(0.3);
+  it('diggers working the thinnest rubble in sight break through sooner than diggers taking the nearest', () => {
     const opened = (s: Sim) => s.trace.moments.find((m) => m.kind === 'opened')?.t ?? Infinity;
-    expect(opened(follow)).toBeLessThan(opened(own));
+    const avgOpen = (pick: 'near' | 'thin') => {
+      const was = DIG.pick;
+      DIG.pick = pick;
+      const ts = Array.from({ length: 8 }, (_, k) => opened(play(i, diggers(6), 1000 + k * 7919)));
+      DIG.pick = was;
+      return ts.reduce((a, b) => a + Math.min(b, 3000), 0) / ts.length;
+    };
+    expect(avgOpen('thin')).toBeLessThan(avgOpen('near'));
   });
 
-  it('only haulers dig, only into rubble, and each only a few turns per trip', () => {
-    const level = LEVELS[i];
-    const patience = level.patience!;
-    watch('shifting-ground', { dig: 2 }, (s) => {
+  it('rubble is only moved by diggers, never lost or made, and never put back on the wall', () => {
+    let start = -1;
+    const cap = ROLES.digger.capacity;
+    watch('shifting-ground', diggers(6), (s) => {
+      if (start < 0) start = total(s);
       for (const a of s.agents) {
         expect(s.rock[s.grid.idx(a.x, a.y)]).toBe(0);
-        if (a.role !== 'hauler') expect(a.lastDig).toBeLessThan(0);
-        expect(a.dug).toBeLessThanOrEqual(patience);
+        if (a.role !== 'digger') expect(a.load).toBe(0);
+        expect(a.load).toBeLessThanOrEqual(cap);
       }
-      if (s.tick % 50) return;
-      for (const c of s.rubbleCells) {
-        // Rubble is either still there (rock 2, some work left) or dug out (open, none left).
-        expect(s.rock[c] === 2 ? s.rubble[c] > 0 : s.rock[c] === 0 && s.rubble[c] === 0).toBe(true);
-        // The fleet only knows how much is left where someone has looked.
-        if (!s.seen[c]) expect(s.seenWork[c]).toBe(0);
+      if (s.tick % 25) return;
+      expect(total(s)).toBe(start);
+      for (let c = 0; c < s.grid.size; c++) {
+        // A cell holds rubble exactly when it is marked as rubble, and never more than a full cell.
+        expect(s.rock[c] === 2).toBe(s.rubble[c] > 0);
+        expect(s.rubble[c]).toBeLessThanOrEqual(DIG.cellCap);
+        // The pile limit keeps diggers from adding to the wall: it only ever gets smaller.
+        expect(s.rubble[c]).toBeLessThanOrEqual(Math.max(s.rubble0[c], s.rubble0[c] ? 0 : DIG.cellCap));
+        // The fleet's map only marks rubble someone has seen.
+        if (s.knownRock[c]) expect(s.seen[c]).toBe(1);
       }
     });
   });
 
-  it('Never treats rubble as rock, and other missions have none', () => {
-    const s = play(i, { dig: 0 });
-    expect(s.trace.dug).toBe(0);
-    expect(s.trace.activity.dig).toBe(0);
-    for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground'))
-      expect(createSim(level, withDefaults(level), 1).hasRubble).toBe(false);
+  it('a digger leaves piles behind, and diggers that cannot see the wall work those piles', () => {
+    const s = play(i, diggers(6));
+    expect(s.trace.newPiles).toBeGreaterThan(0);
+    expect(s.trace.moved).toBeGreaterThan(s.trace.fromStart);
   });
 
-  it('the run report explains the digging and offers the other dig rules', () => {
-    const own = play(i, { dig: 1 });
-    expect(story(own).join(' ')).toMatch(/never dug all the way through/);
-    expect(debrief(own).join(' ')).toMatch(/Follow the work/);
-    expect(variantsFor(own).map((v) => v.label)).toEqual(expect.arrayContaining(['Never dig', 'Follow the work']));
-    const follow = play(i, { dig: 2 });
-    expect(story(follow).join(' ')).toMatch(/first way through opened/);
+  it('only Shifting Ground has rubble or fields diggers', () => {
+    for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
+      const s = createSim(level, withDefaults(level), 1);
+      expect(s.hasRubble).toBe(false);
+      expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
+    }
+  });
+
+  it('a very low pile limit leaves diggers carrying rubble around looking for somewhere to put it', () => {
+    const carry = (limit: number) => {
+      const runs = Array.from({ length: 6 }, (_, k) => play(i, { ...diggers(6), pileLimit: limit }, 1000 + k * 7919));
+      const t = runs.reduce((a, s) => ({ c: a.c + s.trace.digging.carry, d: a.d + s.trace.digging.dig }), { c: 0, d: 0 });
+      return t.c / t.d;
+    };
+    expect(carry(4)).toBeGreaterThan(carry(40) * 1.5);
+  });
+
+  it('the run report explains the digging and offers digger changes', () => {
+    const s = play(i, diggers(6));
+    expect(story(s).join(' ')).toMatch(/diggers moved \d+ units of rubble/);
+    expect(story(s).join(' ')).toMatch(/first way through opened/);
+    expect(variantsFor(s).map((v) => v.label)).toEqual(expect.arrayContaining(['No diggers', 'Two more diggers']));
+    expect(debrief(play(i, diggers(0))).join(' ')).toMatch(/Only diggers can clear it/);
   });
 });
 
