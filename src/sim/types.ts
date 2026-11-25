@@ -130,6 +130,8 @@ export interface Agent {
   from: number;
   /** Diggers: the cell it last dropped a load on. It leaves that pile alone until it has taken from another. */
   dropped: number;
+  /** Diggers: the cells it took its last few loads from, newest last. It drops nothing back onto those piles. */
+  took: number[];
   /** Diggers: where it last saw rubble worth working, remembered for when it sees none. */
   work: number;
   /** Diggers: steps walked with the current load. */

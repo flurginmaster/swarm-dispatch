@@ -62,7 +62,7 @@ test('digger study', () => {
   for (const n of [2, 6]) add('dropReach', String(n), { dig: { dropReach: n } });
   add('pick', 'near', { dig: { pick: 'near' } });
   add('remember', 'off', { dig: { remember: false } });
-  add('gather', 'off', { dig: { gather: false } });
+  for (const n of [1, 8]) add('recall', String(n), { dig: { recall: n } });  add('gather', 'off', { dig: { gather: false } });
   for (const n of [0, 12, 24]) add('spread', 'pickDense ' + n, { cfg: { drop: 'spread' }, dig: { pickDense: n } });
   add('carry', 'defaults', { cfg: { drop: 'carry' } });
   add('carry', 'carry 60', { cfg: { drop: 'carry' }, dig: { carryMax: 60 } });

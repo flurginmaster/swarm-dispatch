@@ -305,7 +305,7 @@ function spawn(s: Sim, role: Role): Agent {
   const a: Agent = {
     id: s.nextId++, role, n: ++s.counters[role], x, y, rx: x, ry: y,
     heading: (s.rand() * 8) | 0, state: START_STATE[role],
-    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, goal: -1, from: -1, dropped: -1, work: -1, carried: 0,
+    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0,
     post: role === 'beacon' ? { ...s.base } : null, onTrail: false,
     lead: null, known: new Map(),
   };
@@ -497,6 +497,12 @@ export const DIG = {
    * cell in sight with the least rubble left, which is where other diggers have already been.
    */
   pick: 'thin' as 'near' | 'thin',
+  /**
+   * How many of its own recent pickups a digger remembers. It drops nothing on those piles, or within
+   * a cell of those spots. With 1, taking from the biggest pile and adding to the biggest pile sends
+   * it back and forth between two piles.
+   */
+  recall: 4,
   // Where a load goes is the player's drop rule (Config.drop), always 2 to dropReach cells from
   // where it was taken unless 'carry'. 'heap': onto the biggest pile allowed (gather). 'spread':
   // where the least rubble lies around. 'carry': away from where it was taken until the ground
@@ -646,7 +652,9 @@ function pickupGoal(s: Sim, a: Agent): number {
  * fresh ground), else -1. It drops on open ground (or a pile cell with room) a short way from where
  * it took the load, never against solid rock, and never onto or next to a pile it can see holding
  * more than the pile limit. That last rule stops diggers carrying rubble back to the big blockage,
- * while still letting them move it from one small pile to another.
+ * while still letting them move it from one small pile to another. Nor does it drop on a pile it
+ * recently took from, or within a cell of where it took (DIG.recall), so it never carries the same
+ * rubble back and forth.
  */
 function dropOk(s: Sim, a: Agent, i: number, sizes: Map<number, number>): number {
   const { grid, rock, rubble } = s;
@@ -659,11 +667,17 @@ function dropOk(s: Sim, a: Agent, i: number, sizes: Map<number, number>): number
   if (rock[i] === 2 && (rubble[i] + a.load > DIG.cellCap || !exposed(s, i))) return -1;
   const pile = piles(s);
   const fromPile = a.from >= 0 && rock[a.from] === 2 ? pile[a.from] : -2;
+  const tookPiles = new Set<number>();
+  for (const t of a.took) {
+    // Not back where it took from, even once that spot has been dug clear.
+    if (Math.max(Math.abs(x - (t % grid.w)), Math.abs(y - ((t / grid.w) | 0))) <= 1) return -1;
+    if (rock[t] === 2) tookPiles.add(pile[t]);
+  }
   let join = 0;
   const check = (k: number) => {
     if (rock[k] !== 2) return true;
     const n = sizes.get(pile[k]) ?? rubble[k];
-    if (pile[k] === fromPile || n > s.cfg.pileLimit) return false;
+    if (pile[k] === fromPile || tookPiles.has(pile[k]) || n > s.cfg.pileLimit) return false;
     join = Math.max(join, n);
     return true;
   };
@@ -803,6 +817,10 @@ function takeRubble(s: Sim, a: Agent, i: number) {
   s.rubble[i] -= take;
   a.load += take;
   a.from = i;
+  if (a.took[a.took.length - 1] !== i) {
+    a.took.push(i);
+    if (a.took.length > DIG.recall) a.took.shift();
+  }
   s.trace.moved += take;
   // Rubble on top of a pile is what diggers dropped there last, so a pickup takes that first.
   const again = Math.min(take, s.handled[i]);
@@ -825,7 +843,16 @@ function dumpLoad(s: Sim, a: Agent) {
   if (a.goal < 0) {
     // Nowhere in reach to drop: move on and look again.
     if (s.rand() < 0.3) a.heading = (s.rand() * 8) | 0;
-    wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]);
+    if (wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]) || !tired) return;
+    // Walled in by rubble with a load it has carried too long: put it down on the roomiest cell beside it.
+    let best = -1;
+    for (const [dx, dy] of DIRS) {
+      if (!s.grid.inBounds(a.x + dx, a.y + dy)) continue;
+      const k = s.grid.idx(a.x + dx, a.y + dy);
+      if (s.rock[k] === 1 || s.occ[k] || s.free[k] || (s.cfg.avoidPaths && s.wear[k] >= WORN) || (s.rock[k] === 2 && s.rubble[k] + a.load > DIG.cellCap)) continue;
+      if (best < 0 || s.rubble[k] < s.rubble[best]) best = k;
+    }
+    if (best >= 0) dropRubble(s, a, best);
     return;
   }
   const i = a.goal;

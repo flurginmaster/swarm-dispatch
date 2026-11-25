@@ -331,6 +331,43 @@ describe('Stigmergy', () => {
     return n + s.agents.reduce((m, a) => m + a.load, 0);
   };
 
+  it('a digger does not carry rubble back and forth between two piles, and never stands walled in', () => {
+    let trips = 0;
+    let back = 0;
+    let still = 0;
+    for (const drop of ['heap', 'spread', 'carry'] as const)
+      for (const seed of SEEDS.slice(0, 8)) {
+        const level = LEVELS[i];
+        const s = createSim(level, withDefaults(level, { ...level.defaults, drop }), seed);
+        const W = s.grid.w;
+        const near = (p: number, q: number) =>
+          Math.max(Math.abs((p % W) - (q % W)), Math.abs(((p / W) | 0) - ((q / W) | 0))) <= 1;
+        const was = new Map<number, { load: number; from: number; cell: number; since: number }>();
+        const hist = new Map<number, [number, number][]>();
+        while (!s.over) {
+          step(s);
+          for (const a of s.agents) {
+            if (a.role !== 'digger') continue;
+            const cell = s.grid.idx(a.x, a.y);
+            const p = was.get(a.n) ?? { load: 0, from: -1, cell, since: s.tick };
+            if (p.cell !== cell) p.since = s.tick;
+            else if (s.tick - p.since === 600) still++;
+            if (p.load > 0 && a.load === 0 && p.from >= 0) {
+              trips++;
+              const h = hist.get(a.n) ?? [];
+              // Back: an earlier trip of this digger's dropped where this one took, and took where this one dropped.
+              if (h.some(([f, t]) => near(t, p.from) && near(f, a.dropped))) back++;
+              h.push([p.from, a.dropped]);
+              hist.set(a.n, h.slice(-DIG.recall));
+            }
+            was.set(a.n, { load: a.load, from: a.load ? a.from : p.from, cell, since: p.since });
+          }
+        }
+      }
+    expect(still).toBe(0);
+    expect(back / trips).toBeLessThan(0.03);
+  });
+
   it('Shifting Ground is an experiment: no quota, no stars, it runs until the storm', () => {
     const s = play(i);
     expect(s.over).toBe('done');
