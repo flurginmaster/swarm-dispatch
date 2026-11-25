@@ -1,6 +1,11 @@
 import { DIRS, Grid, RADIO_COST, TPS, UNREACHED, dirIndex, mulberry32, visionOffsets } from './grid';
 import { BASIC_ROLES, FILLER, ROLES, ROLE_LIST } from './roles';
-import type { Agent, Config, Deposit, DepositSpec, Field, Level, LogKind, MapBuilder, Report, Role, Settings, Sim } from './types';
+import type {
+  Activity, Agent, Config, Deposit, DepositSpec, Field, Level, LogKind, MapBuilder, MomentKind, Report, Role, Settings, Sim,
+} from './types';
+
+/** The run report samples ore delivered every this many ticks. */
+export const TRACE_EVERY = 10;
 
 /** Agents repeat their radio news every this many ticks. */
 export const RADIO_REPEAT = 10;
@@ -86,6 +91,10 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
 
   const s: Sim = {
     level,
+    seed,
+    startCfg: settingsOf({ ...cfg, ...level.fixed }),
+    changes: 0,
+    trace: { delivered: [0], moments: [], deposits: [], activity: { search: 0, lead: 0, ore: 0, wait: 0 } },
     cfg: { ...cfg, crew: { ...cfg.crew }, ...level.fixed },
     grid,
     rand,
@@ -141,7 +150,12 @@ function addDeposit(s: Sim, d: DepositSpec) {
     const rr = Math.sqrt(r()) * (d.r + 0.6);
     dots.push([Math.cos(a) * rr, Math.sin(a) * rr]);
   }
-  s.deposits.push({ ...d, id: s.deposits.length + 1, amt0: d.amt, dots, seen: false, announced: false, field: null });
+  const id = s.deposits.length + 1;
+  s.deposits.push({ ...d, id, amt0: d.amt, dots, seen: false, announced: false, field: null });
+  s.trace.deposits.push({
+    id, x: d.x, y: d.y, amt0: d.amt, surfaced: s.tick, seen: -1, seenBy: '', known: -1, knownHow: '',
+    firstOre: -1, emptied: -1, delivered: 0,
+  });
   rebuildFree(s);
 }
 
@@ -154,6 +168,32 @@ function rebuildFree(s: Sim) {
     for (let y = d.y - d.r - 1; y <= d.y + d.r + 1; y++)
       for (let x = d.x - d.r - 1; x <= d.x + d.r + 1; x++)
         if (s.grid.inBounds(x, y) && !s.rock[s.grid.idx(x, y)]) s.free[s.grid.idx(x, y)] = 1;
+}
+
+// ---------------------------------------------------------------- run history, for the report
+
+function moment(s: Sim, kind: MomentKind, text: string) {
+  s.trace.moments.push({ t: s.tick, kind, text });
+}
+
+/** The first time any hauler knows a deposit has ore: the moment news of it became useful. */
+function markKnown(s: Sim, d: Deposit, how: 'saw it' | 'radio' | 'trail') {
+  const tr = s.trace.deposits[d.id - 1];
+  if (tr.known >= 0) return;
+  tr.known = s.tick;
+  tr.knownHow = how;
+  moment(s, 'known', how === 'trail'
+    ? `A hauler followed a trail to (${d.x},${d.y})`
+    : how === 'radio'
+    ? `A hauler heard about (${d.x},${d.y}) on the radio`
+    : `A hauler saw the ore at (${d.x},${d.y}) for itself`);
+}
+
+function activityOf(a: Agent): Activity {
+  if (a.blocked > 0) return 'wait';
+  if (a.carry || a.state === 'mining') return 'ore';
+  if (a.target || a.lead) return 'lead';
+  return 'search';
 }
 
 function note(s: Sim, who: string, text: string, kind: LogKind) {
@@ -204,6 +244,8 @@ export function applyConfig(s: Sim, patch: Partial<Config>) {
   if (patch.crew) s.cfg.crew = { ...patch.crew };
   if (patch.memory !== undefined) s.cfg.decay = decayOf(patch.memory);
   syncFleet(s);
+  if (s.tick === 0) s.startCfg = settingsOf(s.cfg);
+  else s.changes++;
 }
 
 const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'deploy' };
@@ -262,8 +304,15 @@ function senseSites(s: Sim, a: Agent) {
   const vr = vision(a);
   for (const d of s.deposits) {
     if (Math.hypot(a.x - d.x, a.y - d.y) > vr + d.r) continue;
-    d.seen = true;
     const has = d.amt > 0;
+    if (!d.seen) {
+      d.seen = true;
+      const tr = s.trace.deposits[d.id - 1];
+      tr.seen = s.tick;
+      tr.seenBy = agentLabel(a);
+      moment(s, 'found', `${agentLabel(a)} spotted ${d.amt0} ore at (${d.x},${d.y})`);
+    }
+    if (has && a.role === 'hauler') markKnown(s, d, a.lead === 'trail' ? 'trail' : 'saw it');
     const before = a.known.get(d);
     const rep: Report = { has, t: s.tick, first: true, hop: 0, walked: before?.walked };
     a.known.set(d, rep);
@@ -306,6 +355,7 @@ function broadcast(s: Sim, a: Agent, d: Deposit, rep: Report, hop: number): numb
     if (old && old.t >= rep.t) continue;
     if (!old || old.has !== rep.has) reached++;
     b.known.set(d, { has: rep.has, t: rep.t, first: false, hop, walked: old?.walked });
+    if (rep.has && b.role === 'hauler') markKnown(s, d, 'radio');
   }
   if (reached) s.pings.push({ x: a.x, y: a.y, t: s.tick });
   return reached;
@@ -505,6 +555,7 @@ function actScout(s: Sim, a: Agent) {
     }
     a.state = 'recruit';
     lay(s, a.x, a.y, 2.5);
+    moment(s, 'trail', `${agentLabel(a)} started a trail home from (${d.x},${d.y})`);
     note(s, agentLabel(a), `reached ${d.amt} ore at (${d.x},${d.y}), walking it home as a trail`, 's');
     return;
   }
@@ -612,6 +663,7 @@ function plant(s: Sim, a: Agent) {
   const i = s.grid.idx(a.x, a.y);
   if (s.occ[i] === a.id) s.occ[i] = 0;
   note(s, agentLabel(a), `planted at (${a.x},${a.y})`, 'b');
+  moment(s, 'planted', `${agentLabel(a)} planted at (${a.x},${a.y})`);
 }
 
 // ---------------------------------------------------------------- haulers
@@ -733,6 +785,10 @@ function actHauler(s: Sim, a: Agent) {
       const take = Math.min(ROLES[a.role].capacity, d.amt);
       d.amt -= take;
       a.carry = take;
+      if (!d.amt) {
+        s.trace.deposits[d.id - 1].emptied = s.tick;
+        moment(s, 'emptied', `The deposit at (${d.x},${d.y}) ran out`);
+      }
       a.lead = null;
       a.mem = d;
       a.claim = null;
@@ -752,6 +808,14 @@ function actHauler(s: Sim, a: Agent) {
     if (s.cfg.comm === 'trails') lay(s, a.x, a.y, 1);
     if (atBase(s, a)) {
       s.delivered += a.carry;
+      if (a.mem) {
+        const tr = s.trace.deposits[a.mem.id - 1];
+        if (tr.firstOre < 0) {
+          tr.firstOre = s.tick;
+          moment(s, 'first-ore', `First ore home from (${tr.x},${tr.y})`);
+        }
+        tr.delivered += a.carry;
+      }
       a.carry = 0;
       a.state = 'seek';
       a.cd = 2;
@@ -800,6 +864,7 @@ export function step(s: Sim) {
   for (const e of s.events)
     if (e.t === s.tick) {
       addDeposit(s, e);
+      moment(s, 'surfaced', `A new deposit of ${e.amt} ore surfaced at (${e.x},${e.y})`);
       note(s, 'SYS', 'A new deposit surfaced somewhere. The fleet does not know where.', 'w');
     }
   const d = s.cfg.decay;
@@ -820,14 +885,17 @@ export function step(s: Sim) {
     s.agentTicks++;
     if (a.blocked > 0) s.waitTicks++;
     if (a.blocked >= 25) stuck++;
+    if (a.role === 'hauler') s.trace.activity[activityOf(a)]++;
     if (--a.cd > 0) continue;
     a.cd = 0;
     BEHAVIORS[a.role](s, a);
   }
+  if (stuck >= 2 && s.peakStuck < 2) moment(s, 'deadlock', `${stuck} agents stuck facing each other`);
   s.stuck = stuck;
   s.peakStuck = Math.max(s.peakStuck, stuck);
   if (s.delivered >= s.quota) s.over = 'win';
   else if (s.tick >= s.limit) s.over = 'lose';
+  if (s.tick % TRACE_EVERY === 0 || s.over) s.trace.delivered[Math.ceil(s.tick / TRACE_EVERY)] = s.delivered;
 }
 
 /** Run until the mission ends. Used by tests and balance scripts. */

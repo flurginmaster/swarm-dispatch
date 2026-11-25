@@ -1,4 +1,4 @@
-﻿import { UNREACHED } from './grid';
+import { UNREACHED } from './grid';
 import type { Level, MapBuilder } from './types';
 
 export const LEVELS: Level[] = [

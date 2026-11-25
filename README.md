@@ -11,6 +11,8 @@ A fleet of scouts and haulers works a fogged grid to bring ore back to base befo
 - **Trail memory and curiosity:** how long scent lasts, and how often a hauler ignores a lead.
 - **Right of way:** Stubborn, Shuffle or Priority, for when agents block each other.
 
+Every run ends with a **run report**: a short account of what happened (when each find was spotted, how long news of it took to reach a hauler, where the haulers' time went), ore home over time with the key moments marked, a table of every deposit, and **Same map, one change**, which replays the run from your opening rules with one rule changed at a time. Each replay uses the same map and dice as your run, plus four more runs with new dice to show whether a result was luck. Changing rules before you press Start rebuilds the run from its seed, so the replay of your own rules matches what you watched.
+
 Your settings are remembered per mission, across Try again, mission switches and reloads. **Reset settings** puts a mission back to its own defaults.
 
 On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds; planted ones get a ring, and dotted lines join beacons close enough to hear each other.

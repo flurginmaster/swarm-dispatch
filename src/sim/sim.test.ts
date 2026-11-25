@@ -1,9 +1,10 @@
-﻿import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { LEVELS, levelSeed } from './levels';
 import { MAP_SIZES } from './grid';
 import { ROLES } from './roles';
 import { applyConfig, atDefaults, createSim, debrief, decayOf, runToEnd, starsFor, step, withDefaults } from './sim';
 import type { Config, Sim } from './types';
+import { replay, replayMine, story, variantsFor } from './report';
 
 const at = (id: string) => LEVELS.findIndex((l) => l.id === id);
 
@@ -274,6 +275,45 @@ describe('Signal', () => {
     expect([s.cfg.hops, s.cfg.comm]).toEqual([0, 'radio']);
     applyConfig(s, { hops: 4 });
     expect(s.cfg.hops).toBe(0);
+  });
+});
+
+describe('run report', () => {
+  it('records each find, when a hauler first knew of it, and its first ore home', () => {
+    const s = play(1);
+    const tr = s.trace;
+    expect(tr.delivered.at(-1)).toBe(s.delivered);
+    const mined = tr.deposits.filter((d) => d.delivered > 0);
+    expect(mined.length).toBeGreaterThan(0);
+    for (const d of mined) {
+      expect(d.seen).toBeGreaterThanOrEqual(0);
+      expect(d.known).toBeGreaterThanOrEqual(d.seen);
+      expect(d.firstOre).toBeGreaterThan(d.known);
+    }
+    expect(tr.deposits.reduce((n, d) => n + d.delivered, 0)).toBe(s.delivered);
+    const total = Object.values(tr.activity).reduce((a, b) => a + b, 0);
+    expect(total).toBe(s.tick * s.agents.filter((a) => a.role === 'hauler').length);
+  });
+
+  it('tells the story of a loss in terms of news, time and leftovers', () => {
+    const lost = play(at('echo-canyon'));
+    const text = story(lost).join(' ');
+    expect(text).toContain('short');
+    expect(text).toMatch(/Haulers spent \d+%/);
+    expect(text).toMatch(/When time ran out/);
+  });
+
+  it('replays the run exactly from its opening rules, and with one change', () => {
+    const i = at('echo-canyon');
+    const s = runToEnd(createSim(LEVELS[i], withDefaults(LEVELS[i]), levelSeed(i)));
+    const mine = replayMine(s);
+    expect([mine.over, mine.delivered, mine.tick]).toEqual([s.over, s.delivered, s.tick]);
+    const vs = variantsFor(s);
+    const hop = vs.find((v) => v.patch.hops === 1)!;
+    expect(hop).toBeDefined();
+    expect(replay(s, hop).over).toBe('win');
+    // Only controls the mission offers show up.
+    expect(vs.some((v) => v.patch.crew?.beacon)).toBe(false);
   });
 });
 

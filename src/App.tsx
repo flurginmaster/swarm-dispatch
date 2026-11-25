@@ -6,7 +6,7 @@ import { MissionBar } from './components/MissionBar';
 import { Hud } from './components/Hud';
 import { MapCanvas } from './components/MapCanvas';
 import { ChatterLog } from './components/ChatterLog';
-import { Debrief } from './components/Debrief';
+import { RunReport } from './components/RunReport';
 import { BriefPanel, CommsPanel, FleetPanel, Inspector, PolicyPanel } from './components/Panels';
 
 const SPEEDS: Speed[] = [1, 2, 4, 8];
@@ -45,7 +45,7 @@ export default function App() {
           <Hud sim={sim} />
           <MapCanvas simRef={g.simRef} selectedId={g.selectedId} onSelect={g.select}>
             {g.debriefOpen && sim.over && (
-              <Debrief
+              <RunReport
                 sim={sim}
                 hasNext={g.levelIndex < LEVELS.length - 1}
                 onRetry={g.retry}
@@ -65,6 +65,11 @@ export default function App() {
                 </button>
               ))}
             </div>
+            {sim.over && !g.debriefOpen && (
+              <button type="button" className="btn" onClick={g.openDebrief}>
+                Run report
+              </button>
+            )}
             <button type="button" className="btn" onClick={g.reset}>
               Reset map
             </button>

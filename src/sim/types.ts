@@ -168,8 +168,53 @@ export interface Level {
   build(g: MapBuilder): void;
 }
 
+/** How a hauler spent one tick, for the run report. */
+export type Activity = 'search' | 'lead' | 'ore' | 'wait';
+
+/** One deposit's story over a run. Ticks are -1 until the thing happens. */
+export interface DepositTrace {
+  id: number;
+  x: number;
+  y: number;
+  amt0: number;
+  /** 0 for deposits there from the start, otherwise the tick it surfaced. */
+  surfaced: number;
+  seen: number;
+  seenBy: string;
+  /** First tick any hauler knew it had ore, and how it found out. */
+  known: number;
+  knownHow: 'saw it' | 'radio' | 'trail' | '';
+  firstOre: number;
+  emptied: number;
+  delivered: number;
+}
+
+export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail';
+
+export interface Moment {
+  t: number;
+  kind: MomentKind;
+  text: string;
+}
+
+/** What happened over a run, recorded as it goes, for the report at the end. */
+export interface Trace {
+  /** Ore delivered, sampled every TRACE_EVERY ticks (index * TRACE_EVERY = tick). */
+  delivered: number[];
+  moments: Moment[];
+  deposits: DepositTrace[];
+  /** Hauler-ticks spent on each activity. */
+  activity: Record<Activity, number>;
+}
+
 export interface Sim {
   level: Level;
+  /** The seed the run was built from, so the report can replay it with one rule changed. */
+  seed: number;
+  /** Settings when the run started, and how many times they were changed mid-run. */
+  startCfg: Settings;
+  changes: number;
+  trace: Trace;
   cfg: Config;
   grid: Grid;
   rand: () => number;

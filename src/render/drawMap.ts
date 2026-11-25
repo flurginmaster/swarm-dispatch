@@ -1,4 +1,4 @@
-﻿import { DIRS, PING_TICKS, vision } from '../sim';
+import { DIRS, PING_TICKS, vision } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';

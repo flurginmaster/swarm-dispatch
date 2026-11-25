@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LEVELS, TPS, applyConfig, createSim, levelSeed, settingsOf, starsFor, step, withDefaults } from '../sim';
+import { LEVELS, TPS, applyConfig, createSim, levelSeed, runToEnd, settingsOf, starsFor, step, withDefaults } from '../sim';
 import type { Config, Settings, Sim } from '../sim';
 import { loadSettings, loadStars, saveSettings, saveStars } from './storage';
 
@@ -83,6 +83,21 @@ export function useGame() {
     return () => window.clearInterval(id);
   }, [running, refresh]);
 
+  // Development only: finish the current run instantly, for checking the run report.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const w = window as unknown as { swarmSkipToEnd?: () => void };
+    w.swarmSkipToEnd = () => {
+      const s = simRef.current!;
+      runToEnd(s);
+      finish(s);
+      refresh();
+    };
+    return () => {
+      delete w.swarmSkipToEnd;
+    };
+  }, [finish, refresh]);
+
   const loadLevel = useCallback(
     (i: number, freshSeed = true) => {
       const seed = freshSeed || LEVELS[i].random ? seedFor(i) : levelSeed(i);
@@ -125,7 +140,11 @@ export function useGame() {
     (patch: Partial<Config>) => {
       const s = simRef.current!;
       applyConfig(s, patch);
-      remember(s, settingsOf(s.cfg));
+      const settings = settingsOf(s.cfg);
+      remember(s, settings);
+      // Before the start, rebuild the run from its seed, so a replay of these rules (in the run
+      // report) is exactly what the player is about to watch.
+      if (s.tick === 0 && !s.over) simRef.current = createSim(s.level, withDefaults(s.level, settings), s.seed);
       refresh();
     },
     [refresh, remember],
@@ -137,6 +156,7 @@ export function useGame() {
     const d = s.level.defaults;
     applyConfig(s, { ...d, crew: { ...d.crew } });
     remember(s, null);
+    if (s.tick === 0 && !s.over) simRef.current = createSim(s.level, withDefaults(s.level), s.seed);
     refresh();
   }, [refresh, remember]);
 
@@ -165,7 +185,8 @@ export function useGame() {
     configure,
     resetSettings,
     select,
-    closeDebrief: () => setDebriefOpen(false),
+    closeDebrief: useCallback(() => setDebriefOpen(false), []),
+    openDebrief: () => setDebriefOpen(true),
   };
 }
 

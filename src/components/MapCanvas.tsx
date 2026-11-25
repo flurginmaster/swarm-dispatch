@@ -77,10 +77,14 @@ export function MapCanvas({ simRef, selectedId, onSelect, children }: Props) {
     const frame = () => {
       const s = simRef.current!;
       if (s !== lastSim) {
-        // A new mission or a reset: show the whole map again.
+        // A new mission or a reset shows the whole map again. A rules change before the start
+        // also rebuilds the run, but the view stays where the player left it.
+        const sameStart = lastSim && lastSim.level === s.level && lastSim.tick === 0 && s.tick === 0;
         lastSim = s;
-        camRef.current = fitCamera();
-        setFollow(false);
+        if (!sameStart) {
+          camRef.current = fitCamera();
+          setFollow(false);
+        }
         resize();
       }
       const { w, h } = sizeRef.current;
