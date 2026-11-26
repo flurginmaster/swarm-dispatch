@@ -189,6 +189,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .s2 { background: var(--s2); }
 .s3 { background: var(--s3); }
 .s4 { background: var(--s4); }
+/* Dynamics: same-rules replays behind the ore line, the canyon as a stock and flows, activity over time. */
+.chart .ghost { fill: none; stroke: var(--mute); stroke-width: 1.5; opacity: 0.55; stroke-linejoin: round; }
+.ghost-key { background: var(--mute); opacity: 0.7; height: 2px !important; vertical-align: 3px !important; }
+.spread { margin: 4px 0 0; font-size: 13px; color: var(--mute); max-width: 72ch; }
+.spread b { color: var(--ink); font-family: var(--font-mono); }
+.tile b small { font: 400 11px var(--font-mono); color: var(--mute); }
+.chart.flow { display: flex; flex-direction: column; gap: 6px; }
+.chart.flow .note { margin: 2px 0 0; }
+.chart .stock-area { fill: var(--s1); opacity: 0.22; }
+.chart .flow-in { fill: none; stroke: var(--s2); stroke-width: 2; stroke-linejoin: round; }
+.chart .flow-out { fill: none; stroke: var(--s3); stroke-width: 2; stroke-linejoin: round; }
+.chart .band { stroke: none; }
+.chart .band.s1 { fill: var(--s1); }
+.chart .band.s2 { fill: var(--s2); }
+.chart .band.s3 { fill: var(--s3); }
+.chart .band.s4 { fill: var(--s4); }
+.chart.timeline { margin-bottom: 4px; }
 .road svg { display: block; width: 100%; height: auto; }
 .road-open { fill: var(--s3); }
 .road-closed { fill: var(--line); }

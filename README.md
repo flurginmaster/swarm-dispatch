@@ -35,6 +35,11 @@ The Introduction button, left of Mission 1, opens a sheet on the agents, the way
 | Free Play | 3 | Emergence, on a random map |
 | Sandbox | 4 | Emergence at scale: a large random map with 52 agents, beacons included |
 
+The run report shows how the run moved over time, not just its totals:
+- **Ore chart:** your rules replayed on new dice appear as faint lines behind this run's ore line, with the spread they cover.
+- **Activity over time:** how many haulers, and diggers, were doing each thing moment by moment.
+- **Shifting Ground stock and flows:** the canyon as a stock, rubble falling in against rubble carried out, with the crew's clearing capacity against the rate of collapse.
+
 Maps come in four sizes (44 × 28 up to 132 × 84 cells), set per mission. Scroll or pinch to zoom, drag to pan, click the minimap to jump, and select an agent then press Follow to ride along.
 
 ## Run it

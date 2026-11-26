@@ -6,6 +6,10 @@ import {
 } from '../sim';
 import type { Activity, DigActivity, Moment, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
+import { ActivityTimeline, FlowChart } from './Dynamics';
+
+const HAULER_KEYS: Activity[] = ['search', 'lead', 'ore', 'wait'];
+const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
 
 interface Props {
   sim: Sim;
@@ -31,6 +35,8 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
   const { explored, waitFrac } = stats(sim);
   const lines = useMemo(() => story(sim), [sim]);
   const tips = useMemo(() => debrief(sim), [sim]);
+  // The player's own rules on new dice, from the one-change replays, drawn behind this run's ore line.
+  const [others, setOthers] = useState<Replay[]>([]);
 
   return (
     <div className="report-wrap" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -88,17 +94,26 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
 
         <section>
           <h3>{sim.level.route ? 'Ore home, and the short way, over time' : 'Ore home over time'}</h3>
-          <OreChart sim={sim} />
+          <OreChart sim={sim} others={others} />
         </section>
+
+        {sim.trace.faultStock.length > 1 && (
+          <section>
+            <h3>The canyon as a stock: rubble in, rubble out</h3>
+            <FlowChart sim={sim} />
+          </section>
+        )}
 
         <section>
           <h3>Where the haulers' time went</h3>
+          <ActivityTimeline sim={sim} series={sim.trace.haulerSeries} keys={HAULER_KEYS} slot={ACTIVITY_SLOT} label={ACTIVITY_LABEL} who="haulers" />
           <ActivityBar sim={sim} />
         </section>
 
         {digShares(sim).length > 0 && (
           <section>
             <h3>Where the diggers' time went</h3>
+            <ActivityTimeline sim={sim} series={sim.trace.diggerSeries} keys={DIGGER_KEYS} slot={DIG_SLOT} label={DIG_ACTIVITY_LABEL} who="diggers" />
             <DigBar sim={sim} />
           </section>
         )}
@@ -110,7 +125,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
 
         <section>
           <h3>Same map, one change</h3>
-          <WhatIf sim={sim} />
+          <WhatIf sim={sim} onMine={setOthers} />
         </section>
 
         <section>
@@ -236,14 +251,19 @@ const CH = 210;
 const PAD = { l: 34, r: 12, t: 12, b: 34 };
 
 /** Ore delivered against the clock, with the quota as a reference line and key moments on a lane below. */
-function OreChart({ sim }: { sim: Sim }) {
+function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
   const series = sim.trace.delivered;
   const moments = sim.trace.moments.filter((m) => MOMENT_SHOWN.includes(m.kind));
   const quota = sim.quota > 0;
-  const yMax = Math.max(sim.quota, sim.delivered, 1) * 1.08;
+  const otherMax = Math.max(0, ...others.map((r) => r.delivered));
+  const yMax = Math.max(sim.quota, sim.delivered, otherMax, 1) * 1.08;
   const x = (t: number) => PAD.l + (t / sim.limit) * (CW - PAD.l - PAD.r);
   const y = (v: number) => CH - PAD.b - (v / yMax) * (CH - PAD.t - PAD.b);
-  const pts = series.map((v, i) => `${x(Math.min(i * TRACE_EVERY, sim.tick)).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const line = (vals: number[], end: number) =>
+    vals.map((v, i) => `${x(Math.min(i * TRACE_EVERY, end)).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const pts = line(series, sim.tick);
+  // A replay that ended early (a win) holds its total to the end of the axis, so all lines compare at any time.
+  const at = (r: Replay, i: number) => r.series[Math.min(i, r.series.length - 1)];
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -257,7 +277,10 @@ function OreChart({ sim }: { sim: Sim }) {
   const ht = hover != null ? Math.min(hover * TRACE_EVERY, sim.tick) : 0;
   const near = hover != null ? moments.filter((m) => Math.abs(m.t - ht) <= 25) : [];
   const minutes = Array.from({ length: Math.floor(sim.limit / 600) + 1 }, (_, k) => k * 600);
-  const top = quota ? sim.quota : Math.max(10, Math.ceil(sim.delivered / 10) * 10);
+  const top = quota ? sim.quota : Math.max(10, Math.ceil(Math.max(sim.delivered, otherMax) / 10) * 10);
+  const spread = others.length ? others.map((r) => r.delivered).concat(sim.delivered) : [];
+  const lo = Math.min(...spread);
+  const hi = Math.max(...spread);
   const yTicks = [0, Math.round(top / 2), top];
 
   return (
@@ -282,6 +305,9 @@ function OreChart({ sim }: { sim: Sim }) {
             <text className="axis" x={CW - PAD.r} y={y(sim.quota) - 5} textAnchor="end">quota {sim.quota}</text>
           </>
         )}
+        {others.map((r, k) => (
+          <polyline key={k} className="ghost" points={line(r.series, r.tick)} />
+        ))}
         <polyline className="series" points={pts} />
         <circle className="series-end" cx={x(sim.tick)} cy={y(sim.delivered)} r={4} />
         {/* Key moments, as ticks on a lane under the axis. */}
@@ -294,10 +320,33 @@ function OreChart({ sim }: { sim: Sim }) {
         {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={CH - PAD.b} />}
       </svg>
       {sim.level.route && <RoadStrip sim={sim} x={x} />}
+      <ul className="legend-row">
+        <li><i className="s1" /> this run</li>
+        <li><i className="ghost-key" /> your rules on new dice{sim.level.random ? ' and new maps' : ''}{others.length ? ` (${others.length})` : ', running…'}</li>
+      </ul>
+      {others.length > 0 && (
+        <p className="spread">
+          Same rules, {spread.length} runs: <b>{lo}</b> to <b>{hi}</b> ore home
+          {quota && !sim.level.random && <>, {spread.filter((v) => v >= sim.quota).length} of {spread.length} met the quota</>}
+          {sim.level.route && (
+            <>
+              , short way open {pct(Math.min(routeOpen(sim), ...others.map((r) => r.open)))} to{' '}
+              {pct(Math.max(routeOpen(sim), ...others.map((r) => r.open)))} of the run
+            </>
+          )}
+          .{' '}
+          {hi - lo > Math.max(4, 0.2 * hi)
+            ? 'That is a wide spread: read this run as one draw, not as what these rules always do.'
+            : 'The runs agree closely, so this run is a fair picture of these rules.'}
+        </p>
+      )}
       <div className="chart-read" aria-live="polite">
         {hover != null ? (
           <>
             <b>{series[hover]} ore</b> at {clock(ht)}
+            {others.length > 0 && (
+              <> · new dice {Math.min(...others.map((r) => at(r, hover)))}–{Math.max(...others.map((r) => at(r, hover)))}</>
+            )}
             {sim.level.route && sim.trace.route[hover] !== undefined && (
               <> · short way {sim.trace.route[hover] <= sim.level.route.open ? 'open' : 'closed'}</>
             )}
@@ -448,7 +497,7 @@ interface Row {
  * Replays the run with one rule changed at a time, a run per browser task so the page stays
  * responsive. Same seed first (the true counterfactual), then a few new seeds to show luck.
  */
-function WhatIf({ sim }: { sim: Sim }) {
+function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void }) {
   const variants = useMemo(() => [MINE, ...variantsFor(sim)], [sim]);
   const seeds = useMemo(() => extraSeeds(sim), [sim]);
   const [rows, setRows] = useState<Row[]>(() => variants.map((v, i) => ({ v, mine: i === 0, more: [] })));
@@ -460,6 +509,8 @@ function WhatIf({ sim }: { sim: Sim }) {
     // Start clean whenever the replays (re)start, so results never stack up.
     setRows(variants.map((v, i) => ({ v, mine: i === 0, more: [] })));
     setDone(0);
+    onMine([]);
+    const mineMore: Replay[] = [];
     const jobs: [number, number][] = [];
     variants.forEach((_, i) => jobs.push([i, sim.seed]));
     variants.forEach((_, i) => seeds.forEach((seed) => jobs.push([i, seed])));
@@ -468,6 +519,10 @@ function WhatIf({ sim }: { sim: Sim }) {
       if (cancelled || k >= jobs.length) return;
       const [i, seed] = jobs[k++];
       const r = replay(sim, variants[i], seed, i === 0);
+      if (i === 0 && seed !== sim.seed) {
+        mineMore.push(r);
+        onMine([...mineMore]);
+      }
       setRows((prev) =>
         prev.map((row, j) => (j !== i ? row : seed === sim.seed ? { ...row, here: r } : { ...row, more: [...row.more, r] })),
       );
@@ -478,9 +533,9 @@ function WhatIf({ sim }: { sim: Sim }) {
     return () => {
       cancelled = true;
     };
-  }, [sim, variants, seeds]);
+  }, [sim, variants, seeds, onMine]);
 
-  const max = Math.max(sim.quota, ...rows.map((r) => r.here?.delivered ?? 0)) || 1;
+  const max =Math.max(sim.quota, ...rows.map((r) => r.here?.delivered ?? 0)) || 1;
   const exp = !!sim.level.experiment;
   const rank = exp ? (r: Row) => (r.here ? r.here.open : -1) : score;
   // Rows keep their place while replays come in, then sort best first once every bar is known.

@@ -105,6 +105,28 @@ Read differences under about 5 points as noise. One run on one seed varies far m
 5. **Memory and load matter most.** A digger that forgets where it dug cannot find its way back from the spoil chambers: the road ends 26% open. Capacity 2 (69%) and slow diggers (63%) hurt; vision and openness thresholds barely matter.
 6. **Spoil needs room.** If spoil may pile no higher than any cell, the chambers' open middles fill and the road ends 81% open, with churn up to 15% as overflow lands in tight ground and is moved again.
 
+## The canyon as a stock and flows
+
+The run report treats the fault zone as a stock: rubble lying in it, filled by cave-ins and drained by diggers carrying rubble out. Three cautions came out of building it.
+
+- **Outflow is bounded by the stock.** When the canyon is nearly empty, diggers can only carry out what falls in. A window that includes such a stretch makes even a strong crew look like it is falling behind, so "carried out ÷ fell in" over a fixed window is misleading.
+- **Clearing is faster when there is more rubble.** Diggers find it nearer, so their trips are shorter. Outflow depends on the stock and levels off at the crew's limit, instead of being a fixed rate.
+- **The fastest minute overstates what a crew can sustain.** Six diggers at 6 cave-ins a minute peaked above the average collapse, yet held the road only 10% of the last third.
+
+So the report measures the crew's **clearing capacity** as the average outflow over minutes when at least 60 units lay in the zone throughout (`faultFlows` in `src/sim/report.ts`), and compares it with the average inflow. `npm run study:flows` (12 seeds each, 12-minute runs):
+
+| Crew, cave-ins | Capacity | Inflow | Capacity ÷ inflow | Road open, last third |
+| --- | --- | --- | --- | --- |
+| 2 diggers, 3/min | 42/min | 78/min | 0.54 | 54% |
+| 4 diggers, 3/min | 79/min | 89/min | 0.90 | 69% |
+| **6 diggers, 3/min (defaults)** | **95/min** | **92/min** | **1.04** | **96%** |
+| 8 diggers, 3/min | 115/min | 95/min | 1.18 | 100% |
+| 6 diggers, 4/min | 107/min | 119/min | 0.91 | 63% |
+| 6 diggers, 6/min | 117/min | 154/min | 0.77 | 10% |
+| 10 diggers, 4/min | 151/min | 126/min | 1.20 | 90% |
+
+A ratio of 1.0 or more held the road open 90% of the last third or better; around 0.9 held it about two-thirds of the time; well below 1 lost it. Each digger clears about 15 to 20 units a minute. The 2-digger row is noisy at 12 seeds (the main study, at 21 seeds, has it at 34%).
+
 ## Back and forth between two piles
 
 A digger takes from the biggest pile it sees and, under Heap, drops on the biggest pile it may join. Once it only remembered the pile it had just dropped on, so after one drop elsewhere the pile it had built became the biggest target again: it carried A to B, then B back to A. Now it drops nothing on the piles of its last 4 pickups, or within a cell of those spots (`DIG.recall`). Under Clear out the problem cannot arise, since rubble on open ground is never picked up. A test checks that fewer than 3% of trips go back, under every drop rule.

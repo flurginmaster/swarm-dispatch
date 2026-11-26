@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "study:diggers": "vitest run --config studies/vitest.config.ts studies/diggers.study.ts",
+    "study:flows": "vitest run --config studies/vitest.config.ts studies/flows.study.ts --reporter=verbose",
     "study:jam": "vitest run --config studies/vitest.config.ts studies/jam.study.ts",
     "study:variation": "vitest run --config studies/vitest.config.ts studies/variation.study.ts",
     "typecheck": "tsc -b --noEmit"

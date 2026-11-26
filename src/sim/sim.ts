@@ -110,6 +110,7 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
       delivered: [0], moments: [], deposits: [], activity: { search: 0, lead: 0, ore: 0, wait: 0 },
       moved: 0, fresh: 0, cleared: 0, newPiles: 0, digging: { search: 0, dig: 0, carry: 0, wait: 0 },
       route: [], caveIns: 0, fell: 0, onPath: 0, drops: 0, carryDist: 0,
+      fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
     },
     cfg: { ...cfg, crew: { ...cfg.crew }, ...level.fixed },
     grid,
@@ -175,7 +176,42 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     }
   if (level.route) s.trace.route.push(routeLength(s));
   syncFleet(s);
+  sampleFlows(s, 0);
   return s;
+}
+
+/** 1 for cells inside a fault zone. Fixed for the run, so worked out once. */
+const faultMasks = new WeakMap<Sim, Uint8Array>();
+function faultMask(s: Sim): Uint8Array {
+  let m = faultMasks.get(s);
+  if (!m) {
+    m = new Uint8Array(s.grid.size);
+    for (const [x0, y0, x1, y1] of s.level.faults ?? [])
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (s.grid.inBounds(x, y)) m[s.grid.idx(x, y)] = 1;
+    faultMasks.set(s, m);
+  }
+  return m;
+}
+
+/** Record, at sample `k`, the fault zones' stock and flows and what every hauler and digger is doing. */
+function sampleFlows(s: Sim, k: number) {
+  const tr = s.trace;
+  if (s.level.faults?.length) {
+    const m = faultMask(s);
+    let stock = 0;
+    for (let i = 0; i < m.length; i++) if (m[i]) stock += s.rubble[i];
+    tr.faultStock[k] = stock;
+    tr.fellSeries[k] = tr.fellIn;
+    tr.outSeries[k] = tr.carriedOut - tr.carriedIn;
+  }
+  const h: Record<Activity, number> = { search: 0, lead: 0, ore: 0, wait: 0 };
+  const d: Record<DigActivity, number> = { search: 0, dig: 0, carry: 0, wait: 0 };
+  for (const a of s.agents) {
+    if (a.role === 'hauler') h[activityOf(a)]++;
+    else if (a.role === 'digger') d[digActivityOf(a)]++;
+  }
+  tr.haulerSeries[k] = h;
+  if (s.hasRubble) tr.diggerSeries[k] = d;
 }
 
 /** Walking distance from base to the mission's route point, on the real map. */
@@ -305,7 +341,7 @@ function spawn(s: Sim, role: Role): Agent {
   const a: Agent = {
     id: s.nextId++, role, n: ++s.counters[role], x, y, rx: x, ry: y,
     heading: (s.rand() * 8) | 0, state: START_STATE[role],
-    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
+    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     post: role === 'beacon' ? { ...s.base } : null, onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
   };
@@ -938,6 +974,7 @@ function takeRubble(s: Sim, a: Agent, i: number) {
   const take = Math.min(DIG.rate, s.rubble[i], a.limit - a.load);
   s.rubble[i] -= take;
   a.load += take;
+  if (faultMask(s)[i]) a.loadIn += take;
   a.from = i;
   if (a.took[a.took.length - 1] !== i) {
     a.took.push(i);
@@ -1013,7 +1050,11 @@ function dropRubble(s: Sim, a: Agent, i: number) {
   if (a.from >= 0) s.trace.carryDist += Math.hypot(x - (a.from % s.grid.w), y - ((a.from / s.grid.w) | 0));
   s.rubble[i] += a.load;
   s.handled[i] += a.load;
+  // Across the edge of a fault zone, the load is a flow out of it, or back into it.
+  if (faultMask(s)[i]) s.trace.carriedIn += a.load - a.loadIn;
+  else s.trace.carriedOut += a.loadIn;
   a.load = 0;
+  a.loadIn = 0;
   a.dropped = i;
   a.from = -1;
   a.carried = 0;
@@ -1061,6 +1102,8 @@ function caveIn(s: Sim) {
     s.rubble[i] = n;
     left -= n;
     s.trace.fell += n;
+    // A cave-in can spill past the edge of its zone; only what lands inside flows into the zone's stock.
+    if (faultMask(s)[i]) s.trace.fellIn += n;
     // Spread to a random neighbour next.
     const [dx, dy] = DIRS[(r() * 8) | 0];
     cells.push([x + dx, y + dy], [x - dx, y - dy]);
@@ -1682,8 +1725,10 @@ export function step(s: Sim) {
   } else if (s.delivered >= s.quota) s.over = 'win';
   else if (s.tick >= s.limit) s.over = 'lose';
   if (s.tick % TRACE_EVERY === 0 || s.over) {
-    s.trace.delivered[Math.ceil(s.tick / TRACE_EVERY)] = s.delivered;
+    const k = Math.ceil(s.tick / TRACE_EVERY);
+    s.trace.delivered[k] = s.delivered;
     if (s.level.route) sampleRoute(s);
+    sampleFlows(s, k);
   }
 }
 

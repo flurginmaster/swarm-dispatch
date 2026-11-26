@@ -297,6 +297,24 @@ describe('run report', () => {
     expect(tr.deposits.reduce((n, d) => n + d.delivered, 0)).toBe(s.delivered);
     const total = Object.values(tr.activity).reduce((a, b) => a + b, 0);
     expect(total).toBe(s.tick * s.agents.filter((a) => a.role === 'hauler').length);
+    // Every sample counts every hauler once.
+    const haulers = s.agents.filter((a) => a.role === 'hauler').length;
+    expect(tr.haulerSeries.length).toBe(tr.delivered.length);
+    for (const h of tr.haulerSeries) expect(Object.values(h).reduce((a, b) => a + b, 0)).toBe(haulers);
+  });
+
+  it('keeps the fault zone as a stock that balances its flows', () => {
+    const i = at('shifting-ground');
+    const s = runToEnd(createSim({ ...LEVELS[i], time: 240 }, withDefaults(LEVELS[i]), levelSeed(i)));
+    const tr = s.trace;
+    expect(tr.faultStock.length).toBe(tr.delivered.length);
+    expect(tr.fell).toBeGreaterThan(0);
+    expect(tr.carriedOut).toBeGreaterThan(0);
+    // What lies in the zone is what was there, plus what fell, less what was carried out, less what diggers hold.
+    const holding = s.agents.reduce((n, a) => n + a.loadIn, 0);
+    expect(tr.faultStock.at(-1)).toBe(tr.faultStock[0] + tr.fellSeries.at(-1)! - tr.outSeries.at(-1)! - holding);
+    // A mission without fault zones keeps no stock.
+    expect(play(1).trace.faultStock.length).toBe(0);
   });
 
   it('tells the story of a loss in terms of news, time and leftovers', () => {

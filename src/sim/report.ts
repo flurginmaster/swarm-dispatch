@@ -236,6 +236,57 @@ export interface Replay extends Variant {
   open: number;
   /** The player's own opening rules, replayed. */
   mine: boolean;
+  /** Ore delivered over the run, sampled as in the trace. */
+  series: number[];
+}
+
+/** Rubble a fault zone must hold throughout a minute for that minute's clearing to count toward capacity. */
+const PLENTY = 60;
+
+/**
+ * The fault zones as a stock and its flows, in units a minute over the minute up to each sample.
+ *
+ * Outflow is bounded by the stock: with the canyon nearly empty, diggers can only carry out what falls
+ * in, so a low outflow then means keeping up, not a limit. The crew's clearing capacity only shows
+ * while rubble is plentiful, so it is the fastest minute of clearing with at least PLENTY units lying
+ * in the zone throughout. Capacity over the average inflow is the crew-to-disturbance ratio.
+ */
+export function faultFlows(s: Sim) {
+  const tr = s.trace;
+  const stock = tr.faultStock;
+  const n = stock.length;
+  const last = n - 1;
+  const tickOf = (k: number) => Math.min(k * TRACE_EVERY, s.tick);
+  const win = (60 * TPS) / TRACE_EVERY;
+  const rate = (cum: number[], k: number) => {
+    const j = Math.max(0, k - win);
+    const secs = (tickOf(k) - tickOf(j)) / TPS;
+    return secs > 0 ? ((cum[k] - cum[j]) * 60) / secs : 0;
+  };
+  const inflow = stock.map((_, k) => rate(tr.fellSeries, k));
+  const outflow = stock.map((_, k) => rate(tr.outSeries, k));
+  const fellAll = tr.fellSeries[last] ?? 0;
+  const outAll = tr.outSeries[last] ?? 0;
+  const meanIn = fellAll / (tickOf(last) / TPS / 60 || 1);
+  let sum = 0;
+  let busy = 0;
+  for (let k = win; k <= last; k++) {
+    let low = Infinity;
+    for (let j = k - win; j <= k; j++) low = Math.min(low, stock[j]);
+    if (low >= PLENTY) {
+      sum += outflow[k];
+      busy++;
+    }
+  }
+  const capacity = busy ? sum / busy : 0;
+  let peakK = 0;
+  for (let k = 1; k <= last; k++) if (stock[k] > stock[peakK]) peakK = k;
+  return {
+    inflow, outflow, fellAll, outAll, meanIn, capacity,
+    ratio: capacity > 0 && meanIn > 0 ? capacity / meanIn : 0,
+    peakK,
+    emptyShare: n ? stock.filter((v) => v === 0).length / n : 0,
+  };
 }
 
 /** One-change alternatives to the rules the run started with, limited to what this mission lets the player change. */
@@ -302,7 +353,7 @@ export function replay(s: Sim, v: Variant, seed = s.seed, mine = false): Replay 
   const level = s.level;
   const cfg = withDefaults(level, { ...s.startCfg, ...v.patch, crew: { ...s.startCfg.crew, ...v.patch.crew } });
   const r = runToEnd(createSim(level, cfg, seed));
-  return { ...v, over: r.over, delivered: r.delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), mine };
+  return { ...v, over: r.over, delivered: r.delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), mine, series: r.trace.delivered };
 }
 
 /** The player's own opening rules, replayed: matches the run exactly unless rules changed mid-run. */

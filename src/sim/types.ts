@@ -126,6 +126,8 @@ export interface Agent {
   lead: Lead;
   /** Diggers: rubble carried, the cell it is heading for (rubble to take, or ground to drop on, -1 for none), and the cell it last took from. */
   load: number;
+  /** How much of the load was picked up inside a fault zone. */
+  loadIn: number;
   goal: number;
   from: number;
   /** Diggers: the cell it last dropped a load on. It leaves that pile alone until it has taken from another. */
@@ -271,6 +273,22 @@ export interface Trace {
   /** Loads diggers dropped, and the straight-line distance from pickup to drop, summed. */
   drops: number;
   carryDist: number;
+  /** Rubble units that fell inside the fault zones (a cave-in can spill past their edge). */
+  fellIn: number;
+  /** Rubble units diggers carried out of the fault zones, and carried into them from outside. */
+  carriedOut: number;
+  carriedIn: number;
+  /**
+   * The fault zones as a stock and its flows, sampled with `delivered`: rubble lying in the zones,
+   * and running totals of what fell in and what diggers carried out (net of what they carried in).
+   * Empty on missions without fault zones.
+   */
+  faultStock: number[];
+  fellSeries: number[];
+  outSeries: number[];
+  /** How many haulers, and diggers, were doing each activity at each sample. */
+  haulerSeries: Record<Activity, number>[];
+  diggerSeries: Record<DigActivity, number>[];
 }
 
 export interface Sim {
