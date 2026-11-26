@@ -32,7 +32,7 @@ const LEAD_TEXT = {
 const POLICY_NOTE: Record<Policy, string> = {
   0: 'Wait for the cell to clear, however long it takes. Two agents facing each other will wait forever.',
   1: 'After a short wait, step to a random free cell and try again. Slow and messy, but nothing locks up.',
-  2: 'Loaded haulers outrank empty haulers, which outrank scouts and beacons. When two meet head-on, the lower rank gives way.',
+  2: 'Loaded haulers outrank empty haulers, which outrank scouts and beacons. The lower rank gives way to the higher. Equals pass each other unless they are going the same way, or the one in front is stuck itself.',
 };
 
 const STATE_TEXT: Record<string, string> = {

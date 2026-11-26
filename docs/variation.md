@@ -65,6 +65,8 @@ Shifting Ground, mission seed plus 40 more (41 runs), agents varying as by defau
 
 Ore and the road are unchanged within noise; the work is now spread over all three deposits instead of one. Radio missions still pick the nearest deposit they have not heard is crowded.
 
+Whatever it picked, a hauler on its way that sees ore switches to the nearest deposit in sight (`HAUL.sight`), unless with radio it has heard that deposit is crowded. Ore it can see beats ore it heard of or worked before, so a hauler no longer walks through one deposit to reach another. The figures above predate this rule; it left every mission lesson and the Shifting Ground balance unchanged within noise (see [lessons.md](lessons.md) and [digger-balance.md](digger-balance.md)).
+
 ## Why it is on by default
 
 Real agents are never identical copies, and a fleet of clones on identical clocks is a poor model of a swarm: whatever it does in lockstep is clockwork, not emergence. The study above shows variation at this size does not change the averages much, which is the point. The swarm's behaviour should not depend on every agent being the same.

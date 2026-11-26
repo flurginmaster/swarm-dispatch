@@ -561,7 +561,7 @@ describe('lessons', () => {
   // Each claim is checked over paired runs on new dice: it must hold far more often than it fails,
   // or the report would be teaching something the game does not show.
   it('each claim holds over many dice, from the defaults and from the other side', () => {
-    const seeds = Array.from({ length: 16 }, (_, k) => 1000 + k * 7919);
+    const seeds = Array.from({ length: 40 }, (_, k) => 1000 + k * 7919);
     for (const level of LEVELS) {
       const li = LEVELS.indexOf(level);
       const lesson = LESSONS[level.id];

@@ -1152,8 +1152,11 @@ function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
     const pb = rank(blocker);
     const [ax, ay] = DIRS[a.heading];
     const [bx, by] = DIRS[blocker.heading];
-    const headOn = ax * bx + ay * by < 0;
-    if (pa > pb || (pa === pb && headOn && a.id < blocker.id)) {
+    // Equals pass each other when they are not going the same way, or when the one in front is stuck
+    // itself. Otherwise two meeting at an angle, or three in a ring each wanting the next one's cell,
+    // wait on each other for good. The lower id goes first; after a short wait, either one does.
+    const crossing = ax * bx + ay * by <= 0 || blocker.blocked >= 2;
+    if (pa > pb || (pa === pb && crossing && (a.id < blocker.id || a.blocked >= 4))) {
       swapPlaces(s, a, blocker);
       a.blocked = 0;
     }
@@ -1181,9 +1184,9 @@ function navStep(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'no
     }
     blocker ??= res.blocker;
   }
-  // In a gap through rubble, an agent that has turned back may still face the way it came. Face the
-  // way it wants to go, so right of way sees two agents meeting head-on.
-  if (s.hasRubble) a.heading = dirIndex(c[0].dx, c[0].dy);
+  // An agent that has turned back (a new target, or a gap through rubble) may still face the way it
+  // came. Face the way it wants to go, so right of way sees which way each agent is going.
+  a.heading = dirIndex(c[0].dx, c[0].dy);
   handleBlocked(s, a, blocker);
   return 'blocked';
 }
@@ -1379,7 +1382,11 @@ function validTarget(a: Agent): boolean {
  * A silent hauler picks a deposit it knows of with odds proportional to (1 / walk from base) to this
  * power. Higher means nearer deposits win more often; with very high values every hauler picks the nearest.
  */
-export const HAUL = { pull: 4 };
+export const HAUL = {
+  pull: 4,
+  /** A hauler on its way to a deposit switches to ore it can see on the way. */
+  sight: true,
+};
 
 /**
  * How much agents differ from their role's figures. Each is a fraction: 0.2 means anywhere from 20%
@@ -1485,6 +1492,29 @@ function chooseTarget(s: Sim, a: Agent) {
   }
 }
 
+/**
+ * Ore a hauler can see beats ore it heard of or worked before: on its way to a deposit, it takes the
+ * nearest one in sight instead, unless the radio says that one is already crowded.
+ */
+function oreInSight(s: Sim, a: Agent) {
+  const radio = s.cfg.comm === 'radio';
+  const vr = vision(a);
+  let best: Deposit | null = null;
+  let bd = Infinity;
+  for (const d of s.deposits) {
+    if (d.amt <= 0) continue;
+    const dd = Math.hypot(a.x - d.x, a.y - d.y) - d.r;
+    if (dd > vr || dd >= bd) continue;
+    if (d !== a.target && radio && claimsHeard(s, a, d) >= MAX_CLAIMS) continue;
+    bd = dd;
+    best = d;
+  }
+  if (!best || best === a.target) return;
+  a.target = best;
+  a.claim = radio ? best : null;
+  a.lead = null;
+}
+
 /** Follow the strongest scent that leads away from base. Clears dead-end trails. */
 function followTrail(s: Sim, a: Agent): boolean {
   const home = homeField(s).f;
@@ -1506,7 +1536,10 @@ function followTrail(s: Sim, a: Agent): boolean {
       a.lead = 'trail';
       a.blocked = 0;
       a.heading = dirIndex(best[0], best[1]);
-    } else handleBlocked(s, a, res.blocker);
+    } else {
+      a.heading = dirIndex(best[0], best[1]);
+      handleBlocked(s, a, res.blocker);
+    }
     return true;
   }
   if (!best && a.onTrail) {
@@ -1566,6 +1599,7 @@ function actHauler(s: Sim, a: Agent) {
   }
   a.state = 'seek';
   if (!validTarget(a)) chooseTarget(s, a);
+  if (a.target && HAUL.sight) oreInSight(s, a);
   if (a.target) {
     if (inArea(a, a.target)) {
       a.state = 'mining';

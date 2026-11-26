@@ -16,16 +16,16 @@ The report never hides a run that went against the lesson.
 
 ## The claims, and the evidence for them
 
-Each row is the mission's own seed plus 60 more (61 pairs), starting from the mission's defaults. A test (`each claim holds over many dice`) checks every claim on 16 pairs, from both sides of the comparison.
+Each row is 40 pairs on new dice, starting from the mission's defaults; the last column is the mission's own seed. A test (`each claim holds over many dice`) checks every claim on the same 40 pairs, from both sides of the comparison. It asks that a claim be shown in at least 40% of pairs and more than twice as often as it goes against. Echo Canyon is the closest: on 16 pairs it once came out 8 shown, 4 against, which is why the test now uses 40.
 
 | Mission | Claim | Measure (tolerance) | Shown | Against | Even | Own seed |
 | --- | --- | --- | --- | --- | --- | --- |
-| First Light | Scouts that can tell haulers what they found beat haulers alone | How the run ended (5% of quota) | 57 | 1 | 3 | Shown |
-| Needle Field | Radio gets news of a find to a hauler sooner than a trail | Time from spotted to a hauler knowing (2 s) | 59 | 1 | 1 | Shown (16 s vs 3 s) |
-| The Gap | Stubborn agents wait more than agents with a rule for who goes first | Agent time spent waiting (3 points) | 61 | 0 | 0 | Shown (23% vs 2%) |
-| Running Dry | Radio gets the fleet onto the new deposits and does better than trails | How the run ended (5% of quota) | 47 | 2 | 12 | Shown |
-| Echo Canyon | With relay hops, news of far finds spreads and the fleet does better | How the run ended (5% of quota) | 44 | 5 | 12 | Shown |
-| Shifting Ground | By the end of the run, diggers have kept the short way open, where with no diggers it has closed | Share of the last third of the run open (5 points) | 60 | 0 | 1 | Shown (100% vs 0%) |
+| First Light | Scouts that can tell haulers what they found beat haulers alone | How the run ended (5% of quota) | 38 | 0 | 2 | Shown |
+| Needle Field | Radio gets news of a find to a hauler sooner than a trail | Time from spotted to a hauler knowing (2 s) | 37 | 0 | 3 | Shown |
+| The Gap | Stubborn agents wait more than agents with a rule for who goes first | Agent time spent waiting (3 points) | 40 | 0 | 0 | Shown |
+| Running Dry | Radio gets the fleet onto the new deposits and does better than trails | How the run ended (5% of quota) | 32 | 1 | 7 | Shown |
+| Echo Canyon | With relay hops, news of far finds spreads and the fleet does better | How the run ended (5% of quota) | 28 | 6 | 6 | Shown |
+| Shifting Ground | By the end of the run, diggers have kept the short way open, where with no diggers it has closed | Share of the last third of the run open (5 points) | 39 | 1 | 0 | Shown (100% vs 0%) |
 
 Free Play and Sandbox teach emergence on random maps. Their reports explain the idea but make no claim, since no single comparison stands for it.
 
