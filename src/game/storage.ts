@@ -25,6 +25,11 @@ function save(key: string, value: unknown) {
 export const loadStars = () => load<Record<string, number>>(STARS_KEY, {});
 export const saveStars = (stars: Record<string, number>) => save(STARS_KEY, stars);
 
+/** Whether this browser has seen the introduction, so it opens by itself only the first time. */
+const INTRO_KEY = 'swarm-dispatch-intro-seen';
+export const introSeen = () => load<boolean>(INTRO_KEY, false);
+export const markIntroSeen = () => save(INTRO_KEY, true);
+
 /** The rules last used on each mission, so they survive Try again, mission switches and reloads. */
 export const loadSettings = () => load<Record<string, Partial<Settings>>>(SETTINGS_KEY, {});
 export const saveSettings = (all: Record<string, Partial<Settings>>) => save(SETTINGS_KEY, all);

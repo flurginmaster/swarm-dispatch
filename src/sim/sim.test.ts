@@ -551,6 +551,14 @@ describe('lessons', () => {
     for (const level of LEVELS) expect(LESSONS[level.id]?.idea.length).toBeGreaterThan(40);
   });
 
+  it('every mission has a complexity rank and says what makes it so', () => {
+    for (const level of LEVELS) {
+      expect(level.complexity.rank, level.id).toBeGreaterThanOrEqual(1);
+      expect(level.complexity.rank, level.id).toBeLessThanOrEqual(5);
+      expect(level.complexity.layers.length, level.id).toBeGreaterThan(0);
+    }
+  });
+
   it('only Shifting Ground talks about stigmergy', () => {
     for (const [id, l] of Object.entries(LESSONS)) {
       const text = [l.idea, l.claim, l.caveat ?? ''].join(' ');

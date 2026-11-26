@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { LEVELS, atDefaults } from './sim';
 import { useGame } from './game/useGame';
 import type { Speed } from './game/useGame';
@@ -7,6 +7,8 @@ import { Hud } from './components/Hud';
 import { MapCanvas } from './components/MapCanvas';
 import { ChatterLog } from './components/ChatterLog';
 import { RunReport } from './components/RunReport';
+import { Intro } from './components/Intro';
+import { introSeen, markIntroSeen } from './game/storage';
 import { BriefPanel, CommsPanel, DigPanel, FleetPanel, Inspector, PolicyPanel } from './components/Panels';
 
 const SPEEDS: Speed[] = [1, 2, 4, 8];
@@ -14,6 +16,12 @@ const SPEEDS: Speed[] = [1, 2, 4, 8];
 export default function App() {
   const g = useGame();
   const { sim } = g;
+  // The introduction opens by itself on a first visit, and from its button any time after.
+  const [introOpen, setIntroOpen] = useState(() => !introSeen());
+  const closeIntro = useCallback(() => {
+    setIntroOpen(false);
+    markIntroSeen();
+  }, []);
 
   // Space bar starts and pauses, unless focus is on a control that uses the key itself.
   useEffect(() => {
@@ -37,8 +45,18 @@ export default function App() {
           <h1>Swarm Dispatch</h1>
           <p>You can't steer the agents. You set the rules they follow, then watch what the group does.</p>
         </div>
-        <MissionBar current={g.levelIndex} stars={g.stars} onPick={(i) => g.loadLevel(i)} />
+        <MissionBar current={g.levelIndex} stars={g.stars} onPick={(i) => g.loadLevel(i)} onIntro={() => setIntroOpen(true)} />
       </header>
+      {introOpen && (
+        <Intro
+          current={g.levelIndex}
+          onClose={closeIntro}
+          onPlay={(i) => {
+            if (i !== g.levelIndex) g.loadLevel(i);
+            closeIntro();
+          }}
+        />
+      )}
 
       <div className="stage">
         <section className="field" aria-label="Field map">

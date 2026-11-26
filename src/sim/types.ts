@@ -178,10 +178,14 @@ export interface MapBuilder {
   reach(): Int16Array;
 }
 
+export type ComplexityRank = 1 | 2 | 3 | 4 | 5;
+
 export interface Level {
   id: string;
   name: string;
   concept: string;
+  /** How complex the mission is on the COMPLEXITY scale, and the things in play that make it so. */
+  complexity: { rank: ComplexityRank; layers: string[] };
   goal: string;
   brief: string;
   /** 0 means 55% of all ore on the map, including later events. */

@@ -1,11 +1,25 @@
 import { UNREACHED } from './grid';
-import type { Level, MapBuilder } from './types';
+import type { ComplexityRank, Level, MapBuilder } from './types';
+
+/**
+ * How complex a mission is, from one idea to many interacting ones. A mission's rank is the highest
+ * step any of its layers reaches. Rank 5 is for missions still to come: rival fleets, and agents
+ * that switch role (phenotype) when the situation calls for it.
+ */
+export const COMPLEXITY: Record<ComplexityRank, { name: string; means: string }> = {
+  1: { name: 'Simple', means: 'One idea: a rule to turn on or off, and one effect to watch.' },
+  2: { name: 'Interacting', means: 'Agents affect each other: compare two ways they share news or share space.' },
+  3: { name: 'Changing', means: 'Something moves during the run: the ore, the news, or the map itself is new.' },
+  4: { name: 'Layered', means: 'Agents reshape the world they work in, or many rules act at once at scale.' },
+  5: { name: 'Advanced', means: 'Agents with competing goals, or agents that change role as the situation changes.' },
+};
 
 export const LEVELS: Level[] = [
   {
     id: 'first-light',
     name: 'First Light',
     concept: 'Division of labor',
+    complexity: { rank: 1, layers: ['Two roles: scouts find, haulers carry', 'One deposit to find'] },
     goal: 'Deliver 38 ore before the storm. One big deposit is out there somewhere in the dark.',
     brief: 'Haulers only see 2 cells. Scouts see 7 but carry nothing. Try silent, then add scouts and trails, and compare.',
     quota: 38,
@@ -22,6 +36,7 @@ export const LEVELS: Level[] = [
     id: 'needle-field',
     name: 'Needle Field',
     concept: 'Persistent signals vs. broadcast',
+    complexity: { rank: 2, layers: ['Two kinds of signal to compare', 'Many small finds'] },
     goal: 'Deliver 42 ore from six small, scattered deposits.',
     brief: 'Trails are free but need scouts to walk each find home. Radio is instant but costs 3 of your budget. Decide which is worth it.',
     quota: 42,
@@ -38,6 +53,7 @@ export const LEVELS: Level[] = [
     id: 'the-gap',
     name: 'The Gap',
     concept: 'Coordination and deadlock',
+    complexity: { rank: 2, layers: ['Agents in each other\'s way', 'One shared bottleneck'] },
     goal: 'Deliver 40 ore. Everything valuable is on the far side of a one-lane tunnel.',
     brief: 'Two agents meeting head-on in the tunnel both want the same cell. See what each right-of-way rule does about it.',
     quota: 40,
@@ -55,6 +71,7 @@ export const LEVELS: Level[] = [
     id: 'running-dry',
     name: 'Running Dry',
     concept: 'Adapting to change',
+    complexity: { rank: 3, layers: ['Ore runs out, new ore surfaces', 'News has to keep up with the change'] },
     goal: 'Deliver 76 ore. Nearby deposits are small and will run out.',
     brief: 'Two new deposits surface later, far apart, and nobody tells the fleet. A trail only forms once a scout walks a find home. How fast does news of a new find need to travel?',
     quota: 76,
@@ -75,6 +92,7 @@ export const LEVELS: Level[] = [
     id: 'echo-canyon',
     name: 'Echo Canyon',
     concept: 'Networks and relays',
+    complexity: { rank: 3, layers: ['Radio with a limited range', 'Agents passing on what they heard'] },
     goal: 'Deliver 64 ore. The rich deposits lie deep in a winding canyon, far beyond radio range of base.',
     brief: 'A radio only reaches so far, and by default nobody repeats news they only heard. Let agents pass it on with relay hops, and watch how far one sighting travels.',
     quota: 64,
@@ -102,6 +120,7 @@ export const LEVELS: Level[] = [
     id: 'shifting-ground',
     name: 'Shifting Ground',
     concept: 'Stigmergy',
+    complexity: { rank: 4, layers: ['Agents reshape the ground', 'Two roles that rely on each other\'s work', 'Effects that build up over minutes'] },
     goal: 'An experiment, with no quota. The canyon road to the ore keeps caving in. Set up a crew, run it until the storm, then read what happened.',
     brief: 'Nobody talks: the ore and the rock were charted before the run, and there is no radio. Diggers take rubble where the rock closes in and carry it out to open ground, such as the two spoil chambers off the canyon, never onto a path the haulers have worn. Left alone, the canyon fills and the short way closes for good.',
     quota: 0,
@@ -141,6 +160,7 @@ export const LEVELS: Level[] = [
     id: 'free-play',
     name: 'Free Play',
     concept: 'Emergence',
+    complexity: { rank: 3, layers: ['A new map every time', 'Every rule from the earlier missions'] },
     random: true,
     goal: 'A new random map every time. Deliver about half of all the ore out there.',
     brief: 'No scripted lesson. Find the rule set that works on any map, not just one.',
@@ -154,6 +174,7 @@ export const LEVELS: Level[] = [
     id: 'sandbox',
     name: 'Sandbox',
     concept: 'Emergence at scale',
+    complexity: { rank: 4, layers: ['52 agents on a map four times the size', 'Beacons that plant and relay', 'Every rule at once'] },
     random: true,
     size: 'large',
     goal: 'A random map four times the size, with a fleet to match. Deliver about half of all the ore.',

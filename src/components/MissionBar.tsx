@@ -5,11 +5,16 @@ interface Props {
   current: number;
   stars: Record<string, number>;
   onPick: (i: number) => void;
+  onIntro: () => void;
 }
 
-export function MissionBar({ current, stars, onPick }: Props) {
+export function MissionBar({ current, stars, onPick, onIntro }: Props) {
   return (
     <nav className="missions" aria-label="Missions">
+      <button type="button" className="mission intro-btn" onClick={onIntro}>
+        <small>Start here</small>
+        <b>Introduction</b>
+      </button>
       {LEVELS.map((l, i) => {
         const st = stars[l.id] ?? 0;
         return (

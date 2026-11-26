@@ -22,16 +22,18 @@ On the map, an empty hauler turns violet while it heads out on a lead (a trail o
 
 Trails and radio are signals: they exist to inform. Stigmergy, in this game, is narrower: work changes the environment, and the changed environment steers later work. See [docs/ontology.md](docs/ontology.md).
 
-| Mission | Idea it teaches |
-| --- | --- |
-| First Light | Division of labor |
-| Needle Field | Persistent signals vs. broadcast: a scent trail left on the ground, or radio |
-| The Gap | Coordination and deadlock |
-| Running Dry | Adapting to change |
-| Echo Canyon | Networks and relays: far finds only reach base if agents pass news on |
-| Shifting Ground | Stigmergy, as a 12-minute experiment with no quota: nobody communicates, the canyon road keeps caving in, and diggers keep it open only by reacting to rubble, the rock around it and the path haulers wear. Left alone, the canyon fills and the short way closes for good. The report measures how long the road stayed open, whether it was still open at the end, and what that cost |
-| Free Play | Emergence, on a random map |
-| Sandbox | Emergence at scale: a large random map with 52 agents, beacons included |
+The Introduction button, left of Mission 1, opens a sheet on the agents, the ways they affect each other, and what each mission teaches. It opens by itself on a first visit. Each mission has a complexity rank from 1 (Simple) to 5 (Advanced), set with the layers that earn it in `src/sim/levels.ts` (`COMPLEXITY`). Rank 5 is kept for missions still to come: rival fleets, and agents that switch role.
+
+| Mission | Complexity | Idea it teaches |
+| --- | --- | --- |
+| First Light | 1 | Division of labor |
+| Needle Field | 2 | Persistent signals vs. broadcast: a scent trail left on the ground, or radio |
+| The Gap | 2 | Coordination and deadlock |
+| Running Dry | 3 | Adapting to change |
+| Echo Canyon | 3 | Networks and relays: far finds only reach base if agents pass news on |
+| Shifting Ground | 4 | Stigmergy, as a 12-minute experiment with no quota: nobody communicates, the canyon road keeps caving in, and diggers keep it open only by reacting to rubble, the rock around it and the path haulers wear. Left alone, the canyon fills and the short way closes for good. The report measures how long the road stayed open, whether it was still open at the end, and what that cost |
+| Free Play | 3 | Emergence, on a random map |
+| Sandbox | 4 | Emergence at scale: a large random map with 52 agents, beacons included |
 
 Maps come in four sizes (44 × 28 up to 132 × 84 cells), set per mission. Scroll or pinch to zoom, drag to pan, click the minimap to jump, and select an agent then press Follow to ride along.
 
