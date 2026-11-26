@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { FILLER, RADIO_COST, ROLES, ROLE_LIST, agentLabel, fleetPlan, fleetSize, rolesOf, vision } from '../sim';
+import { DIG, FILLER, RADIO_COST, ROLES, ROLE_LIST, agentLabel, fleetPlan, fleetSize, rolesOf, vision } from '../sim';
 import type { Agent, Comm, Config, DropRule, Level, Policy, Report, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
@@ -9,6 +9,8 @@ const DROP_NOTE: Record<DropRule, string> = {
     'Carry a load 2 to 4 cells and drop it where the least rubble lies. Rubble only gets picked up where it lies thick, or from a worn path, so thin scatterings stay put.',
   carry:
     'Walk away from where the load was taken until little rubble lies around, drop it there, then go back. Loads go farther, but each trip takes longer.',
+  clear:
+    'Only take rubble where rock walls crowd in, or from a worn path. Carry it toward wider ground and drop it where the walls have opened out and little rubble lies. Trips are long, but rubble leaves the tight places for good.',
 };
 
 const COMM_NOTE: Record<Comm, string> = {
@@ -256,7 +258,7 @@ export function DigPanel({ sim, configure }: ConfigProps) {
       <h3>
         <em>D</em>Rubble
       </h3>
-      <Ctl dim={!sim.cfg.crew.digger} fixed={isFixed(sim, 'pileLimit')}>
+      <Ctl dim={!sim.cfg.crew.digger || sim.cfg.drop === 'clear'} fixed={isFixed(sim, 'pileLimit')}>
         <div className="row">
           <label htmlFor="pile">Pile limit</label>
           <b>{limit} units</b>
@@ -266,9 +268,9 @@ export function DigPanel({ sim, configure }: ConfigProps) {
           onChange={(e) => configure({ pileLimit: Number(e.target.value) })}
         />
         <div className="note">
-          A digger works the biggest pile it can see and drops each load by its drop rule. It never drops onto, or
-          next to, a pile it can see holding more than {limit} units, so it cannot carry rubble back onto a big heap. A
-          full cell holds 20.
+          {sim.cfg.drop === 'clear'
+            ? `Not used by Clear out: its loads only go onto open ground, away from any blockage, where spoil heaps may grow as big as they like (up to ${DIG.cellCap * DIG.spoilHeap} units a cell).`
+            : `A digger works the biggest pile it can see and drops each load by its drop rule. It never drops onto, or next to, a pile it can see holding more than ${limit} units, so it cannot carry rubble back onto a big heap. A full cell holds 20.`}
         </div>
       </Ctl>
       <Ctl dim={!sim.cfg.crew.digger} fixed={isFixed(sim, 'avoidPaths')}>
@@ -303,6 +305,7 @@ export function DigPanel({ sim, configure }: ConfigProps) {
             { value: 'heap', label: 'Heap' },
             { value: 'spread', label: 'Spread' },
             { value: 'carry', label: 'Carry off' },
+            { value: 'clear', label: 'Clear out' },
           ]}
         />
         <div className="note">{DROP_NOTE[sim.cfg.drop]}</div>

@@ -11,7 +11,7 @@ const secs = (t: number) => `${Math.round(t / TPS)} s`;
 
 const COMM_NAME: Record<Comm, string> = { silent: 'Silent', trails: 'Trails', radio: 'Radio' };
 const POLICY_NAME: Record<Policy, string> = { 0: 'Stubborn', 1: 'Shuffle', 2: 'Priority' };
-const DROP_NAME: Record<DropRule, string> = { heap: 'Heap', spread: 'Spread', carry: 'Carry off' };
+const DROP_NAME: Record<DropRule, string> = { heap: 'Heap', spread: 'Spread', carry: 'Carry off', clear: 'Clear out' };
 
 export const ACTIVITY_LABEL: Record<Activity, string> = {
   search: 'searching with no lead',
@@ -69,9 +69,11 @@ function digStory(s: Sim): string[] {
   if (tr.newPiles)
     out.push(
       `Diggers started ${tr.newPiles} new pile${tr.newPiles === 1 ? '' : 's'} on open ground.` +
-        (again
-          ? ' A digger that could see nothing bigger worked those piles instead: no digger told another anything, the piles did.'
-          : ' Every digger that saw one could also see something bigger, so nobody moved them again.'),
+        (s.cfg.drop === 'clear'
+          ? ' Under Clear out those spoil heaps stay put: rubble in open ground is in nobody\'s way, so no digger takes it.'
+          : again
+            ? ' A digger that could see nothing bigger worked those piles instead: no digger told another anything, the piles did.'
+            : ' Every digger that saw one could also see something bigger, so nobody moved them again.'),
     );
   if (s.level.route && !s.cfg.avoidPaths && tr.onPath)
     out.push(`${tr.onPath} loads were dropped on ground the haulers had worn into a path.`);
@@ -251,7 +253,8 @@ export function variantsFor(s: Sim): Variant[] {
     if (n >= 2) out.push({ label: 'Two fewer diggers', patch: { crew: { ...c.crew, digger: n - 2 } } });
     if (n) out.push({ label: 'No diggers', patch: { crew: { ...c.crew, digger: 0 } } });
   }
-  if (s.hasRubble && fixed.pileLimit === undefined) {
+  // Clear out drops only on open ground, where the pile limit does not apply.
+  if (s.hasRubble && fixed.pileLimit === undefined && c.drop !== 'clear') {
     out.push({ label: `Pile limit ${c.pileLimit * 2}`, patch: { pileLimit: c.pileLimit * 2 } });
     if (c.pileLimit >= 8) out.push({ label: `Pile limit ${Math.round(c.pileLimit / 2)}`, patch: { pileLimit: Math.round(c.pileLimit / 2) } });
   }
@@ -265,7 +268,7 @@ export function variantsFor(s: Sim): Variant[] {
       patch: { avoidPaths: !c.avoidPaths },
     });
   if (roles.includes('digger') && fixed.drop === undefined)
-    for (const drop of ['heap', 'spread', 'carry'] as const)
+    for (const drop of ['heap', 'spread', 'carry', 'clear'] as const)
       if (drop !== c.drop) out.push({ label: `Drop rule: ${DROP_NAME[drop]}`, patch: { drop } });
   const scouts = c.crew.scout ?? 0;
   if (roles.includes('scout')) {

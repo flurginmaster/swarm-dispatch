@@ -1,0 +1,228 @@
+import { TPS } from './grid';
+import { createSim, routeOpen, runToEnd, stats, withDefaults } from './sim';
+import type { Settings, Sim } from './types';
+
+/**
+ * What each mission teaches, and how to check a run against it.
+ *
+ * A lesson is a claim that one set of rules beats another on one measure. The check compares the
+ * player's opening rules with the other side of the claim on the same map and dice, so any
+ * difference comes from that rule, and then repeats the pair with new dice. A single run is mostly
+ * the luck of the seed, so the check can come out three ways: it shows the lesson, it went the other
+ * way, or the two were too close to call.
+ */
+
+export interface Measure {
+  /** What is measured, as a noun phrase: "time spent waiting". */
+  name: string;
+  of: (s: Sim) => number;
+  /** True if a bigger number is better. */
+  higher: boolean;
+  /** The smallest difference that counts; anything closer is "about even". */
+  tol: number;
+  /** A run on this measure, for a sentence: "31% of agent time", "won at 2:14". */
+  show: (s: Sim) => string;
+}
+
+export interface Side {
+  /** The other side of the claim, as a short label: "one relay hop". */
+  label: string;
+  patch: Partial<Settings>;
+  /** True if the lesson says the player's rules should do better than this side. */
+  mineBetter: boolean;
+}
+
+export interface Lesson {
+  /** The mission's idea, as on the mission list. */
+  concept: string;
+  /** What the mission teaches, in two or three sentences. */
+  idea: string;
+  /** The claim the check tests, in words: "Relay hops get news of far finds home sooner." */
+  claim: string;
+  /** The rules to compare the run with, or none if this mission makes no testable claim. */
+  other?: (c: Settings) => Side;
+  measure?: Measure;
+  /** Why a run can go against the claim, said when one does. */
+  caveat?: string;
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+const sec = (t: number) => `${Math.round(t / TPS)} s`;
+
+/** Average wait from `from` to a hauler knowing, over the deposits `pick` chooses; never known counts as the rest of the run. */
+function newsDelay(s: Sim, pick: (d: Sim['trace']['deposits'][number]) => boolean, from: 'seen' | 'surfaced') {
+  const ds = s.trace.deposits.filter((d) => pick(d) && d[from] >= 0 && (from !== 'seen' || d.seen >= 0));
+  if (!ds.length) return 0;
+  return ds.reduce((n, d) => n + ((d.known >= 0 ? d.known : s.tick) - d[from]), 0) / ds.length;
+}
+
+/** A single number for how a quota run went: wins score above 1, sooner higher; losses score ore over quota. */
+const progress = (s: Sim) => (s.over === 'win' ? 1 + (s.limit - s.tick) / s.limit : s.delivered / s.quota);
+const clock = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
+const RESULT: Measure = {
+  name: 'how the run ended',
+  of: progress,
+  higher: true,
+  tol: 0.05,
+  show: (s) => (s.over === 'win' ? `won at ${clock(s.tick)}` : `lost with ${s.delivered} of ${s.quota} ore`),
+};
+
+export const LESSONS: Record<string, Lesson> = {
+  'first-light': {
+    concept: 'Division of labor',
+    idea:
+      'Scouts see far and carry nothing; haulers carry ore but see little. A fleet that splits the work, and gives scouts a way to pass on what they find, beats a fleet where every agent does everything itself.',
+    claim: 'Scouts that can tell haulers what they found beat a fleet of haulers alone.',
+    other: (c) =>
+      (c.crew.scout ?? 0) > 0 && c.comm !== 'silent'
+        ? { label: 'haulers only, no news', patch: { comm: 'silent', crew: { ...c.crew, scout: 0 } }, mineBetter: true }
+        : { label: 'two scouts laying trails', patch: { comm: 'trails', crew: { ...c.crew, scout: 2 } }, mineBetter: false },
+    measure: RESULT,
+    caveat: 'Scouts take slots haulers could have had. When haulers happen to start near the ore, fewer hands costs more than the news gains.',
+  },
+  'needle-field': {
+    concept: 'Persistent signals vs. broadcast',
+    idea:
+      'A trail stays on the ground for anyone who crosses it, but only those who cross it learn anything. Radio tells everyone in range at once, but costs fleet slots. Radio gets news of a find to the haulers sooner.',
+    claim: 'Radio gets news of a find to a hauler sooner than a trail does.',
+    other: (c) =>
+      c.comm === 'radio'
+        ? { label: 'trails instead of radio', patch: { comm: 'trails' }, mineBetter: true }
+        : { label: 'radio instead of ' + (c.comm === 'trails' ? 'trails' : 'silence'), patch: { comm: 'radio' }, mineBetter: false },
+    measure: { name: 'average time from a find being spotted to a hauler knowing of it', of: (s) => newsDelay(s, () => true, 'seen'), higher: false, tol: 2 * TPS, show: (s) => sec(newsDelay(s, () => true, 'seen')) },
+    caveat: 'A trail can be quick when a hauler happens to be nearby, and radio costs three slots, so the fleet that has it is smaller.',
+  },
+  'the-gap': {
+    concept: 'Coordination and deadlock',
+    idea:
+      'In a narrow gap someone has to give way. Agents that never do (Stubborn) jam the gap. A rule every agent follows for who goes first (Priority) keeps traffic moving, with no agent in charge.',
+    claim: 'Stubborn agents spend more time waiting on each other than agents with a rule for who goes first.',
+    other: (c) =>
+      c.policy === 0
+        ? { label: 'Priority right of way', patch: { policy: 2 }, mineBetter: false }
+        : { label: 'Stubborn right of way', patch: { policy: 0 }, mineBetter: true },
+    measure: { name: 'agent time spent waiting on another agent', of: (s) => stats(s).waitFrac, higher: false, tol: 0.03, show: (s) => `${pct(stats(s).waitFrac)} of agent time waiting` },
+  },
+  'running-dry': {
+    concept: 'Adapting to change',
+    idea:
+      'The nearby deposits run out and new ones surface far away. A fleet can only adapt as fast as news of the change reaches it, so how news travels decides whether it switches in time.',
+    claim: 'Radio, which tells every hauler in range at once, gets the fleet onto the new deposits and does better than trails.',
+    other: (c) =>
+      c.comm === 'radio'
+        ? { label: 'trails instead of radio', patch: { comm: 'trails' }, mineBetter: true }
+        : { label: 'radio with range 12', patch: { comm: 'radio', crew: { ...c.crew, scout: 1 }, range: 12 }, mineBetter: false },
+    measure: RESULT,
+    caveat: 'Some hauler hears of a new deposit within seconds either way. What radio changes is how many hear, and when the first new ore lies close to where haulers already are, that matters less.',
+  },
+  'echo-canyon': {
+    concept: 'Networks and relays',
+    idea:
+      'A radio only reaches so far. News of a find deep in the canyon gets home only if agents pass on what they heard, so relay hops turn a scattered fleet into a network.',
+    claim: 'With relay hops, news of the far finds spreads through the fleet, and it does better than without.',
+    other: (c) =>
+      c.comm !== 'radio'
+        ? { label: 'radio with one relay hop', patch: { comm: 'radio', hops: 1 }, mineBetter: false }
+        : c.hops > 0
+          ? { label: 'no relay hops', patch: { hops: 0 }, mineBetter: true }
+          : { label: 'one relay hop', patch: { hops: 1 }, mineBetter: false },
+    measure: RESULT,
+    caveat: 'A hauler already deep in the canyon can hear a scout directly, with no relay. When enough haulers are there early, the hops have little to add.',
+  },
+  'shifting-ground': {
+    concept: 'Stigmergy',
+    idea:
+      'Nobody here sends a message. Rubble lying where the rock closes in is a job; rubble moved out to open ground is not, and the path haulers wear marks where not to drop it. Each digger reacts only to the ground and to what earlier work left behind, and that is stigmergy. Left alone, the canyon fills and the short way closes for good; a crew that keeps up holds it open as long as the ground keeps falling.',
+    claim: 'By the end of the run, diggers have kept the short way open, where with no diggers it has closed.',
+    other: (c) =>
+      (c.crew.digger ?? 0) > 0
+        ? { label: 'no diggers', patch: { crew: { ...c.crew, digger: 0 } }, mineBetter: true }
+        : { label: 'six diggers clearing out', patch: { crew: { ...c.crew, digger: 6 }, drop: 'clear' }, mineBetter: false },
+    measure: {
+      name: 'share of the last third of the run the short way was open',
+      of: (s) => routeOpen(s, 1 / 3),
+      higher: true,
+      tol: 0.05,
+      show: (s) => `the short way open ${pct(routeOpen(s, 1 / 3))} of the last ${Math.round(s.limit / TPS / 3 / 60)} minutes`,
+    },
+    caveat:
+      'Each digger takes a hauler\'s place, and a crew too small for the cave-ins only slows the canyon filling. Diggers that heap rubble beside the road fill it too, just more slowly.',
+  },
+  'free-play': {
+    concept: 'Emergence',
+    idea:
+      'No agent has a plan or sees the whole map. What the fleet does, where it searches, which deposits it works, where traffic builds, comes from simple rules each agent follows on its own. That is emergence.',
+    claim: '',
+  },
+  sandbox: {
+    concept: 'Emergence at scale',
+    idea:
+      'With 52 agents, the patterns get bigger than any one agent: streams of haulers, crowds at a deposit, beacons spreading out. None of it is planned. It comes from each agent following its own rules.',
+    claim: '',
+  },
+};
+
+export type Verdict = 'shown' | 'against' | 'even';
+
+export interface PairResult {
+  mine: number;
+  other: number;
+  verdict: Verdict;
+  /** Each side's run in words, from Measure.show. */
+  mineText: string;
+  otherText: string;
+}
+
+export interface LessonCheck {
+  lesson: Lesson;
+  side: Side;
+  /** This map and these dice. */
+  here: PairResult;
+  /** The same pair with new dice. */
+  more: PairResult[];
+}
+
+/** Which way a pair of runs came out, given what the lesson predicts. */
+export function judge(lesson: Lesson, side: Side, mineRun: Sim, otherRun: Sim): PairResult {
+  const m = lesson.measure!;
+  const mine = m.of(mineRun);
+  const other = m.of(otherRun);
+  const better = (m.higher ? mine - other : other - mine) * (side.mineBetter ? 1 : -1);
+  return {
+    mine, other, mineText: m.show(mineRun), otherText: m.show(otherRun),
+    verdict: better > m.tol ? 'shown' : better < -m.tol ? 'against' : 'even',
+  };
+}
+
+/** What the check found, in sentences: this run first, then the new dice. */
+export function checkText(lesson: Lesson, side: Side, here: PairResult, more: PairResult[]): string[] {
+  const out = [
+    `With your rules: ${here.mineText}. Same map, same dice, with ${side.label}: ${here.otherText}.`,
+    here.verdict === 'shown'
+      ? 'This run shows the lesson.'
+      : here.verdict === 'against'
+        ? `This run went the other way. ${lesson.caveat ?? 'One run is partly luck.'}`
+        : 'On this map and these dice the two came out about even, so this run neither shows the lesson nor goes against it.',
+  ];
+  if (more.length) {
+    const n = (v: Verdict) => more.filter((r) => r.verdict === v).length;
+    const parts = [`it held in ${n('shown')} of ${more.length}`];
+    if (n('against')) parts.push(`went the other way in ${n('against')}`);
+    if (n('even')) parts.push(`was about even in ${n('even')}`);
+    out.push(`With new dice, ${parts.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`);
+  }
+  return out;
+}
+
+/** Runs a mission with the run's opening rules plus a patch, on a seed. */
+export function runWith(s: Sim, patch: Partial<Settings>, seed: number): Sim {
+  const c = s.startCfg;
+  return runToEnd(createSim(s.level, withDefaults(s.level, { ...c, ...patch, crew: { ...c.crew, ...patch.crew } }), seed));
+}
+
+/** The lesson for a run's mission, with the side to compare against, or null if it makes no testable claim. */
+export function lessonFor(s: Sim): { lesson: Lesson; side?: Side } | null {
+  const lesson = LESSONS[s.level.id];
+  if (!lesson) return null;
+  return { lesson, side: lesson.other?.(s.startCfg) };
+}

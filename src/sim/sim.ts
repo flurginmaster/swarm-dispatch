@@ -305,7 +305,7 @@ function spawn(s: Sim, role: Role): Agent {
   const a: Agent = {
     id: s.nextId++, role, n: ++s.counters[role], x, y, rx: x, ry: y,
     heading: (s.rand() * 8) | 0, state: START_STATE[role],
-    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0,
+    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     post: role === 'beacon' ? { ...s.base } : null, onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
   };
@@ -523,7 +523,82 @@ export const DIG = {
   dropDense: 12,
   /** 'carry': after this many steps carrying, it drops at the sparsest legal spot in reach. */
   carryMax: 30,
+  // 'clear': rubble in tight ground is in the way; rubble in wide open ground is not. A digger takes
+  // rubble where hard rock crowds in, or from a worn path, carries it away from where it took it
+  // toward wider ground, and drops it only where the rock has opened out and little rubble lies.
+  /** Radius, in cells, of the square over which a digger judges how open the ground is (no wider than it sees). */
+  openR: 4,
+  /**
+   * 'clear': ground counts as open where at most this many cells of hard rock lie within openR; rubble
+   * anywhere else is in the way. A load goes only onto open ground itself, and hard rock never moves,
+   * so a drop is never picked up again unless haulers wear a path to it. A canyon 7 cells wide has 18.
+   */
+  openRock: 4,
+  /** 'clear': after this many steps carrying, it drops at the best legal spot in reach. */
+  clearMax: 60,
+  /** 'clear': a spoil heap on open ground may hold this many times cellCap per cell; nothing has to pass it. */
+  spoilHeap: 3,
 };
+
+/** Most rubble a drop may bring cell i to. */
+const capAt = (s: Sim, i: number) => (s.cfg.drop === 'clear' && openGround(s, i) ? DIG.cellCap * DIG.spoilHeap : DIG.cellCap);
+
+/**
+ * Cells of hard rock (not rubble) within DIG.openR of cell i, the map's edge counting as rock. This is
+ * how tight the ground is there. Diggers know the hard rock from the survey: it is the lie of the
+ * land, which no agent made or changes, not news from another agent.
+ */
+function rockAround(s: Sim, i: number): number {
+  const { grid, rock } = s;
+  const cx = i % grid.w;
+  const cy = (i / grid.w) | 0;
+  const r = DIG.openR;
+  let n = 0;
+  for (let y = cy - r; y <= cy + r; y++)
+    for (let x = cx - r; x <= cx + r; x++) {
+      if (!grid.inBounds(x, y)) n++;
+      else {
+        const k = grid.idx(x, y);
+        if (rock[k] === 1) n++;
+      }
+    }
+  return n;
+}
+
+const openGround = (s: Sim, i: number) => rockAround(s, i) <= DIG.openRock;
+
+/** Every open-ground cell on the map, worked out once: hard rock never moves. */
+const openCells = new WeakMap<Sim, number[]>();
+function allOpen(s: Sim): number[] {
+  let out = openCells.get(s);
+  if (!out) {
+    out = [];
+    for (let i = 0; i < s.grid.size; i++) if (s.rock[i] !== 1 && openGround(s, i)) out.push(i);
+    openCells.set(s, out);
+  }
+  return out;
+}
+
+/**
+ * 'clear': the open ground a loaded digger heads for, from the rock it knows of: the nearest by
+ * walking, off worn paths and away from rubble already dropped there, or -1 if none can be reached.
+ */
+function openDest(s: Sim, a: Agent): number {
+  const here = s.grid.idx(a.x, a.y);
+  const f = cellField(s, here, false).f;
+  // Already on open ground with nowhere to drop beside it: look a little farther off.
+  const near = openGround(s, here) ? 4 : 0;
+  let best = -1;
+  let bv = Infinity;
+  for (const i of allOpen(s)) {
+    if (f[i] >= UNREACHED || f[i] < near || s.free[i] || s.wear[i] >= WORN) continue;
+    // A spoil heap with room left will do; it is walked to by the open ground beside it.
+    if (s.rock[i] && (s.rubble[i] + a.load > capAt(s, i) || !exposed(s, i))) continue;
+    const v = f[i] + 2 * Math.sqrt(around(s, a, i)) + s.rand() * 3;
+    if (v < bv) [best, bv] = [i, v];
+  }
+  return best;
+}
 
 /** Ground walked this much (roughly that many hauler passes, fading) counts as a worn path. */
 export const WORN = 3;
@@ -629,8 +704,22 @@ function pickupGoal(s: Sim, a: Agent): number {
   const skip = a.dropped >= 0 && s.rock[a.dropped] === 2 ? pile[a.dropped] : -2;
   const sparse = s.cfg.drop !== 'heap';
   // Rubble worth taking: unless heaping, only where it lies thick, or on ground haulers walk.
+  // 'clear': only where the ground is tight. In open ground haulers can walk round a pile.
   const thick = s.cfg.drop === 'carry' ? DIG.carryPick : DIG.pickDense;
-  const worth = (i: number) => !sparse || s.wear[i] >= WORN || around(s, a, i) >= thick;
+  // Walled in, with no free ground to step to (rubble, or another agent, all round): it digs itself
+  // out through the thinnest rubble beside it, whatever its rule, even a pile it dropped on itself.
+  if (DIRS.every(([dx, dy]) => !s.grid.canStep(s.rock, a.x, a.y, dx, dy) || s.occ[s.grid.idx(a.x + dx, a.y + dy)] > 0)) {
+    let out = -1;
+    for (const [dx, dy] of DIRS) {
+      if (!s.grid.inBounds(a.x + dx, a.y + dy)) continue;
+      const k = s.grid.idx(a.x + dx, a.y + dy);
+      if (s.rock[k] === 2 && (out < 0 || s.rubble[k] < s.rubble[out])) out = k;
+    }
+    if (out >= 0) return out;
+  }
+  const worth = s.cfg.drop === 'clear'
+    ? (i: number) => !openGround(s, i)
+    : (i: number) => !sparse || s.wear[i] >= WORN || around(s, a, i) >= thick;
   let bestPile = -1;
   let bestSize = 0;
   for (const [p, n] of sizes)
@@ -667,7 +756,7 @@ function dropOk(s: Sim, a: Agent, i: number, sizes: Map<number, number>): number
   // Ground worn into a path by haulers is where the work goes on, so keep it clear.
   if (s.cfg.avoidPaths && s.wear[i] >= WORN) return -1;
   if (a.from >= 0 && Math.hypot(x - (a.from % grid.w), y - ((a.from / grid.w) | 0)) < DIG.dropMin) return -1;
-  if (rock[i] === 2 && (rubble[i] + a.load > DIG.cellCap || !exposed(s, i))) return -1;
+  if (rock[i] === 2 && (rubble[i] + a.load > capAt(s, i) || !exposed(s, i))) return -1;
   const pile = piles(s);
   const fromPile = a.from >= 0 && rock[a.from] === 2 ? pile[a.from] : -2;
   const tookPiles = new Set<number>();
@@ -680,7 +769,9 @@ function dropOk(s: Sim, a: Agent, i: number, sizes: Map<number, number>): number
   const check = (k: number) => {
     if (rock[k] !== 2) return true;
     const n = sizes.get(pile[k]) ?? rubble[k];
-    if (pile[k] === fromPile || tookPiles.has(pile[k]) || n > s.cfg.pileLimit) return false;
+    // 'clear' drops only on open ground, away from any blockage, so a spoil heap there may grow past the limit.
+    const limit = s.cfg.drop === 'clear' ? Infinity : s.cfg.pileLimit;
+    if (pile[k] === fromPile || tookPiles.has(pile[k]) || n > limit) return false;
     join = Math.max(join, n);
     return true;
   };
@@ -700,9 +791,12 @@ function dropOk(s: Sim, a: Agent, i: number, sizes: Map<number, number>): number
 function dropGoal(s: Sim, a: Agent, anywhere = false): number {
   const sizes = visiblePiles(s, a);
   const spread = s.cfg.drop === 'spread';
-  const sparse = s.cfg.drop === 'carry';
+  const clear = s.cfg.drop === 'clear';
+  const sparse = s.cfg.drop === 'carry' || clear;
   // 'carry': the digger judges the ground around itself, and drops beside itself once it is thin.
-  if (sparse && !anywhere && around(s, a, s.grid.idx(a.x, a.y)) >= DIG.dropDense) return -1;
+  // 'clear': once it is thin and the rock has opened out.
+  const here = s.grid.idx(a.x, a.y);
+  if (sparse && !anywhere && (clear ? !openGround(s, here) : around(s, a, here) >= DIG.dropDense)) return -1;
   const offs = sparse ? DIRS : visionOffsets(Math.min(DIG.dropReach, vision(a)));
   let best = -1;
   let bv = -Infinity;
@@ -712,9 +806,11 @@ function dropGoal(s: Sim, a: Agent, anywhere = false): number {
     if (!s.grid.inBounds(x, y) || (!dx && !dy)) continue;
     const i = s.grid.idx(x, y);
     const join = dropOk(s, a, i, sizes);
-    if (join < 0) continue;
+    if (join < 0 || (clear && !anywhere && !openGround(s, i))) continue;
     let v: number;
-    if (sparse || spread) {
+    if (clear) {
+      v = -around(s, a, i) - 4 * rockAround(s, i) + s.rand() * 2;
+    } else if (sparse || spread) {
       v = -around(s, a, i) + s.rand() * 2;
     } else v = (DIG.gather ? join : 0) + s.rand() * 2;
     if (v > bv) [best, bv] = [i, v];
@@ -748,7 +844,9 @@ function carryAway(s: Sim, a: Agent): 'moved' | 'blocked' | 'none' {
     if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
     const j = s.grid.idx(a.x + dx, a.y + dy);
     if (f[j] <= cur || f[j] >= UNREACHED) continue;
-    c.push({ dx, dy, v: around(s, a, j) + (dirIndex(dx, dy) === a.heading ? -3 : 0) + s.rand() * 2 });
+    // 'clear' leans toward the side where the rock opens out.
+    const tight = s.cfg.drop === 'clear' ? 2 * rockAround(s, j) : 0;
+    c.push({ dx, dy, v: around(s, a, j) + tight + (dirIndex(dx, dy) === a.heading ? -3 : 0) + s.rand() * 2 });
   }
   if (!c.length) return 'none';
   c.sort((p, q) => p.v - q.v);
@@ -783,11 +881,15 @@ function actDigger(s: Sim, a: Agent) {
   if (goal >= 0 && touching(s, a, goal)) {
     a.state = 'dig';
     a.goal = goal;
+    // 'clear' trips are long, so it remembers every spot it digs, to come back to after a drop.
+    if (s.cfg.drop === 'clear') a.work = goal;
     takeRubble(s, a, goal);
-    if (a.load >= a.limit || !s.rubble[goal]) startDump(a);
+    if (a.load >= a.limit || (!s.rubble[goal] && s.cfg.drop !== 'clear')) startDump(a);
     return;
   }
-  if (a.load) {
+  // 'clear' trips are long, so a part load goes on to the next rubble in sight before setting off.
+  if (a.load && (s.cfg.drop !== 'clear' || goal < 0 || a.carried++ > 2 * DIG.dropReach)) {
+    a.carried = 0;
     startDump(a);
     return;
   }
@@ -803,8 +905,24 @@ function actDigger(s: Sim, a: Agent) {
   }
   if (goal < 0 || travel(s, a, (force) => cellField(s, goal, force)) === 'none') {
     if (s.rand() < 0.15) a.heading = (a.heading + (s.rand() < 0.5 ? 1 : 7)) % 8;
-    wander(s, a, outlook(s, a));
+    wander(s, a, s.cfg.drop === 'clear' ? tightOutlook(s, a) : outlook(s, a));
   }
+}
+
+/**
+ * 'clear': with no rubble in sight, a digger searches where rubble would be in the way, keeping to
+ * tight ground and mostly on in the direction it was going. It reads only the rock around it.
+ */
+function tightOutlook(s: Sim, a: Agent): number[] {
+  const opts: { k: number; sc: number }[] = [];
+  for (let k = -3; k <= 4; k++) {
+    const [dx, dy] = DIRS[(a.heading + k + 8) % 8];
+    const x = a.x + 3 * dx;
+    const y = a.y + 3 * dy;
+    const tight = s.grid.inBounds(x, y) && s.rock[s.grid.idx(x, y)] !== 1 && !openGround(s, s.grid.idx(x, y));
+    opts.push({ k, sc: (tight ? 3 : 0) - Math.abs(k) * 0.5 + s.rand() * 1.5 });
+  }
+  return opts.sort((p, q) => q.sc - p.sc).map((o) => o.k);
 }
 
 function startDump(a: Agent) {
@@ -835,9 +953,18 @@ function takeRubble(s: Sim, a: Agent, i: number) {
 
 function dumpLoad(s: Sim, a: Agent) {
   a.carried++;
-  const sparse = s.cfg.drop === 'carry';
-  const tired = a.carried >= DIG.carryMax;
-  if (a.goal < 0 || dropOk(s, a, a.goal, visiblePiles(s, a)) < 0) a.goal = dropGoal(s, a, tired);
+  const sparse = s.cfg.drop === 'carry' || s.cfg.drop === 'clear';
+  const tired = a.carried >= (s.cfg.drop === 'clear' ? DIG.clearMax : DIG.carryMax);
+  // Carried twice too long (a drop spot it cannot reach, say): stop looking and put it down here.
+  const stuck = a.carried >= 2 * (s.cfg.drop === 'clear' ? DIG.clearMax : DIG.carryMax);
+  if (stuck) a.goal = -1;
+  else if (a.goal < 0 || dropOk(s, a, a.goal, visiblePiles(s, a)) < 0) a.goal = dropGoal(s, a, tired);
+  if (a.goal < 0 && s.cfg.drop === 'clear' && !tired && !stuck) {
+    // Not on open ground yet: head for the nearest it knows of.
+    if (a.dest < 0 || s.rubble[a.dest] + a.load > capAt(s, a.dest) || s.wear[a.dest] >= WORN) a.dest = openDest(s, a);
+    if (a.dest >= 0 && travel(s, a, (force) => cellField(s, a.dest, force)) !== 'none') return;
+    a.dest = -1;
+  }
   if (a.goal < 0 && sparse && !tired) {
     // Still among thick rubble: carry it farther from where it came from.
     const res = carryAway(s, a);
@@ -847,16 +974,18 @@ function dumpLoad(s: Sim, a: Agent) {
   if (a.goal < 0) {
     // Nowhere in reach to drop: move on and look again.
     if (s.rand() < 0.3) a.heading = (s.rand() * 8) | 0;
-    if (wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]) || !tired) return;
+    if (!stuck && (wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]) || !tired)) return;
     // Walled in by rubble with a load it has carried too long: put it down on the roomiest cell beside it.
     let best = -1;
     for (const [dx, dy] of DIRS) {
       if (!s.grid.inBounds(a.x + dx, a.y + dy)) continue;
       const k = s.grid.idx(a.x + dx, a.y + dy);
-      if (s.rock[k] === 1 || s.occ[k] || s.free[k] || (s.cfg.avoidPaths && s.wear[k] >= WORN) || (s.rock[k] === 2 && s.rubble[k] + a.load > DIG.cellCap)) continue;
+      // Carried twice too long, a worn path will do too.
+      if (s.rock[k] === 1 || s.occ[k] || s.free[k] || (s.cfg.avoidPaths && !stuck && s.wear[k] >= WORN) || (s.rock[k] === 2 && s.rubble[k] + a.load > DIG.cellCap)) continue;
       if (best < 0 || s.rubble[k] < s.rubble[best]) best = k;
     }
     if (best >= 0) dropRubble(s, a, best);
+    else wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]);
     return;
   }
   const i = a.goal;
@@ -888,6 +1017,7 @@ function dropRubble(s: Sim, a: Agent, i: number) {
   a.dropped = i;
   a.from = -1;
   a.carried = 0;
+  a.dest = -1;
   a.goal = -1;
   a.state = 'forage';
 }
@@ -964,8 +1094,9 @@ function place(s: Sim, a: Agent, x: number, y: number) {
   a.y = y;
   const now = s.grid.idx(x, y);
   if (!s.free[now]) s.occ[now] = a.id;
-  // Haulers wear a path into the ground they walk. Nobody lays it to tell anyone anything.
-  if (s.hasRubble && a.role === 'hauler') s.wear[now] += 1;
+  // Haulers on their way somewhere wear a path into the ground they walk. Nobody lays it to tell
+  // anyone anything. A hauler with no route, wandering, follows no way, so wears none.
+  if (s.hasRubble && a.role === 'hauler' && (a.carry || a.target)) s.wear[now] += 1;
   reveal(s, a);
   senseSites(s, a);
 }
@@ -1540,17 +1671,21 @@ function observations(s: Sim): string[] {
   else if (c.avoidPaths)
     out.push('Diggers kept off the path the haulers wore. Turn that off and see where the rubble goes instead.');
   const again = tr.moved - tr.fresh;
-  if (tr.moved && again > tr.moved * 0.3)
+  if (tr.moved && again > tr.moved * 0.3 && c.drop !== 'clear')
     out.push(`${pct(again / tr.moved)} of the rubble diggers picked up had been moved before. Try a different pile limit and watch how many piles form.`);
   return out;
 }
 
-/** Share of the run the short way was open, from the route samples. 0 on missions without a route. */
-export function routeOpen(s: Sim): number {
+/**
+ * Share of the run the short way was open, from the route samples, or of only the last `tail` of it
+ * (a fraction). 0 on missions without a route.
+ */
+export function routeOpen(s: Sim, tail = 1): number {
   const r = s.level.route;
-  const v = s.trace.route;
-  if (!r || v.length < 2) return 0;
-  return v.slice(1).filter((n) => n <= r.open).length / (v.length - 1);
+  const v = s.trace.route.slice(1);
+  if (!r || !v.length) return 0;
+  const end = v.slice(Math.floor(v.length * (1 - tail)));
+  return end.filter((n) => n <= r.open).length / end.length;
 }
 
 /** Run until the mission ends. Used by tests and balance scripts. */

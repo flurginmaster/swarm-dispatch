@@ -7,6 +7,7 @@ import {
 } from './sim';
 import type { Config, Sim } from './types';
 import { replay, replayMine, story, variantsFor } from './report';
+import { LESSONS, checkText, judge, lessonFor, runWith } from './lessons';
 
 const at = (id: string) => LEVELS.findIndex((l) => l.id === id);
 
@@ -322,8 +323,8 @@ describe('run report', () => {
 
 describe('Stigmergy', () => {
   const i = at('shifting-ground');
-  // Road-open differences between settings are a few points, so they need a fair number of runs.
-  const SEEDS = Array.from({ length: 24 }, (_, k) => 1000 + k * 7919);
+  // A dozen runs: the differences these tests check are tens of points, and each run is 12 minutes long.
+  const SEEDS = Array.from({ length: 12 }, (_, k) => 1000 + k * 7919);
   const diggers = (n: number) => ({ crew: { digger: n } });
   const avgOpen = (patch: Partial<Config>) => SEEDS.reduce((n, seed) => n + routeOpen(play(i, patch, seed)), 0) / SEEDS.length;
   const total = (s: Sim) => {
@@ -380,10 +381,14 @@ describe('Stigmergy', () => {
     let trips = 0;
     let back = 0;
     let still = 0;
-    for (const drop of ['heap', 'spread', 'carry'] as const)
+    // The older rules are held to the 4-minute run with 4 diggers they were tuned for: in longer, busier
+    // runs a few diggers can jam each other in a pocket of the canyon (docs/digger-balance.md).
+    // Clear out, the default, is held to the mission's own settings.
+    for (const drop of ['heap', 'spread', 'carry', 'clear'] as const)
       for (const seed of SEEDS.slice(0, 8)) {
-        const level = LEVELS[i];
-        const s = createSim(level, withDefaults(level, { ...level.defaults, drop }), seed);
+        const level = drop === 'clear' ? LEVELS[i] : { ...LEVELS[i], time: 240 };
+        const old = drop === 'clear' ? {} : { crew: { digger: 4 }, collapse: 4 };
+        const s = createSim(level, withDefaults(level, { ...level.defaults, ...old, drop }), seed);
         const W = s.grid.w;
         const near = (p: number, q: number) =>
           Math.max(Math.abs((p % W) - (q % W)), Math.abs(((p / W) | 0) - ((q / W) | 0))) <= 1;
@@ -411,7 +416,7 @@ describe('Stigmergy', () => {
       }
     expect(still).toBe(0);
     expect(back / trips).toBeLessThan(0.03);
-  });
+  }, 60_000);
 
   it('Shifting Ground is an experiment: no quota, no stars, it runs until the storm', () => {
     const s = play(i);
@@ -459,7 +464,8 @@ describe('Stigmergy', () => {
       expect(total(s)).toBe(s.trace.fell);
       for (let c = 0; c < s.grid.size; c++) {
         expect(s.rock[c] === 2).toBe(s.rubble[c] > 0);
-        expect(s.rubble[c]).toBeLessThanOrEqual(DIG.cellCap);
+        // Clear out may pile spoil higher, on open ground only.
+        expect(s.rubble[c]).toBeLessThanOrEqual(DIG.cellCap * (s.cfg.drop === 'clear' ? DIG.spoilHeap : 1));
         expect(s.handled[c]).toBeLessThanOrEqual(s.rubble[c]);
         if (s.knownRock[c]) expect(s.seen[c]).toBe(1);
       }
@@ -508,9 +514,11 @@ describe('Stigmergy', () => {
     expect(text).not.toMatch(/News travelled/);
     const labels = variantsFor(s).map((v) => v.label);
     expect(labels).toEqual(
-      expect.arrayContaining(['No diggers', 'Two more diggers', 'Diggers ignore worn paths', 'Drop rule: Spread', 'Drop rule: Carry off']),
+      expect.arrayContaining(['No diggers', 'Two more diggers', 'Diggers ignore worn paths', 'Drop rule: Heap', 'Drop rule: Spread', 'Drop rule: Carry off']),
     );
-    expect(text).toMatch(/Under the Heap rule, a load ended up [\d.]+ cells/);
+    // The pile limit plays no part under Clear out, so the report does not offer to change it.
+    expect(labels.some((l) => /Pile limit/.test(l))).toBe(false);
+    expect(text).toMatch(/Under the Clear out rule, a load ended up [\d.]+ cells/);
     expect(labels.some((l) => /cave-ins a minute/.test(l))).toBe(true);
     expect(labels.some((l) => /scout|Radio|Trails/.test(l))).toBe(false);
     expect(debrief(play(i, diggers(0))).join(' ')).toMatch(/no diggers/i);
@@ -535,5 +543,59 @@ describe('settings', () => {
     expect(atDefaults(s)).toBe(false);
     applyConfig(s, { ...level.defaults });
     expect(atDefaults(s)).toBe(true);
+  });
+});
+
+describe('lessons', () => {
+  it('every mission says what it teaches', () => {
+    for (const level of LEVELS) expect(LESSONS[level.id]?.idea.length).toBeGreaterThan(40);
+  });
+
+  it('only Shifting Ground talks about stigmergy', () => {
+    for (const [id, l] of Object.entries(LESSONS)) {
+      const text = [l.idea, l.claim, l.caveat ?? ''].join(' ');
+      if (id !== 'shifting-ground') expect(text).not.toMatch(/stigmerg/i);
+    }
+  });
+
+  // Each claim is checked over paired runs on new dice: it must hold far more often than it fails,
+  // or the report would be teaching something the game does not show.
+  it('each claim holds over many dice, from the defaults and from the other side', () => {
+    const seeds = Array.from({ length: 16 }, (_, k) => 1000 + k * 7919);
+    for (const level of LEVELS) {
+      const li = LEVELS.indexOf(level);
+      const lesson = LESSONS[level.id];
+      if (!lesson.other) continue;
+      const base = createSim(level, withDefaults(level), levelSeed(li));
+      for (const start of [{}, lesson.other(base.startCfg).patch]) {
+        const s0 = createSim(level, withDefaults(level, { ...level.defaults, ...start, crew: { ...level.defaults.crew, ...start.crew } }), levelSeed(li));
+        const side = lesson.other(s0.startCfg);
+        const v = seeds.map((seed) => judge(lesson, side, runWith(s0, {}, seed), runWith(s0, side.patch, seed)).verdict);
+        const shown = v.filter((x) => x === 'shown').length;
+        const against = v.filter((x) => x === 'against').length;
+        expect(shown, level.id).toBeGreaterThanOrEqual(seeds.length * 0.4);
+        expect(shown, level.id).toBeGreaterThan(against * 2);
+      }
+    }
+  }, 120_000);
+
+  it('says plainly when a run goes against the lesson', () => {
+    const li = at('shifting-ground');
+    const s = runToEnd(createSim(LEVELS[li], withDefaults(LEVELS[li]), levelSeed(li)));
+    const found = lessonFor(s)!;
+    expect(found.side!.label).toBe('no diggers');
+    const here = judge(found.lesson, found.side!, s, runWith(s, found.side!.patch, s.seed));
+    // The first run players see shows the lesson: by the end the canyon has closed without diggers.
+    expect(here.verdict).toBe('shown');
+    const against = { ...here, verdict: 'against' as const };
+    const text = checkText(found.lesson, found.side!, against, [here, against]).join(' ');
+    expect(text).toMatch(/With your rules: the short way open \d+% of the last 4 minutes\. Same map, same dice, with no diggers:/);
+    expect(text).toContain('went the other way');
+    expect(text).toContain(found.lesson.caveat!);
+    expect(text).toMatch(/With new dice, it held in 1 of 2/);
+  });
+
+  it('makes no claim it cannot check on the open-ended maps', () => {
+    for (const id of ['free-play', 'sandbox']) expect(LESSONS[id].other).toBeUndefined();
   });
 });

@@ -38,7 +38,7 @@ export interface Config {
   drop: DropRule;
 }
 
-export type DropRule = 'heap' | 'spread' | 'carry';
+export type DropRule = 'heap' | 'spread' | 'carry' | 'clear';
 
 /** The player-set part of a config: what the controls change and what is saved between runs. */
 export type Settings = Omit<Config, 'decay'>;
@@ -136,6 +136,8 @@ export interface Agent {
   work: number;
   /** Diggers: steps walked with the current load. */
   carried: number;
+  /** Diggers, 'clear' rule: the open ground it is carrying the load to, or -1. */
+  dest: number;
   /** Everything this agent has seen or heard about deposits. */
   known: Map<Deposit, Report>;
   /** Time it takes per action, as a multiple of its role's: above 1 is slower (1 unless agents vary, see VARY in sim.ts). */

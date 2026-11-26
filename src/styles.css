@@ -144,6 +144,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .road-key { background: var(--line); }
 .road .legend-row { margin-top: 4px; }
 .question { font-size: 15px; color: var(--ink); margin: 0 0 6px; }
+/* What the mission teaches: the idea, then the claim checked against this run. */
+.lesson-idea { font-size: 14.5px; line-height: 1.55; max-width: 68ch; margin: 0; }
+.lesson-idea b { font-family: var(--font-display); font-weight: 600; }
+.lesson-check { background: var(--panel-2); border: 1px solid var(--line); border-left: 3px solid var(--mute); border-radius: 3px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.lesson-check.v-shown { border-left-color: var(--good); }
+.lesson-check.v-against { border-left-color: var(--ore); }
+.lesson-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.lesson-claim { font-weight: 600; min-width: 0; }
+.lesson-tag { font: 600 10.5px var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--mute); white-space: nowrap; }
+.v-shown .lesson-tag { color: var(--good); }
+.v-against .lesson-tag { color: var(--ore); }
+.lesson-check .note { margin: 0; }
 .mission .st.lab { font: 500 10px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
 
 .table-scroll { overflow-x: auto; }

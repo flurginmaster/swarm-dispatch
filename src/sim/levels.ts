@@ -103,9 +103,9 @@ export const LEVELS: Level[] = [
     name: 'Shifting Ground',
     concept: 'Stigmergy',
     goal: 'An experiment, with no quota. The canyon road to the ore keeps caving in. Set up a crew, run it until the storm, then read what happened.',
-    brief: 'Nobody talks: the ore was charted before the run, and there is no radio. Diggers go for the biggest rubble pile they can see, carry a load a few cells and drop it, never onto a pile bigger than the pile limit. Every hauler that walks the road wears a path into it.',
+    brief: 'Nobody talks: the ore and the rock were charted before the run, and there is no radio. Diggers take rubble where the rock closes in and carry it out to open ground, such as the two spoil chambers off the canyon, never onto a path the haulers have worn. Left alone, the canyon fills and the short way closes for good.',
     quota: 0,
-    time: 240,
+    time: 720,
     budget: 18,
     size: 'medium',
     roles: ['hauler', 'digger'],
@@ -117,12 +117,12 @@ export const LEVELS: Level[] = [
       question: 'Can a crew that never communicates keep a road open while the ground keeps falling in?',
       look: [
         'How many diggers does it take to keep pace with the cave-ins? What happens just below that number?',
-        'Where does the rubble end up, and how often is the same rubble moved twice?',
-        'What changes when diggers stop keeping off the path the haulers wear?',
+        'Watch the last few minutes, not just the first: which crews hold the road, and which only slow the canyon filling?',
+        'Try the other drop rules. Heaping rubble beside the road is quicker work; where does that rubble end up?',
       ],
     },
     fixed: { comm: 'silent', range: 16, hops: 0, memory: 60, curiosity: 0.1 },
-    defaults: { comm: 'silent', crew: { digger: 4 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 4, avoidPaths: true, drop: 'heap' },
+    defaults: { comm: 'silent', crew: { digger: 6 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 3, avoidPaths: true, drop: 'clear' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -130,8 +130,11 @@ export const LEVELS: Level[] = [
       g.carve(19, 18, 44, 24); // the canyon, where the ground caves in
       g.carve(45, 6, 64, 36); // far chamber
       g.carve(1, 1, 3, 9); g.carve(1, 1, 64, 2); g.carve(62, 1, 64, 5); // the long way round, over the top
+      // Spoil chambers: wide dead ends either side of the canyon, off every hauler's way.
+      g.carve(22, 5, 41, 14); g.carve(29, 15, 33, 17);
+      g.carve(22, 28, 41, 39); g.carve(29, 25, 33, 27);
       g.blob(10, 14, 1); g.blob(12, 28, 1); g.blob(50, 9, 1); g.blob(50, 33, 1);
-      g.dep(54, 12, 2, 60); g.dep(58, 21, 2, 60); g.dep(54, 30, 2, 60);
+      g.dep(54, 12, 2, 150); g.dep(58, 21, 2, 150); g.dep(54, 30, 2, 150);
     },
   },
   {

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
-  ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, clock, debrief, digShares, extraSeeds, replay,
-  routeOpen, starsFor, stats, story, variantsFor,
+  ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
+  judge, lessonFor, replay, routeOpen, runWith, starsFor, stats, story, variantsFor,
 } from '../sim';
-import type { Activity, DigActivity, Moment, Replay, Sim, Variant } from '../sim';
+import type { Activity, DigActivity, Moment, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
 
 interface Props {
@@ -84,6 +84,8 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           </ul>
         </section>
 
+        <Lesson sim={sim} />
+
         <section>
           <h3>{sim.level.route ? 'Ore home, and the short way, over time' : 'Ore home over time'}</h3>
           <OreChart sim={sim} />
@@ -144,6 +146,83 @@ function Tile({ label, value }: { label: string; value: string }) {
       <span>{label}</span>
       <b>{value}</b>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- the lesson
+
+const VERDICT_TAG: Record<Verdict, string> = { shown: 'Shown', against: 'Went the other way', even: 'Too close to call' };
+
+/**
+ * What the mission teaches, and whether this run showed it: the run's opening rules against the other
+ * side of the mission's claim, on the same map and dice, then on new dice. Runs one sim per browser
+ * task so the page stays responsive.
+ */
+function Lesson({ sim }: { sim: Sim }) {
+  const found = useMemo(() => lessonFor(sim), [sim]);
+  const seeds = useMemo(() => extraSeeds(sim), [sim]);
+  const [here, setHere] = useState<PairResult | null>(null);
+  const [more, setMore] = useState<PairResult[]>([]);
+
+  useEffect(() => {
+    setHere(null);
+    setMore([]);
+    if (!found?.side) return;
+    const { lesson, side } = found;
+    let cancelled = false;
+    // Same seed first. The run itself is the player's side, unless rules changed mid-run.
+    const jobs: (() => void)[] = [
+      () => {
+        const mine = sim.changes ? runWith(sim, {}, sim.seed) : sim;
+        setHere(judge(lesson, side, mine, runWith(sim, side.patch, sim.seed)));
+      },
+      ...seeds.map((seed) => () => {
+        const r = judge(lesson, side, runWith(sim, {}, seed), runWith(sim, side.patch, seed));
+        setMore((prev) => [...prev, r]);
+      }),
+    ];
+    let k = 0;
+    const next = () => {
+      if (cancelled || k >= jobs.length) return;
+      jobs[k++]();
+      window.setTimeout(next, 0);
+    };
+    window.setTimeout(next, 30);
+    return () => {
+      cancelled = true;
+    };
+  }, [sim, found, seeds]);
+
+  if (!found) return null;
+  const { lesson, side } = found;
+  const done = more.length === seeds.length;
+  return (
+    <section className="lesson">
+      <h3>What this mission teaches</h3>
+      <p className="lesson-idea">
+        <b>{lesson.concept}.</b> {lesson.idea}
+      </p>
+      {side && lesson.measure && (
+        <div className={`lesson-check${here ? ` v-${here.verdict}` : ''}`}>
+          <div className="lesson-head">
+            <span className="lesson-claim">{lesson.claim}</span>
+            <span className="lesson-tag">{here ? VERDICT_TAG[here.verdict] : 'Checking…'}</span>
+          </div>
+          {here && (
+            <ul className="story">
+              {checkText(lesson, side, here, done ? more : []).map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          )}
+          <p className="note">
+            {done
+              ? `Measured on ${lesson.measure.name}. The comparison changes one rule, so the difference comes from that rule; the ${seeds.length} new-dice pairs show whether this run was typical.`
+              : `Running the comparison: ${(here ? 1 : 0) + more.length} of ${1 + seeds.length} pairs`}
+          </p>
+        </div>
+      )}
+    </section>
   );
 }
 

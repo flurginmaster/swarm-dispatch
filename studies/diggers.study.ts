@@ -52,22 +52,25 @@ test('digger study', () => {
   const rows: [string, string, Knobs][] = [];
   const add = (group: string, label: string, k: Knobs) => rows.push([group, label, k]);
   add('baseline', 'defaults', {});
-  for (const n of [0, 2, 3, 5, 6, 8]) add('diggers', String(n), { cfg: { crew: { digger: n } } });
-  for (const n of [0, 2, 4, 9, 12]) add('collapse', `${n}/min`, { cfg: { collapse: n } });
+  for (const n of [0, 2, 4, 8, 10]) add('diggers', String(n), { cfg: { crew: { digger: n } } });
+  for (const n of [0, 2, 4, 6]) add('collapse', `${n}/min`, { cfg: { collapse: n } });
+  add('collapse', '4/min, 10 diggers', { cfg: { collapse: 4, crew: { digger: 10 } } });
+  for (const drop of ['heap', 'spread', 'carry'] as const) add('drop', drop, { cfg: { drop } });
   add('avoidPaths', 'off', { cfg: { avoidPaths: false } });
-  for (const n of [8, 20, 80, 160]) add('pileLimit', String(n), { cfg: { pileLimit: n } });
-  for (const n of [2, 6, 8]) add('vision', String(n), { role: { vision: n } });
+  for (const n of [2, 8]) add('openRock', String(n), { dig: { openRock: n } });
+  for (const n of [1, 5]) add('spoilHeap', String(n), { dig: { spoilHeap: n } });
+  for (const n of [30, 120]) add('clearMax', String(n), { dig: { clearMax: n } });
+  for (const n of [2, 6]) add('vision', String(n), { role: { vision: n } });
   for (const n of [2, 8]) add('capacity', String(n), { role: { capacity: n } });
   for (const [a, b] of [[3, 4], [6, 8]]) add('speed', `${a}/${b} ticks`, { role: { stride: a, loadedStride: b } });
-  for (const n of [2, 6]) add('dropReach', String(n), { dig: { dropReach: n } });
   add('pick', 'near', { dig: { pick: 'near' } });
   add('remember', 'off', { dig: { remember: false } });
-  for (const n of [1, 8]) add('recall', String(n), { dig: { recall: n } });  add('gather', 'off', { dig: { gather: false } });
-  for (const n of [0, 12, 24]) add('spread', 'pickDense ' + n, { cfg: { drop: 'spread' }, dig: { pickDense: n } });
-  add('carry', 'defaults', { cfg: { drop: 'carry' } });
+  // The older drop rules' own tunables, under those rules.
+  for (const n of [20, 80]) add('heap', 'pileLimit ' + n, { cfg: { drop: 'heap', pileLimit: n } });
+  for (const n of [0, 24]) add('spread', 'pickDense ' + n, { cfg: { drop: 'spread' }, dig: { pickDense: n } });
   add('carry', 'carry 60', { cfg: { drop: 'carry' }, dig: { carryMax: 60 } });
   const lines: string[] = [
-    'group      | setting          | own seed: open, ore        | open  | ore   | fell | moved | churn | on path | piles | carry | canyon | cells | digger time: search/dig/carry/wait',
+    'group      | setting          | own seed: open, end, ore   | open  | end   | ore   | fell | moved | churn | on path | piles | carry | canyon | cells | digger time: search/dig/carry/wait',
   ];
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   for (const [group, label, k] of rows) {
@@ -90,8 +93,9 @@ test('digger study', () => {
       [
         group.padEnd(10),
         label.padEnd(16),
-        `${pct(routeOpen(own)).padStart(4)}, ${own.delivered} ore`.padEnd(26),
-        pct(avg(routeOpen)).padStart(5),
+        `${pct(routeOpen(own)).padStart(4)}, ${pct(routeOpen(own, 1 / 3)).padStart(4)}, ${own.delivered} ore`.padEnd(26),
+        pct(avg((s) => routeOpen(s))).padStart(5),
+        pct(avg((s) => routeOpen(s, 1 / 3))).padStart(5),
         avg((s) => s.delivered).toFixed(1).padStart(5),
         avg((s) => s.trace.fell).toFixed(0).padStart(4),
         moved.toFixed(0).padStart(5),
