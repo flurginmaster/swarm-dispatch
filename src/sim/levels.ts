@@ -1,10 +1,49 @@
 import { UNREACHED } from './grid';
-import type { ComplexityRank, Level, MapBuilder } from './types';
+import type { ComplexityRank, Dimension, Level, MapBuilder } from './types';
 
 /**
- * How complex a mission is, from one idea to many interacting ones. A mission's rank is the highest
- * step any of its layers reaches. Rank 5 is for missions still to come: rival fleets, and agents
- * that switch role (phenotype) when the situation calls for it.
+ * The five dimensions of a mission's complexity profile. What a swarm does comes from the coupling of
+ * its environment, how its agents are built and what they are for; on top of that, it is sensitive to
+ * how connected the agents are and to time. Each mission sits at level 1 to 3 on each one.
+ */
+export const DIMENSIONS: { id: Dimension; name: string; asks: string; levels: [string, string, string] }[] = [
+  {
+    id: 'environment',
+    name: 'Environment',
+    asks: 'What the ground allows and forbids.',
+    levels: ['Open ground that stays put', 'Bottlenecks, distance or an unknown map', 'Ground or ore that changes during the run'],
+  },
+  {
+    id: 'agents',
+    name: 'Agent build',
+    asks: 'What each agent can sense, carry and do, and the rules it follows.',
+    levels: ['Two roles, simple rules', 'Extra rules or roles to tune', 'Roles that depend on each other, or many at once'],
+  },
+  {
+    id: 'purpose',
+    name: 'Purpose',
+    asks: 'What the fleet is for, and how success is judged.',
+    levels: ['One quota from one source', 'A quota spread over sources that run out or move', 'Goals that pull against each other, with no quota'],
+  },
+  {
+    id: 'connectivity',
+    name: 'Connectivity',
+    asks: 'How agents affect each other: signals, shared space, or work left in the ground.',
+    levels: ['One way, used or not', 'Two ways to compare, with a cost', 'Chains of agents, or work that steers work'],
+  },
+  {
+    id: 'time',
+    name: 'Time',
+    asks: 'Delays, and effects that take a while to show.',
+    levels: ['Effects show within seconds', 'News arrives late, or ore runs out', 'Effects build up over minutes'],
+  },
+];
+
+/**
+ * How complex a mission is, from one idea to many interacting ones. A mission's rank follows its
+ * profile on the five DIMENSIONS: missions further along them, taken together, rank higher (a test
+ * keeps the two in order). Rank 5 is for missions still to come: rival fleets, and agents that switch
+ * role (phenotype) when the situation calls for it.
  */
 export const COMPLEXITY: Record<ComplexityRank, { name: string; means: string }> = {
   1: { name: 'Simple', means: 'One idea: a rule to turn on or off, and one effect to watch.' },
@@ -19,7 +58,16 @@ export const LEVELS: Level[] = [
     id: 'first-light',
     name: 'First Light',
     concept: 'Division of labor',
-    complexity: { rank: 1, layers: ['Two roles: scouts find, haulers carry', 'One deposit to find'] },
+    complexity: {
+      rank: 1,
+      profile: {
+        environment: { level: 1, note: 'A small open map with a few rocks.' },
+        agents: { level: 1, note: 'Scouts find, haulers carry.' },
+        purpose: { level: 1, note: '38 ore from one big deposit.' },
+        connectivity: { level: 1, note: 'Silent, or scouts lay trails.' },
+        time: { level: 1, note: 'A short run; finding the deposit early decides it.' },
+      },
+    },
     goal: 'Deliver 38 ore before the storm. One big deposit is out there somewhere in the dark.',
     brief: 'Haulers only see 2 cells. Scouts see 7 but carry nothing. Try silent, then add scouts and trails, and compare.',
     quota: 38,
@@ -36,7 +84,16 @@ export const LEVELS: Level[] = [
     id: 'needle-field',
     name: 'Needle Field',
     concept: 'Persistent signals vs. broadcast',
-    complexity: { rank: 2, layers: ['Two kinds of signal to compare', 'Many small finds'] },
+    complexity: {
+      rank: 2,
+      profile: {
+        environment: { level: 1, note: 'A small open map.' },
+        agents: { level: 1, note: 'Scouts and haulers.' },
+        purpose: { level: 2, note: 'Six small deposits, each soon empty.' },
+        connectivity: { level: 2, note: 'Trails or radio, and radio costs 3 slots.' },
+        time: { level: 2, note: 'A trail forms only once a scout walks home, then fades.' },
+      },
+    },
     goal: 'Deliver 42 ore from six small, scattered deposits.',
     brief: 'Trails are free but need scouts to walk each find home. Radio is instant but costs 3 of your budget. Decide which is worth it.',
     quota: 42,
@@ -53,7 +110,16 @@ export const LEVELS: Level[] = [
     id: 'the-gap',
     name: 'The Gap',
     concept: 'Coordination and deadlock',
-    complexity: { rank: 2, layers: ['Agents in each other\'s way', 'One shared bottleneck'] },
+    complexity: {
+      rank: 2,
+      profile: {
+        environment: { level: 2, note: 'A one-lane tunnel between base and the ore.' },
+        agents: { level: 1, note: 'Scouts and haulers.' },
+        purpose: { level: 1, note: '40 ore, all past the tunnel.' },
+        connectivity: { level: 2, note: 'Shared space: who gives way when two meet.' },
+        time: { level: 1, note: 'A jam shows the moment two agents meet.' },
+      },
+    },
     goal: 'Deliver 40 ore. Everything valuable is on the far side of a one-lane tunnel.',
     brief: 'Two agents meeting head-on in the tunnel both want the same cell. See what each right-of-way rule does about it.',
     quota: 40,
@@ -71,7 +137,16 @@ export const LEVELS: Level[] = [
     id: 'running-dry',
     name: 'Running Dry',
     concept: 'Adapting to change',
-    complexity: { rank: 3, layers: ['Ore runs out, new ore surfaces', 'News has to keep up with the change'] },
+    complexity: {
+      rank: 3,
+      profile: {
+        environment: { level: 3, note: 'Ore runs out, and new ore surfaces unannounced.' },
+        agents: { level: 1, note: 'Scouts and haulers.' },
+        purpose: { level: 2, note: '76 ore, more than the nearby deposits hold.' },
+        connectivity: { level: 2, note: 'Trails or radio, racing to report new finds.' },
+        time: { level: 2, note: 'News has to keep up with the change.' },
+      },
+    },
     goal: 'Deliver 76 ore. Nearby deposits are small and will run out.',
     brief: 'Two new deposits surface later, far apart, and nobody tells the fleet. A trail only forms once a scout walks a find home. How fast does news of a new find need to travel?',
     quota: 76,
@@ -92,7 +167,16 @@ export const LEVELS: Level[] = [
     id: 'echo-canyon',
     name: 'Echo Canyon',
     concept: 'Networks and relays',
-    complexity: { rank: 3, layers: ['Radio with a limited range', 'Agents passing on what they heard'] },
+    complexity: {
+      rank: 3,
+      profile: {
+        environment: { level: 2, note: 'A winding canyon, far past radio range of base.' },
+        agents: { level: 2, note: 'Agents may repeat news they only heard.' },
+        purpose: { level: 1, note: '64 ore, mostly in the far chambers.' },
+        connectivity: { level: 3, note: 'Radio relayed from agent to agent.' },
+        time: { level: 2, note: 'Each hop adds delay before news reaches base.' },
+      },
+    },
     goal: 'Deliver 64 ore. The rich deposits lie deep in a winding canyon, far beyond radio range of base.',
     brief: 'A radio only reaches so far, and by default nobody repeats news they only heard. Let agents pass it on with relay hops, and watch how far one sighting travels.',
     quota: 64,
@@ -120,7 +204,16 @@ export const LEVELS: Level[] = [
     id: 'shifting-ground',
     name: 'Shifting Ground',
     concept: 'Stigmergy',
-    complexity: { rank: 4, layers: ['Agents reshape the ground', 'Two roles that rely on each other\'s work', 'Effects that build up over minutes'] },
+    complexity: {
+      rank: 4,
+      profile: {
+        environment: { level: 3, note: 'The canyon road keeps caving in.' },
+        agents: { level: 3, note: 'Diggers keep the road open; haulers wear the paths diggers avoid.' },
+        purpose: { level: 3, note: 'No quota: the road, the ore and the crew\'s cost pull apart.' },
+        connectivity: { level: 3, note: 'Nobody signals; work left in the ground steers the next work.' },
+        time: { level: 3, note: 'Twelve minutes, and the canyon fills slowly.' },
+      },
+    },
     goal: 'An experiment, with no quota. The canyon road to the ore keeps caving in. Set up a crew, run it until the storm, then read what happened.',
     brief: 'Nobody talks: the ore and the rock were charted before the run, and there is no radio. Diggers take rubble where the rock closes in and carry it out to open ground, such as the two spoil chambers off the canyon, never onto a path the haulers have worn. Left alone, the canyon fills and the short way closes for good.',
     quota: 0,
@@ -160,7 +253,16 @@ export const LEVELS: Level[] = [
     id: 'free-play',
     name: 'Free Play',
     concept: 'Emergence',
-    complexity: { rank: 3, layers: ['A new map every time', 'Every rule from the earlier missions'] },
+    complexity: {
+      rank: 3,
+      profile: {
+        environment: { level: 2, note: 'A new random map every time.' },
+        agents: { level: 2, note: 'Every rule from the earlier missions.' },
+        purpose: { level: 2, note: 'About half the ore, wherever it lies.' },
+        connectivity: { level: 2, note: 'Silent, trails or radio.' },
+        time: { level: 1, note: 'A short run.' },
+      },
+    },
     random: true,
     goal: 'A new random map every time. Deliver about half of all the ore out there.',
     brief: 'No scripted lesson. Find the rule set that works on any map, not just one.',
@@ -174,7 +276,16 @@ export const LEVELS: Level[] = [
     id: 'sandbox',
     name: 'Sandbox',
     concept: 'Emergence at scale',
-    complexity: { rank: 4, layers: ['52 agents on a map four times the size', 'Beacons that plant and relay', 'Every rule at once'] },
+    complexity: {
+      rank: 4,
+      profile: {
+        environment: { level: 2, note: 'A random map four times the size.' },
+        agents: { level: 3, note: '52 agents, with beacons that plant and relay.' },
+        purpose: { level: 2, note: 'About half the ore on a big map.' },
+        connectivity: { level: 3, note: 'Trails or radio, relayed through beacons, in crowds.' },
+        time: { level: 2, note: 'Long trips, so news and loads arrive late.' },
+      },
+    },
     random: true,
     size: 'large',
     goal: 'A random map four times the size, with a fleet to match. Deliver about half of all the ore.',

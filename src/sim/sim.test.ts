@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LEVELS, levelSeed } from './levels';
+import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES } from './grid';
 import { ROLES } from './roles';
 import {
@@ -569,12 +569,20 @@ describe('lessons', () => {
     for (const level of LEVELS) expect(LESSONS[level.id]?.idea.length).toBeGreaterThan(40);
   });
 
-  it('every mission has a complexity rank and says what makes it so', () => {
+  it('every mission has a complexity rank and a profile on all five dimensions', () => {
     for (const level of LEVELS) {
       expect(level.complexity.rank, level.id).toBeGreaterThanOrEqual(1);
       expect(level.complexity.rank, level.id).toBeLessThanOrEqual(5);
-      expect(level.complexity.layers.length, level.id).toBeGreaterThan(0);
+      for (const d of DIMENSIONS) expect(level.complexity.profile[d.id]?.note.length, `${level.id} ${d.id}`).toBeGreaterThan(5);
     }
+  });
+
+  it('ranks missions in the order of their profiles', () => {
+    // Every mission of a higher rank goes further along the five dimensions, taken together, than any of a lower rank.
+    const total = (l: (typeof LEVELS)[number]) => DIMENSIONS.reduce((n, d) => n + l.complexity.profile[d.id].level, 0);
+    for (const a of LEVELS)
+      for (const b of LEVELS)
+        if (a.complexity.rank < b.complexity.rank) expect(total(a), `${a.id} < ${b.id}`).toBeLessThan(total(b));
   });
 
   it('only Shifting Ground talks about stigmergy', () => {

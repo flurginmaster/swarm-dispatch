@@ -22,7 +22,24 @@ On the map, an empty hauler turns violet while it heads out on a lead (a trail o
 
 Trails and radio are signals: they exist to inform. Stigmergy, in this game, is narrower: work changes the environment, and the changed environment steers later work. See [docs/ontology.md](docs/ontology.md).
 
-The Introduction button, left of Mission 1, opens a sheet on the agents, the ways they affect each other, and what each mission teaches. It opens by itself on a first visit. Each mission has a complexity rank from 1 (Simple) to 5 (Advanced), set with the layers that earn it in `src/sim/levels.ts` (`COMPLEXITY`). Rank 5 is kept for missions still to come: rival fleets, and agents that switch role.
+The Introduction button, left of Mission 1, opens a sheet on the agents, what shapes a swarm, the ways agents affect each other, patterns to watch for, and what each mission teaches. It opens by itself on the first visit.
+
+**Complexity profiles.** Each mission is rated from 1 to 3 on five dimensions (`DIMENSIONS` in `src/sim/levels.ts`):
+- the trifecta of **environment**, **agent build** and **purpose**;
+- **connectivity**;
+- **time**.
+
+Each rating comes with a note on what puts the mission there.
+
+**Complexity rank.** Each mission also has a rank from 1 (Simple) to 5 (Advanced), defined in `COMPLEXITY`. The rank follows the profile, and a test keeps the two in order. Rank 5 is kept for missions still to come: rival fleets, and agents that switch role.
+
+**Patterns to watch for.** This section names recurring System Dynamics patterns and the missions that show them:
+- crowding;
+- late news;
+- herding;
+- a tipping point;
+- a fix that moves the problem;
+- gridlock.
 
 | Mission | Complexity | Idea it teaches |
 | --- | --- | --- |

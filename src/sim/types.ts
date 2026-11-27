@@ -182,12 +182,24 @@ export interface MapBuilder {
 
 export type ComplexityRank = 1 | 2 | 3 | 4 | 5;
 
+/**
+ * The five things that shape what a swarm does: the trifecta of environment, agent build and purpose,
+ * plus how connected the agents are and how the run unfolds in time.
+ */
+export type Dimension = 'environment' | 'agents' | 'purpose' | 'connectivity' | 'time';
+
+/** How far a mission goes on one dimension (1 to 3), and what puts it there. */
+export interface ProfileStep {
+  level: 1 | 2 | 3;
+  note: string;
+}
+
 export interface Level {
   id: string;
   name: string;
   concept: string;
-  /** How complex the mission is on the COMPLEXITY scale, and the things in play that make it so. */
-  complexity: { rank: ComplexityRank; layers: string[] };
+  /** How complex the mission is on the COMPLEXITY scale, and its profile on the five DIMENSIONS that make it so. */
+  complexity: { rank: ComplexityRank; profile: Record<Dimension, ProfileStep> };
   goal: string;
   brief: string;
   /** 0 means 55% of all ore on the map, including later events. */
