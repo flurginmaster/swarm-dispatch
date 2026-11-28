@@ -150,6 +150,7 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     terrainV: 0,
     passable: grid.size,
     waitTicks: 0,
+    detours: 0,
     agentTicks: 0,
     stuck: 0,
     peakStuck: 0,
@@ -351,6 +352,7 @@ function spawn(s: Sim, role: Role): Agent {
     post: role === 'beacon' ? { ...s.base } : null, onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
     worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s), synced: -1,
+    headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null,
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * s.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
@@ -1583,8 +1585,112 @@ function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
   }
 }
 
-/** Step downhill on a distance field. Returns 'none' when no neighbor is lower. */
-function navStep(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'none' {
+/**
+ * Shuffle right of way: an agent that is sidestepping around others without getting any nearer its
+ * goal gives up on that path after a while, and plans another way round the agents it sees jamming it.
+ * Exported so studies can change it; the game never does at run time. See docs/ontology.md.
+ */
+export const SHUFFLE = {
+  /** Ticks without coming nearer its goal before it gives up on the path. 0 never gives up. */
+  giveUp: 3 * TPS,
+  /** How far ahead, in cells (and never past what it sees), it counts agents as part of the jam. */
+  reach: 3,
+  /** How long it keeps to the way round, in ticks, unless it arrives or changes goal first. */
+  hold: 20 * TPS,
+  /** It takes the way round only if it is at most this many times as long as the jammed one, plus slack cells. */
+  stretch: 2,
+  slack: 12,
+};
+
+/** The route to follow toward the goal of `base`: the way round a jam, while that holds, or `base` itself. */
+function routeFor(s: Sim, a: Agent, base: Int16Array): Int16Array {
+  const d = a.detour;
+  if (!d) return base;
+  if (d.base === base && s.tick < d.until && d.f[s.grid.idx(a.x, a.y)] !== UNREACHED) return d.f;
+  a.detour = null;
+  return base;
+}
+
+/**
+ * Keep track of headway along the route being followed. On Shuffle, an agent that has come no nearer
+ * its goal for SHUFFLE.giveUp looks for another way.
+ */
+function headway(s: Sim, a: Agent, route: Int16Array, base: Int16Array) {
+  const h = a.headway;
+  const v = route[s.grid.idx(a.x, a.y)];
+  // A new route, or back on the road after doing something else: start counting again.
+  const fresh = h.route !== route || s.tick - h.seen > TPS;
+  h.seen = s.tick;
+  if (fresh || v < h.best) {
+    h.route = route;
+    h.best = v;
+    h.at = s.tick;
+    return;
+  }
+  if (s.cfg.policy !== 1 || !SHUFFLE.giveUp || s.tick - h.at < SHUFFLE.giveUp) return;
+  h.at = s.tick; // whether or not it finds a way round, it judges again only after another wait
+  seekDetour(s, a, base);
+}
+
+/**
+ * Plan a way to the goal of `base` that avoids the cells of the agents it sees ahead of it (nearer
+ * the goal), on its own map. It takes it only if it is not much longer than the jammed way.
+ */
+function seekDetour(s: Sim, a: Agent, base: Int16Array) {
+  const { grid } = s;
+  const here = grid.idx(a.x, a.y);
+  const cur = base[here];
+  const R = Math.min(SHUFFLE.reach, vision(a));
+  const jam = a.detour?.base === base ? [...a.detour.jam] : [];
+  for (let dy = -R; dy <= R; dy++) {
+    for (let dx = -R; dx <= R; dx++) {
+      const x = a.x + dx;
+      const y = a.y + dy;
+      if (!grid.inBounds(x, y)) continue;
+      const j = grid.idx(x, y);
+      if (j === here || s.free[j] || !s.occ[j] || s.occ[j] === a.id || base[j] >= cur) continue;
+      if (!jam.includes(j)) jam.push(j);
+    }
+  }
+  if (!jam.length) return;
+  const goal = base.indexOf(0);
+  if (goal < 0) return;
+  // Its own map's steps, with every step into a jammed cell taken out.
+  const moves = mind(s).moves.slice();
+  for (const j of jam) {
+    const x = j % grid.w;
+    const y = (j / grid.w) | 0;
+    for (let k = 0; k < 8; k++) {
+      const [dx, dy] = DIRS[k];
+      const px = x - dx;
+      const py = y - dy;
+      if (grid.inBounds(px, py)) moves[grid.idx(px, py)] &= ~(1 << k);
+    }
+  }
+  const f = grid.bfsMoves(moves, goal % grid.w, (goal / grid.w) | 0);
+  const v = f[here];
+  if (v === UNREACHED || v > cur * SHUFFLE.stretch + SHUFFLE.slack) return;
+  a.detour = { base, f, jam, until: s.tick + SHUFFLE.hold };
+  s.detours++;
+}
+
+/**
+ * Step downhill on a distance field. Returns 'none' when no neighbor is lower. On Shuffle, it may
+ * follow a way round a jam instead (routeFor).
+ */
+function navStep(s: Sim, a: Agent, base: Int16Array): 'moved' | 'blocked' | 'none' {
+  const field = routeFor(s, a, base);
+  const res = stepOn(s, a, field);
+  if (res === 'none' && field !== base) {
+    // The way round leads nowhere now (rock found on it, or it was pushed off it): back to the road.
+    a.detour = null;
+    return navStep(s, a, base);
+  }
+  if (res !== 'none') headway(s, a, field, base);
+  return res;
+}
+
+function stepOn(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'none' {
   const cur = field[s.grid.idx(a.x, a.y)];
   const c: { dx: number; dy: number; v: number; r: number }[] = [];
   for (const [dx, dy] of DIRS) {
@@ -2357,6 +2463,8 @@ export function debrief(s: Sim): string[] {
     tips.push('Stubborn agents facing each other never back down. That is a deadlock. Try Priority.');
   else if (waitFrac > 0.2)
     tips.push(`Agents spent ${Math.round(waitFrac * 100)}% of their time waiting on each other. Another right-of-way rule may move them faster.`);
+  if (c.policy === 1 && s.detours >= 5)
+    tips.push(`Agents gave up on a jammed path and took another way ${s.detours} times. Where there is no other way, they still have to shuffle through.`);
   if (s.level.board && s.over === 'lose') {
     const p = s.picture!;
     if (!board)

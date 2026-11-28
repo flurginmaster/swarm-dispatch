@@ -146,6 +146,14 @@ export interface Deposit extends DepositSpec {
   announced: boolean;
 }
 
+/** A route around agents an agent saw jamming its path, planned on its own map. */
+export interface Detour {
+  base: Int16Array;
+  f: Int16Array;
+  jam: number[];
+  until: number;
+}
+
 export interface Agent {
   id: number;
   role: Role;
@@ -166,6 +174,14 @@ export interface Agent {
   /** The deposit this hauler has said on the radio it is heading to. */
   claim: Deposit | null;
   blocked: number;
+  /**
+   * Headway along the route it is following: the route, the nearest it has come to the goal on it, and
+   * when it last came nearer. On Shuffle right of way, an agent that makes no headway for long enough
+   * gives up on that path (SHUFFLE in sim.ts).
+   */
+  headway: { route: Int16Array | null; best: number; at: number; seen: number };
+  /** A way around a jam it gave up on: the route it replaces, the route around, the cells it avoids, and until when. */
+  detour: Detour | null;
   /** Turns without finding a way outward, for beacons. */
   idle: number;
   /** For beacons: the last planted beacon (or the base) it walked past, which it measures spacing from. */
@@ -489,6 +505,8 @@ export interface Sim {
   agentTicks: number;
   stuck: number;
   peakStuck: number;
+  /** Times an agent on Shuffle gave up on a jammed path and took another way. */
+  detours: number;
   limit: number;
   quota: number;
   nextId: number;

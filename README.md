@@ -9,7 +9,7 @@ A fleet of scouts and haulers works a fogged grid to bring ore back to base befo
 - **Radio range and relay hops:** how far a broadcast carries, and how many times agents may pass on news they only heard.
 - **Beacons and spacing:** beacons walk out toward the farthest news, plant themselves a set distance past the last beacon they passed, and relay everything they hear.
 - **Trail memory and curiosity:** how long scent lasts, and how often a hauler ignores a lead.
-- **Right of way:** Stubborn, Shuffle or Priority, for when agents block each other.
+- **Right of way:** for when agents block each other. **Stubborn** agents wait. **Shuffle** agents step aside at random, and one that has come no nearer its goal for 3 s gives up on that path and plans another way round the agents it sees ahead. **Priority** lets the higher rank (loaded haulers first) swap past.
 - **Board at base,** on Common Picture: no board, a board agents read and write only at base, or a live link that reaches agents near base (costs 3 fleet slots).
 - **Who digs,** on All Hands: every agent is a worker. Set the threshold its urge to dig must pass, how far apart the workers' own thresholds lie, and how far the urge must fade before a digger goes back to hauling.
 - **Diggers, the drop rule, worn paths and cave-ins,** on Shifting Ground: diggers (slow, see 4 cells, carry 4 units) work the biggest pile in sight and take from its thinnest cell. The drop rule sets where a load goes. **Clear out** (the default) takes only rubble where the rock closes in and carries it to open ground, such as the spoil chambers off the canyon, where spoil heaps may pile high. The older rules drop a load a few cells away, never onto or next to a pile bigger than the pile limit: heaped on the biggest pile nearby, spread where rubble is thinnest, or carried off until the rubble around thins out. Diggers can also keep off ground haulers have worn into a path. You also set how often the canyon caves in.
@@ -82,6 +82,7 @@ npm run preview    # serve the production build
 npm run study:diggers  # balance study for the Shifting Ground experiment (a few minutes)
 npm run study:variation  # what changes when agents differ in speed and capacity (several minutes)
 npx vitest run --config studies/vitest.config.ts studies/picture.study.ts  # Common Picture: every board link and comm across seeds
+npx vitest run --config studies/vitest.config.ts studies/shuffle.study.ts  # every mission on Shuffle right of way (GIVE_UP=0 turns giving up off)
 npm run study:switching  # All Hands: threshold, spread, gap and radio across seeds (GRID=spread,gap,threshold,radio,both,fair)
 ```
 
@@ -98,24 +99,39 @@ npm run ship -- --skip-checks # skip the local test and build
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm test` and `npm run build` on every pull request and every push to main. When a pull request carries the `automerge` label and both pass, CI squash-merges it and deletes the branch. To stop a merge, remove the label before CI finishes. The repository is private on GitHub's free plan, so GitHub's own auto-merge and branch protection are not available; nothing stops a direct push to main or a manual merge of a failing PR.
 
-## Project layout
+## Architecture
 
 ```
 src/
-  sim/          pure simulation, no DOM: runs in the browser and in Node tests
-    grid.ts       map sizes, the Grid class (indexing, legal steps, path fields), seeded RNG
-    roles.ts      agent types as data: vision, capacity, speed, cost, rank
-    levels.ts     mission definitions and the scalable random-map generator
-    sim.ts        agents, communication, right-of-way rules, scoring
-    sim.test.ts   determinism, invariants and per-mission balance checks
-  game/         React hook that owns the sim loop, plus storage and formatting
-  render/       canvas drawing, camera math, cached terrain layer and minimap
-  components/   UI panels
-studies/        slow balance studies, run on demand (not part of npm test)
-docs/           the communication ontology and balance notes
+  sim/            the simulation: pure TypeScript, no DOM, runs in the browser and in Node
+    types.ts        every data shape: Sim, Agent, Mind, Deposit, Level, Config, Picture
+    grid.ts         map sizes, the Grid class (indexing, legal steps, BFS distance fields), seeded RNG
+    roles.ts        agent types as data: vision, capacity, speed, cost, rank
+    levels.ts       missions: maps, defaults, quotas, complexity profiles (DIMENSIONS, COMPLEXITY)
+    sim.ts          createSim and step: agents, minds, signals, the board, right of way, digging, scoring, debrief
+    lessons.ts      what each mission teaches, and the check of a run against the other side of its claim
+    report.ts       the run report's story, deposit table and "Same map, one change" variants
+    sim.test.ts     determinism, invariants, and each mission's lesson over many seeds
+  game/           useGame (the React hook that owns the sim loop and settings), storage, formatting
+  render/         canvas drawing (drawMap), camera math, cached terrain layer and minimap
+  components/     the UI: mission bar, HUD, map, settings panels, chatter log, Introduction, run report, charts
+studies/          slow balance studies, run on demand (not part of npm test)
+docs/             the ontology, design notes per mission, balance studies, the lesson evidence table
+scripts/ship.mjs  push, open a PR and label it for CI to merge
+.github/          CI: tests and build on every PR, merge on the automerge label
 ```
 
-The simulation is deterministic for a given seed, so every retry of a scripted mission is on the same map, and the tests can assert each mission's lesson (for example, Stubborn deadlocks in The Gap and Priority wins).
+**One step of the simulation.** `step(s)` advances the run by one tick (10 per second). The world changes first: new deposits surface, scent fades, the canyon caves in, rockfalls land, worn paths fade. Then signals go out: radio repeats, and board syncs on a live link. Then every agent whose cooldown has run out takes a turn, in shuffled order: it looks around and updates its own map, syncs with the board if it stands at base, and acts. An action is a small state machine per role (`actScout`, `actHauler`, `actBeacon`, `actDigger`); a worker on All Hands first decides whether to switch between hauling and digging (`switchTask`). Last, the run is scored and the trace the run report draws from is sampled. Runs are deterministic for a seed: all chance goes through the run's seeded RNG.
+
+**What each agent knows.** Each agent has its own world model (`Agent.mind` and `Agent.known`): what it was told before the run (a survey, where a mission offers one), what it has seen itself, and what reached it by a signal the mission offers: trails, radio (including map snapshots), or on Common Picture the board at base. Routes are distance fields planned over the agent's own map and replanned when that map changes. Decisions read only the acting agent's map (`mind(s)` throws outside its turn); the fleet-wide `s.seen` is only for drawing the player's fog. Second-hand news counts for less than the agent's own eyes and ages: rubble it only heard of is doubted after 45 s. See [docs/world-models.md](docs/world-models.md).
+
+**Signals and stigmergy.** Trails, radio, beacons and the board are signals: they exist to inform. Stigmergy is only work that changes the environment so that it steers later work: deposits running out, diggers moving rubble, the paths haulers wear, and digging that opens the road. [docs/ontology.md](docs/ontology.md) classifies every mechanism.
+
+**From settings to a run.** The panels edit `Settings`; `withDefaults` merges them over the mission's defaults into a `Config`, and `createSim(level, config, seed)` builds the run. Changing rules before Start rebuilds the run from its seed, so the run report can replay the same map and dice with one rule changed (`variantsFor` in report.ts) and check the mission's claim (`judge` in lessons.ts).
+
+**Rendering.** `useGame` steps the sim on animation frames (at the chosen speed) and re-renders the panels a few times a second. `MapCanvas` draws through `drawMap`, which caches the terrain layer and redraws it only when `s.terrainV` changes.
+
+The tests assert each mission's lesson over many seeds (for example, Stubborn deadlocks in The Gap and Priority wins), so a change that breaks what a mission teaches fails `npm test`. Balance claims are checked over many seeds and on the mission's own seed (`levelSeed`), never on one run.
 
 ## Stack
 
