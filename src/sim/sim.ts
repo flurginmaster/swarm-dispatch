@@ -2788,8 +2788,26 @@ export function step(s: Sim) {
   }
 }
 
+/** What a run with several fleets suggests trying next: how the ore split, and what to compare. */
+function fleetObservations(s: Sim): string[] {
+  const total = s.fleets.reduce((n, f) => n + f.delivered, 0);
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const out: string[] = [];
+  if (!total) return ['No fleet brought any ore home. Add haulers, or scouts to find the deposits.'];
+  out.push(`Of ${total} ore brought home, ${s.fleets.map((f) => `fleet ${fleetLetter(f.id)} took ${pct(f.delivered / total)}`).join(' and ')}.`);
+  const same = s.fleets.every((f) => JSON.stringify(f.startCfg) === JSON.stringify(s.fleets[0].startCfg));
+  if (same)
+    out.push('Both fleets started on the same rules, so any gap between them came from the dice and where their bases sit. Give one fleet a different rule and see whether it pulls ahead.');
+  else
+    out.push('The fleets started on different rules. Set them the same and run again: if the split stays where it was, the rules were not what made the difference.');
+  if (s.deposits.every((d) => d.amt <= 0))
+    out.push('Every deposit ran dry before the storm. Once the field is mined out, a faster fleet cannot pull further ahead, so look at who got there first: the ore chart in this report shows when each fleet\'s line flattens.');
+  return out;
+}
+
 /** What an experiment run suggests trying next. Not hints toward a win: there is none. */
 function observations(s: Sim): string[] {
+  if (s.fleets.length > 1) return fleetObservations(s);
   const c = player(s).cfg;
   const tr = s.trace;
   const diggers = c.crew.digger ?? 0;

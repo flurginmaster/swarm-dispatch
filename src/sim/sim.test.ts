@@ -994,6 +994,24 @@ describe('Fleets', () => {
     expect([r.over, r.delivered, r.tick, r.series]).toEqual([s.over, player(s).delivered, s.tick, s.trace.delivered]);
   });
 
+  it('observes how the ore split, not the road and diggers it does not have', () => {
+    const s = runToEnd(two({ comm: 'trails' }, { comm: 'radio' }));
+    const tips = debrief(s).join(' ');
+    expect(tips).toMatch(/fleet A took \d+% and fleet B took \d+%/);
+    expect(tips).not.toMatch(/digger|cave-in|short way/i);
+    expect(story(s)[0]).toMatch(/for fleet A and \d+ for fleet B/);
+  });
+
+  it("measures a replay by the player's share of all ore", () => {
+    const s = runToEnd(two({ comm: 'trails' }, { comm: 'radio' }));
+    const r = replayMine(s);
+    const total = s.fleets.reduce((n, f) => n + f.delivered, 0);
+    expect(total).toBeGreaterThan(0);
+    expect(r.share).toBeCloseTo(player(s).delivered / total, 9);
+    expect(r.share).toBeGreaterThan(0.1);
+    expect(r.share).toBeLessThan(0.9);
+  });
+
   it('is fair: on the same rules, neither base has the better of the map', () => {
     let a = 0;
     let b = 0;
