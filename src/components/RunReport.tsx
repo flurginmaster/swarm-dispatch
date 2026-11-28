@@ -37,6 +37,8 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
   const tips = useMemo(() => debrief(sim), [sim]);
   // The player's own rules on new dice, from the one-change replays, drawn behind this run's ore line.
   const [others, setOthers] = useState<Replay[]>([]);
+  // On a task-switching mission both activity charts are the same workers, on one scale.
+  const workers = sim.agents.filter((a) => a.worker).length;
 
   return (
     <div className="report-wrap" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -105,15 +107,15 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
         )}
 
         <section>
-          <h3>Where the haulers' time went</h3>
-          <ActivityTimeline sim={sim} series={sim.trace.haulerSeries} keys={HAULER_KEYS} slot={ACTIVITY_SLOT} label={ACTIVITY_LABEL} who="haulers" />
+          <h3>{workers ? "Where the workers' time went, while hauling" : "Where the haulers' time went"}</h3>
+          <ActivityTimeline sim={sim} series={sim.trace.haulerSeries} keys={HAULER_KEYS} slot={ACTIVITY_SLOT} label={ACTIVITY_LABEL} who={workers ? 'workers' : 'haulers'} total={workers || undefined} />
           <ActivityBar sim={sim} />
         </section>
 
         {digShares(sim).length > 0 && (
           <section>
-            <h3>Where the diggers' time went</h3>
-            <ActivityTimeline sim={sim} series={sim.trace.diggerSeries} keys={DIGGER_KEYS} slot={DIG_SLOT} label={DIG_ACTIVITY_LABEL} who="diggers" />
+            <h3>{workers ? "Where the workers' time went, while digging" : "Where the diggers' time went"}</h3>
+            <ActivityTimeline sim={sim} series={sim.trace.diggerSeries} keys={DIGGER_KEYS} slot={DIG_SLOT} label={DIG_ACTIVITY_LABEL} who={workers ? 'workers' : 'diggers'} total={workers || undefined} />
             <DigBar sim={sim} />
           </section>
         )}
@@ -449,7 +451,7 @@ function StackBar<K extends string>({
 
 function DepositTable({ sim }: { sim: Sim }) {
   const when = (t: number) => (t >= 0 ? clock(t) : '—');
-  const HOW = { radio: 'radio', trail: 'trail', 'saw it': 'saw it', survey: 'survey', '': '' };
+  const HOW = { radio: 'radio', trail: 'trail', 'saw it': 'saw it', survey: 'survey', board: 'board', '': '' };
   return (
     <div className="table-scroll">
       <table className="deps">

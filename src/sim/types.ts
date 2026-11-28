@@ -2,6 +2,11 @@ import type { Grid, MapSize } from './grid';
 
 export type Role = 'scout' | 'hauler' | 'beacon' | 'digger';
 export type Comm = 'silent' | 'trails' | 'radio';
+/**
+ * The link to the board in Common Picture: none, only when an agent is at base, or live while it is
+ * within the link's reach of base.
+ */
+export type Board = 'none' | 'base' | 'live';
 /** 0 = Stubborn, 1 = Shuffle, 2 = Priority */
 export type Policy = 0 | 1 | 2;
 export type AgentState = 'explore' | 'verify' | 'recruit' | 'seek' | 'mining' | 'return' | 'deploy' | 'planted' | 'forage' | 'dig' | 'dump';
@@ -45,6 +50,8 @@ export interface Config {
   spread: number;
   /** 0..1: how far below its threshold the urge must fall before a digging worker goes back to hauling. 0 means at once. */
   gap: number;
+  /** Missions with a board (Common Picture): when agents sync with it. Ignored elsewhere. */
+  board: Board;
 }
 
 export type DropRule = 'heap' | 'spread' | 'carry' | 'clear';
@@ -74,13 +81,47 @@ export interface Ping {
   t: number;
 }
 
-/** A distance field toward one goal, planned over the ground the fleet has seen. */
+/** A distance field toward one goal, planned over one agent's own map. */
 export interface Field {
   f: Int16Array;
   /** Map version it was planned on. */
   v: number;
   /** Tick it was planned. */
   t: number;
+}
+
+/**
+ * One agent's own map: what it knows of rock and rubble, from the survey (on surveyed missions), from what it
+ * has seen itself, and from what it has heard on the radio. It plans every route on this, and judges where it
+ * has already looked by it. There is no map shared by the fleet: agents learn from each other only by signals.
+ */
+export interface Mind {
+  /** Where it believes the way is blocked: 1 by rock, 2 by rubble, 0 open (or not known). */
+  knownRock: Uint8Array;
+  /** Tick it last learned the state of each cell, so older news never overwrites newer. */
+  knownAt: Int32Array;
+  /**
+   * How each cell's state reached it: 0 by its own eyes (or the survey), otherwise how many agents it
+   * passed through on the radio (1 from the one who saw it).
+   */
+  heard: Uint8Array;
+  /** Cells it learned something about since it last spoke, to pass on in its next snapshot. */
+  fresh: Set<number>;
+  /** Cells it believes rubble blocks, with when it last had word of each, so it can come to doubt them. */
+  rubble: Map<number, number>;
+  /** Agents within radio range when it last spoke, so it knows who is newly met. */
+  met: Set<number>;
+  /** Tick of its next check for rubble it no longer trusts. */
+  doubtAt: number;
+  moves: Uint8Array;
+  mapV: number;
+  home: Field | null;
+  routes: Map<number, Field>;
+  sites: Map<number, Field>;
+  /** Cells it has seen change state itself lately, with when, which it repeats on the radio. */
+  news: Map<number, number>;
+  /** 1 where it has seen the cell itself. */
+  seen: Uint8Array;
 }
 
 export interface DepositSpec {
@@ -103,7 +144,6 @@ export interface Deposit extends DepositSpec {
   seen: boolean;
   /** Its first radio report has been logged. */
   announced: boolean;
-  field: Field | null;
 }
 
 export interface Agent {
@@ -159,14 +199,35 @@ export interface Agent {
   limit: number;
   /** A worker that switches between hauling and digging (missions with `switching`). Its role is the task it is on now. */
   worker: boolean;
-  /** Workers: the urge to dig, built up from rubble in the way it notices and from being cut off from the ore. */
+  /** Workers: the urge to dig, built up while it is cut off from the ore, or from home. */
   drive: number;
   /** Workers: where its own threshold lies, from -1 (lowest, quickest to dig) to 1, scaled by Config.spread. */
   temper: number;
   /** Workers: hauling, but no ore it knows of can be reached. */
   cut: boolean;
-  /** Workers: rubble in the way it saw on its last turn, which it radios when the fleet has radio. */
+  /** Workers: the tick it was last found cut off after being clear, or -1 while it is not cut off. */
+  cutSince: number;
+  /** Workers: rubble in the way it saw on its last turn. */
   sees: number;
+  /** Its own map. Every route it plans, and every judgement of where it has looked, is made on this. */
+  mind: Mind;
+  /** Tick it last synced with the board (Common Picture), or -1. */
+  synced: number;
+}
+
+/**
+ * The board in Common Picture: a central store at base. Agents upload what they know to it, and download
+ * its picture, only while linked to it. It is a signal through a store, not the task environment.
+ */
+export interface Picture {
+  /** What it says of each cell (0 open, 1 rock, 2 rubble), and the tick that knowledge dates from (0 for none). */
+  rock: Uint8Array;
+  at: Int32Array;
+  /** What it says of each deposit. */
+  known: Map<Deposit, Report>;
+  /** Syncs so far, and the age of the agent's picture when it synced, summed: how stale the fleet's picture ran. */
+  syncs: number;
+  staleness: number;
 }
 
 export interface LogEntry {
@@ -199,12 +260,40 @@ export interface MapBuilder {
   reach(): Int16Array;
 }
 
+/**
+ * One rockfall in a run: at tick `t` a group of cells across the canyon, around columns x0 to x1 with
+ * ragged edges, fills with `units` of rubble each. One that closes the road fills every row; one that
+ * does not leaves rows gap0 to gap1 open.
+ */
 export interface Rockfall {
   t: number;
   x0: number;
   y0: number;
   x1: number;
   y1: number;
+  units: number;
+  closes: boolean;
+  gap0: number;
+  gap1: number;
+}
+
+/**
+ * How a mission's rockfalls come down. Each run draws its own: when (seconds), where along the canyon,
+ * and whether each one closes the road.
+ */
+export interface Rockfalls {
+  /** Stretches of road (first and last column) a fall's core may land on: none where a side passage would lead round it. */
+  spans: [number, number][];
+  /** The rows across the road, top and bottom. */
+  rows: [number, number];
+  /** When the first comes down, in seconds: between these two. */
+  first: [number, number];
+  /** Seconds from one to the next: between these two. */
+  every: [number, number];
+  /** The chance the first closes the road, and the chance each later one does. */
+  closeFirst: number;
+  close: number;
+  /** Rubble per cell. */
   units: number;
 }
 
@@ -253,8 +342,12 @@ export interface Level {
   route?: { x: number; y: number; open: number };
   /** Haulers are workers that switch to digging, and back, as the urge to dig crosses their threshold. */
   switching?: boolean;
-  /** Rockfalls at set ticks: every open cell in the box (x0, y0, x1, y1) fills with `units` of rubble, closing the way. */
-  falls?: Rockfall[];
+  /** Fleet slots radio takes on this mission, if not the usual RADIO_COST. */
+  radioCost?: number;
+  /** Rockfalls: groups of cells across the road that come down at once, drawn afresh for each run. */
+  rockfalls?: Rockfalls;
+  /** A board at base (Common Picture): how far a live link reaches from base, in cells, and the fleet slots it costs. */
+  board?: { reach: number; cost: number };
   /** An experiment has no quota: it runs until the storm, then reports what happened. */
   experiment?: { question: string; look: string[] };
   build(g: MapBuilder): void;
@@ -277,7 +370,7 @@ export interface DepositTrace {
   seenBy: string;
   /** First tick any hauler knew it had ore, and how it found out. */
   known: number;
-  knownHow: 'saw it' | 'radio' | 'trail' | 'survey' | '';
+  knownHow: 'saw it' | 'radio' | 'trail' | 'survey' | 'board' | '';
   firstOre: number;
   emptied: number;
   delivered: number;
@@ -349,14 +442,6 @@ export interface Sim {
   grid: Grid;
   rand: () => number;
   rock: Uint8Array;
-  /** Rock the fleet has seen. Agents plan routes over this, treating unseen ground as open. */
-  knownRock: Uint8Array;
-  /** Legal steps out of each cell on the known map, one bit per direction. */
-  moves: Uint8Array;
-  /** Bumped whenever the fleet sees a rock cell it did not know about. */
-  mapV: number;
-  /** Route home, planned over the known map. */
-  home: Field | null;
   /** The map has rubble. */
   hasRubble: boolean;
   /** Rubble units in each cell (0 = none), and what each cell started with. Rock is 2 while rubble is there. */
@@ -372,13 +457,14 @@ export interface Sim {
   wear: Float32Array;
   /** Rubble units in each cell that a digger dropped there, as opposed to rubble that was there or fell there. */
   handled: Uint16Array;
+  /** This run's rockfalls, drawn when it starts. */
+  falls: Rockfall[];
+  /** The board, on missions that have one. No agent reads it except by syncing. */
+  picture: Picture | null;
   /** Dice for cave-ins, apart from the agents' dice. */
   caveRand: () => number;
-  /** Routes to single cells, for beacons heading out. */
-  routes: Map<number, Field>;
-  /** The farthest open cell from base the fleet has seen, and the tick it was found. */
-  frontier: number;
-  frontierT: number;
+  /** The map of the agent acting now, and null between turns. */
+  view: Mind | null;
   base: Point;
   deposits: Deposit[];
   agents: Agent[];

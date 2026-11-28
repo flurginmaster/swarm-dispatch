@@ -163,14 +163,30 @@ export const LESSONS: Record<string, Lesson> = {
   'all-hands': {
     concept: 'Task switching',
     idea:
-      'Nobody assigns jobs: each worker digs when its own urge passes its own threshold. When each judges the rubble it meets for itself, no two meet the same thing at once, so a small rockfall draws a few diggers and a closed road draws everyone. On one shared radio call they all answer every fall together, and the hauling stops.',
-    claim: 'Workers that each judge the rubble for themselves bring home more ore than workers that all answer the same radio call.',
+      'Nobody assigns jobs, and digging is a last resort: a worker digs only once it has been cut off long enough for its urge to pass its own threshold, and goes back to hauling once a way opens. Each knows only what it has seen, so a worker finds the road blocked by walking up to it. On the radio, workers tell whoever is near what they have just seen change, so the news of a blockage, and of a way through again, reaches others sooner.',
+    claim: 'Workers that tell those nearby what they have just seen bring the ore home sooner than workers who each find out by walking up to it.',
     other: (c) =>
       c.comm === 'radio'
-        ? { label: 'every worker judging for itself (silent)', patch: { comm: 'silent' }, mineBetter: false }
-        : { label: 'workers calling out rubble on the radio', patch: { comm: 'radio' }, mineBetter: true },
+        ? { label: 'each worker finding out for itself (silent)', patch: { comm: 'silent' }, mineBetter: true }
+        : { label: 'workers telling those nearby on the radio', patch: { comm: 'radio' }, mineBetter: false },
     measure: RESULT,
-    caveat: 'Radio also costs three slots, and with a threshold high enough that only a closed road moves anyone, the call has little to set off.',
+    caveat: 'On this map the canyon is the only road, and every worker walks it all the time, so each blockage found for yourself costs only seconds. It is the many closures in a run that add those seconds up.',
+  },
+  'common-picture': {
+    concept: 'Shared situational awareness',
+    idea:
+      'A board at base holds one picture for the whole fleet: what anyone has seen, everyone can read. Radio passes news only between agents near each other, so each agent knows a different part of the map. One picture, even one read only at base, gets the fleet onto new ore sooner. It is only as fresh as its last upload, though, and it has no counterpart in a natural swarm.',
+    claim: 'One picture for the whole fleet, even one read only at base, does better than radio news passed between peers.',
+    // With a board and radio both, the question is whether radio still adds anything once everyone shares one
+    // picture: the claim says it should not, so the same board with no radio, and its slots back, should do as well.
+    other: (c) =>
+      c.board === 'none'
+        ? { label: 'a board read at base, and no radio', patch: { board: 'base', comm: 'silent' }, mineBetter: false }
+        : c.comm === 'radio'
+          ? { label: 'the same board, and no radio', patch: { comm: 'silent' }, mineBetter: false }
+          : { label: 'no board, radio between peers', patch: { board: 'none', comm: 'radio' }, mineBetter: true },
+    measure: RESULT,
+    caveat: 'Radio reaches haulers out in the field at once, and the board only when they come home. When new ore surfaces close to where haulers already are, radio can get there first. With a board and radio both, the radio costs slots that could have been haulers, and adds little that the board does not already carry.',
   },
 };
 

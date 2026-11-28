@@ -145,12 +145,14 @@ export function FlowChart({ sim }: { sim: Sim }) {
  * jams that come and go, a fleet that runs out of leads.
  */
 export function ActivityTimeline<K extends string>({
-  sim, series, keys, slot, label, who,
-}: { sim: Sim; series: Record<K, number>[]; keys: K[]; slot: Record<K, string>; label: Record<K, string>; who: string }) {
+  sim, series, keys, slot, label, who, total,
+}: { sim: Sim; series: Record<K, number>[]; keys: K[]; slot: Record<K, string>; label: Record<K, string>; who: string; total?: number }) {
   const n = series.length;
   const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
   if (n < 2) return null;
-  const count = keys.reduce((a, k) => a + series[0][k], 0) || 1;
+  // The scale is the whole group. Where agents switch task, that is every worker, not however many were
+  // on this task at the start (none were digging then).
+  const count = total ?? (Math.max(0, ...series.map((r) => keys.reduce((a, k) => a + r[k], 0))) || 1);
   // Smoothed over 5 s, so single steps in and out of a state do not turn the chart to noise.
   const half = Math.floor((5 * PER_S) / 2);
   const smooth = (k: number, key: K) => {

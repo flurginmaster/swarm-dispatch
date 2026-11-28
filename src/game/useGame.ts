@@ -15,8 +15,12 @@ function buildSim(levelIndex: number, seed: number, saved: Record<string, Partia
   return createSim(level, withDefaults(level, saved[level.id]), seed);
 }
 
-const seedFor = (levelIndex: number) =>
-  LEVELS[levelIndex].random ? (Math.random() * 1e9) | 0 : levelSeed(levelIndex);
+/** Random maps, and maps where the ground falls in, are different every run; the rest keep their own seed. */
+const everyRunNew = (levelIndex: number) => {
+  const l = LEVELS[levelIndex];
+  return !!(l.random || l.faults || l.rockfalls);
+};
+const seedFor = (levelIndex: number) => (everyRunNew(levelIndex) ? (Math.random() * 1e9) | 0 : levelSeed(levelIndex));
 
 export function useGame() {
   const settingsRef = useRef<Record<string, Partial<Settings>> | null>(null);
@@ -100,7 +104,7 @@ export function useGame() {
 
   const loadLevel = useCallback(
     (i: number, freshSeed = true) => {
-      const seed = freshSeed || LEVELS[i].random ? seedFor(i) : levelSeed(i);
+      const seed = freshSeed || everyRunNew(i) ? seedFor(i) : levelSeed(i);
       simRef.current = buildSim(i, seed, settingsRef.current!);
       setLevelIndex(i);
       setRunning(false);

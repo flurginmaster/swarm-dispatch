@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { DIG, FILLER, RADIO_COST, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, rolesOf, thresholdOf, vision } from '../sim';
-import type { Agent, Comm, Config, DropRule, Level, Policy, Report, Role, Settings, Sim } from '../sim';
+import { DIG, FILLER, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision } from '../sim';
+import type { Agent, Board, Comm, Config, DropRule, Level, Policy, Report, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
 const DROP_NOTE: Record<DropRule, string> = {
@@ -16,12 +16,18 @@ const DROP_NOTE: Record<DropRule, string> = {
 const COMM_NOTE: Record<Comm, string> = {
   silent: 'No sharing. Each agent only knows what it has seen and remembers its own last deposit.',
   trails: 'A scout that spots ore goes to it, then walks home laying a scent. Haulers lay scent on the way home too. Others follow it outward. The scent fades.',
-  radio: `Agents radio what they see to anyone within range, and repeat it every second. Costs ${RADIO_COST} fleet slots.`,
+  radio: 'Agents radio what they see to anyone within range, and repeat it every second. Each also passes on its map: what it has learned since it last spoke, and all of it to anyone newly in range. What a listener hears is second-hand: its own eyes win over news of the same age.',
+};
+
+const BOARD_NOTE: Record<Board, string> = {
+  none: 'No board. Each agent knows only what it has seen, and what reaches it by the way of sharing news above.',
+  base: 'Agents sync with the board when they are at base: they upload what they know and read everything others uploaded. Scouts walk each find home to put it on the board, and a hauler with nothing to go on comes back to read it. The picture is one for all, but only as fresh as the last trip home.',
+  live: 'Agents sync with the board on a live link whenever they are within its reach of base (the dashed ring), once a second. Scouts only need to get within reach to upload a find. Out past the ring, agents act on what they last read.',
 };
 
 const HOPS_NOTE = (h: number) =>
   h === 0
-    ? 'Nobody passes on news they only heard. A sighting reaches only the agents in range of whoever saw it.'
+    ? 'Nobody passes on news they only heard. A sighting, of ore or of ground, reaches only the agents in range of whoever saw it.'
     : `Agents pass on what they hear, up to ${h} ${h === 1 ? 'time' : 'times'}. News reaches farther, but a relayed report can be out of date by the time it lands.`;
 
 const LEAD_TEXT = {
@@ -99,10 +105,11 @@ export function FleetPanel({ sim, configure }: ConfigProps) {
   const fs = fleetSize(sim);
   const plan = fleetPlan(sim);
   const roles = ROLE_LIST.filter((d) => rolesOf(sim.level).includes(d.role));
-  const radio = c.comm === 'radio' ? RADIO_COST : 0;
+  const radio = c.comm === 'radio' ? radioCost(sim.level) : 0;
   const slots: { key: string; slots: number }[] = [
     ...roles.map((d) => ({ key: d.role, slots: plan[d.role] * d.cost })),
     { key: 'radio', slots: radio },
+    { key: 'link', slots: linkCost(sim) },
   ];
   const adjustable = roles.filter((d) => d.role !== FILLER);
   // The most of one type the budget allows, given what the other types already use.
@@ -175,7 +182,7 @@ export function FleetPanel({ sim, configure }: ConfigProps) {
         {sim.level.switching
           ? `${total} workers, each hauling or digging as its urge to dig takes it.`
           : `${total} agents in total: ${roles.map((d) => plural(plan[d.role], d.name)).join(', ')}.`}
-        {radio > 0 && ` Radio takes ${RADIO_COST} of the budget.`}
+        {radio > 0 && ` Radio takes ${radio} of the budget.`}
       </div>
     </section>
   );
@@ -199,15 +206,38 @@ export function CommsPanel({ sim, configure }: ConfigProps) {
           options={[
             { value: 'silent', label: 'Silent' },
             { value: 'trails', label: 'Trails' },
-            { value: 'radio', label: `Radio −${RADIO_COST}` },
+            { value: 'radio', label: radioCost(sim.level) ? `Radio −${radioCost(sim.level)}` : 'Radio' },
           ]}
         />
       </div>
       {commFixed && <div className="fixed-note">FIXED BY THIS MISSION</div>}
       <div className="note">
         {COMM_NOTE[c.comm]}
-        {sim.level.switching && c.comm === 'radio' && ' Workers also call out how much rubble in the way they see, and each reacts to the biggest call it hears.'}
+        {c.comm === 'radio' && (radioCost(sim.level) ? ` Costs ${radioCost(sim.level)} fleet slots.` : ' Free on this mission: workers only talk to whoever is near.')}
+        {sim.hasRubble && c.comm === 'radio' && ' Each worker says what it has just seen change, rubble come down or a way open up, and everyone in range adds it to their own map. A ring shows whenever someone learns something new.'}
       </div>
+      {sim.level.board && (
+        <Ctl>
+          <div className="row">
+            <span>Board at base</span>
+            <b>{c.board === 'none' ? 'none' : c.board === 'base' ? 'read at base' : 'live link'}</b>
+          </div>
+          <Segmented<Board>
+            label="Board at base"
+            value={c.board}
+            onChange={(board) => configure({ board })}
+            options={[
+              { value: 'none', label: 'No board' },
+              { value: 'base', label: 'At base' },
+              { value: 'live', label: `Live link −${sim.level.board.cost}` },
+            ]}
+          />
+          <div className="note">
+            {BOARD_NOTE[c.board]}
+            {c.board === 'live' && ` Reaches ${sim.level.board.reach} cells from base. Costs ${sim.level.board.cost} fleet slots.`}
+          </div>
+        </Ctl>
+      )}
       <Ctl dim={c.comm !== 'trails'} fixed={isFixed(sim, 'memory')}>
         <div className="row">
           <label htmlFor="mem">Trail memory</label>
@@ -273,9 +303,10 @@ export function WorkPanel({ sim, configure }: ConfigProps) {
         <em>W</em>Who digs
       </h3>
       <div className="note">
-        Every worker hauls ore and can dig. Its urge to dig follows the rubble in the way it sees
-        {c.comm === 'radio' ? ', or the biggest call it hears on the radio,' : ''} and jumps when it finds itself cut off
-        from the ore. It finishes the load in hand, then switches by its own threshold.
+        Every worker hauls ore and can dig, but digs only as a last resort. Its urge to dig builds while it is cut off from
+        the ore (or, carrying ore, from home), the longer the more, and fades once a way opens. It knows only what it has seen
+        {c.comm === 'radio' ? ', and what workers near it say they have seen' : ''}. It finishes the load in hand, then
+        switches by its own threshold.
       </div>
       <Ctl fixed={isFixed(sim, 'threshold')}>
         <div className="row">
@@ -287,9 +318,9 @@ export function WorkPanel({ sim, configure }: ConfigProps) {
           onChange={(e) => configure({ threshold: Number(e.target.value) })}
         />
         <div className="note">
-          How strong the urge must grow before a worker starts digging, on average. Every unit of rubble in the way it
-          can see counts 1 (a rockfall leaves 15 in a cell), and being cut off from the ore counts {TASK.cut} more. The
-          urge follows these over a few seconds, not at once.
+          How strong the urge must grow before a worker starts digging, on average. Being cut off counts {TASK.cut} at
+          once and {TASK.grow} more for every second it lasts, so at {c.threshold} a worker digs after about
+          {' '}{Math.max(0, Math.round((c.threshold - TASK.cut) / TASK.grow))} s cut off, a little more as the urge catches up.
         </div>
       </Ctl>
       <Ctl fixed={isFixed(sim, 'spread')}>

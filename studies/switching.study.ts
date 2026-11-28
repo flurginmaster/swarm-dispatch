@@ -22,10 +22,11 @@ const digging = (s: Sim, k: number) => {
 
 function measure(s: Sim) {
   const open = level.route!.open;
-  const falls = level.falls ?? [];
+  // Each run draws its own rockfalls.
+  const falls = s.falls;
   let peak = 0, reopen = 0, baseline = 0;
   for (const f of falls) {
-    const k0 = f.t / TRACE_EVERY;
+    const k0 = Math.ceil(f.t / TRACE_EVERY);
     const win = (90 * TPS) / TRACE_EVERY;
     let p = 0;
     for (let k = k0; k < k0 + win && k < s.trace.diggerSeries.length; k++) p = Math.max(p, digging(s, k));
@@ -36,7 +37,7 @@ function measure(s: Sim) {
   }
   // Digging in quiet times: the last 20 s before each later fall.
   for (const f of falls.slice(1)) {
-    const k1 = f.t / TRACE_EVERY;
+    const k1 = Math.floor(f.t / TRACE_EVERY);
     let n = 0;
     for (let k = k1 - 20; k < k1; k++) n += digging(s, k);
     baseline += n / 20;
@@ -60,7 +61,7 @@ function row(label: string, patch: Partial<Settings>) {
   const n = seeds.length;
   const mean = acc.ore / n;
   const sd = Math.sqrt(ores.reduce((a, v) => a + (v - mean) ** 2, 0) / n);
-  const q = Number(process.env.QUOTA ?? 170);
+  const q = Number(process.env.QUOTA ?? level.quota);
   const made = ores.filter((v) => v >= q).length;
   return `${label.padEnd(28)} ore ${mean.toFixed(0).padStart(4)} ±${sd.toFixed(0).padStart(3)} (${made}/${n} reach ${q})  open ${Math.round((100 * acc.open) / n)}%  switches/worker ${(acc.sw / n).toFixed(1).padStart(5)}  peak digging ${(acc.peak / n).toFixed(1).padStart(4)}  quiet digging ${(acc.quiet / n).toFixed(1).padStart(4)}  reopen ${(acc.reopen / n).toFixed(0).padStart(3)} s`;
 }

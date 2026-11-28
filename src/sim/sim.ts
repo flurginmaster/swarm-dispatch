@@ -1,7 +1,8 @@
 import { DIRS, Grid, RADIO_COST, TPS, UNREACHED, dirIndex, mulberry32, visionOffsets } from './grid';
+import { LEVELS } from './levels';
 import { BASIC_ROLES, FILLER, ROLES, ROLE_LIST } from './roles';
 import type {
-  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, Field, Level, LogKind, MapBuilder, MomentKind, Report, Rockfall, Role, Settings, Sim,
+  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, Field, Level, LogKind, MapBuilder, Mind, MomentKind, Report, Rockfall, Role, Settings, Sim,
 } from './types';
 
 /** The run report samples ore delivered every this many ticks. */
@@ -25,7 +26,11 @@ export const decayOf = (memory: number) => 0.985 + (memory / 100) * 0.0145;
 
 export const vision = (a: Agent) => ROLES[a.role].vision;
 /** Budget slots left for agents once radio is paid for. */
-export const fleetSize = (s: Sim) => s.level.budget - (s.cfg.comm === 'radio' ? RADIO_COST : 0);
+/** Fleet slots radio takes on a mission. */
+export const radioCost = (level: Level) => level.radioCost ?? RADIO_COST;
+/** Fleet slots the board's live link takes, on missions with a board. */
+export const linkCost = (s: Sim) => (s.level.board && s.cfg.board === 'live' ? s.level.board.cost : 0);
+export const fleetSize = (s: Sim) => s.level.budget - (s.cfg.comm === 'radio' ? radioCost(s.level) : 0) - linkCost(s);
 /** Workers that switch task keep one label, W for worker, whichever task they are on. */
 export const agentLabel = (a: Agent) => (a.worker ? 'W' : ROLES[a.role].letter) + a.n;
 /** Agent types this mission lets the player field. */
@@ -90,10 +95,6 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
   g.clearBase();
   for (const d of [...specs, ...(level.events ?? [])]) g.carve(d.x - d.r - 1, d.y - d.r - 1, d.x + d.r + 1, d.y + d.r + 1);
 
-  // Nobody has seen any rock yet, so every in-bounds step looks open.
-  const knownRock = new Uint8Array(grid.size);
-  const moves = new Uint8Array(grid.size);
-  for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) moves[grid.idx(x, y)] = grid.moveBits(knownRock, x, y);
   // Carving (around the base and deposits) may have cut into rubble: only cells still marked 2 keep it.
   const rubbleCells: number[] = [];
   for (let i = 0; i < grid.size; i++) {
@@ -118,10 +119,6 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     grid,
     rand,
     rock,
-    knownRock,
-    moves,
-    mapV: 0,
-    home: null,
     hasRubble: rubbleCells.length > 0 || !!level.faults?.length,
     rubble,
     rubble0: rubble.slice(),
@@ -132,9 +129,9 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     wear: new Float32Array(grid.size),
     handled: new Uint16Array(grid.size),
     caveRand: mulberry32(seed ^ 0x5eed5),
-    routes: new Map(),
-    frontier: -1,
-    frontierT: -1,
+    falls: drawFalls(level, seed),
+    picture: level.board ? { rock: new Uint8Array(grid.size), at: new Int32Array(grid.size), known: new Map(), syncs: 0, staleness: 0 } : null,
+    view: null,
     base: g.base,
     deposits: [],
     agents: [],
@@ -233,7 +230,7 @@ function addDeposit(s: Sim, d: DepositSpec) {
     dots.push([Math.cos(a) * rr, Math.sin(a) * rr]);
   }
   const id = s.deposits.length + 1;
-  s.deposits.push({ ...d, id, amt0: d.amt, dots, seen: false, announced: false, field: null });
+  s.deposits.push({ ...d, id, amt0: d.amt, dots, seen: false, announced: false });
   s.trace.deposits.push({
     id, x: d.x, y: d.y, amt0: d.amt, surfaced: s.tick, seen: -1, seenBy: '', known: -1, knownHow: '',
     firstOre: -1, emptied: -1, delivered: 0,
@@ -259,7 +256,7 @@ function moment(s: Sim, kind: MomentKind, text: string) {
 }
 
 /** The first time any hauler knows a deposit has ore: the moment news of it became useful. */
-function markKnown(s: Sim, d: Deposit, how: 'saw it' | 'radio' | 'trail') {
+function markKnown(s: Sim, d: Deposit, how: 'saw it' | 'radio' | 'trail' | 'board') {
   const tr = s.trace.deposits[d.id - 1];
   if (tr.known >= 0) return;
   tr.known = s.tick;
@@ -268,6 +265,8 @@ function markKnown(s: Sim, d: Deposit, how: 'saw it' | 'radio' | 'trail') {
     ? `A hauler followed a trail to (${d.x},${d.y})`
     : how === 'radio'
     ? `A hauler heard about (${d.x},${d.y}) on the radio`
+    : how === 'board'
+    ? `A hauler read of (${d.x},${d.y}) on the board`
     : `A hauler saw the ore at (${d.x},${d.y}) for itself`);
 }
 
@@ -351,7 +350,7 @@ function spawn(s: Sim, role: Role): Agent {
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     post: role === 'beacon' ? { ...s.base } : null, onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
-    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, sees: 0,
+    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s), synced: -1,
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * s.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
@@ -378,6 +377,10 @@ function removeAgent(s: Sim, a: Agent) {
 
 // ---------------------------------------------------------------- perception
 
+/**
+ * Ground anyone in the fleet has seen, for the player's view only: it lifts the fog on the map. No agent
+ * reads it; each knows only its own map (`Mind`).
+ */
 function reveal(s: Sim, a: Agent) {
   const { grid } = s;
   for (const [dx, dy] of visionOffsets(vision(a))) {
@@ -385,36 +388,188 @@ function reveal(s: Sim, a: Agent) {
     const y = a.y + dy;
     if (!grid.inBounds(x, y)) continue;
     const i = grid.idx(x, y);
-    if (s.seen[i]) {
-      // Rubble moves: what the fleet knows of a cell is brought up to date whenever someone looks at it.
-      if (s.hasRubble && !s.knownRock[i] !== !s.rock[i]) {
-        if (s.rock[i]) learnRock(s, x, y);
-        else {
-          s.knownRock[i] = 0;
-          remapAround(s, x, y);
-        }
-      }
-      continue;
-    }
+    if (s.seen[i]) continue;
     s.seen[i] = 1;
     s.seenCount++;
-    if (s.rock[i]) learnRock(s, x, y);
   }
 }
 
-/** The fleet now knows (x, y) is rock or rubble: steps into it, and diagonals past it, come off the known map. */
-function learnRock(s: Sim, x: number, y: number) {
-  s.knownRock[s.grid.idx(x, y)] = 1;
-  remapAround(s, x, y);
+// ---------------------------------------------------------------- each agent's own map
+
+/** How long an agent keeps repeating a change it saw itself, on the radio. */
+const NEWS_TICKS = 300;
+
+/**
+ * How second-hand knowledge is weighed, and how long knowledge of things that change is kept.
+ * Hard rock never changes, so nobody ever doubts it. See docs/world-models.md.
+ */
+export const KNOW = {
+  /** Rubble an agent saw itself, and has not seen since, is doubted after this many ticks: it treats the cell as unknown (open) again. */
+  rubbleAge: 90 * TPS,
+  /** The same for rubble it only heard of. Second-hand news is doubted sooner. */
+  heardAge: 45 * TPS,
+  /** Radio carries map snapshots: what each agent has learned since it last spoke, and its whole map to anyone newly in range. */
+  snapshots: true,
+};
+
+/**
+ * A fresh map. On a surveyed mission it holds the hard rock from the survey, but no rubble, so every gap in
+ * the rock looks open. Otherwise it is blank: unseen ground looks open until the agent sees otherwise.
+ */
+function newMind(s: Sim): Mind {
+  const { grid } = s;
+  const knownRock = new Uint8Array(grid.size);
+  if (s.level.surveyed) for (let i = 0; i < grid.size; i++) if (s.rock[i] === 1) knownRock[i] = 1;
+  const moves = new Uint8Array(grid.size);
+  for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) moves[grid.idx(x, y)] = grid.moveBits(knownRock, x, y);
+  return {
+    knownRock, knownAt: new Int32Array(grid.size), heard: new Uint8Array(grid.size), fresh: new Set(), rubble: new Map(), met: new Set(), doubtAt: 0,
+    moves, mapV: 0, home: null, routes: new Map(), sites: new Map(), news: new Map(), seen: new Uint8Array(grid.size),
+  };
 }
 
-/** Work out the legal steps again around a cell whose known state changed. */
-function remapAround(s: Sim, x: number, y: number) {
-  const { grid } = s;
+/**
+ * Set what a map says of one cell, if this is newer than what it had: `hop` 0 for its own eyes, otherwise
+ * how many agents the news passed through. Its own eyes outrank news of the same age. Returns true if the
+ * map changed.
+ */
+function setCell(s: Sim, m: Mind, i: number, blocked: number, t: number, hop = 0): boolean {
+  if (t < m.knownAt[i] || (hop && t === m.knownAt[i])) return false;
+  const known = m.knownAt[i] > 0;
+  m.knownAt[i] = t;
+  // Where its latest word on the cell came from: its own eyes, or how far the news travelled.
+  m.heard[i] = hop;
+  if (blocked === 2) m.rubble.set(i, t);
+  else m.rubble.delete(i);
+  if (m.knownRock[i] === blocked) {
+    // Something it did not know before (the survey aside) is worth passing on.
+    if (!known && !(s.level.surveyed && blocked === 1)) m.fresh.add(i);
+    return false;
+  }
+  m.fresh.add(i);
+  m.knownRock[i] = blocked;
+  const x = i % s.grid.w;
+  const y = (i / s.grid.w) | 0;
   for (let yy = y - 1; yy <= y + 1; yy++)
     for (let xx = x - 1; xx <= x + 1; xx++)
-      if (grid.inBounds(xx, yy)) s.moves[grid.idx(xx, yy)] = grid.moveBits(s.knownRock, xx, yy);
-  s.mapV++;
+      if (s.grid.inBounds(xx, yy)) m.moves[s.grid.idx(xx, yy)] = s.grid.moveBits(m.knownRock, xx, yy);
+  m.mapV++;
+  return true;
+}
+
+/**
+ * An agent looks around on its turn and brings its own map up to date with what it sees.
+ * With radio, it says what changed to everyone in range at once, and keeps repeating it for a while.
+ */
+function senseMind(s: Sim, a: Agent) {
+  const m = a.mind!;
+  const changed: number[] = [];
+  for (const [dx, dy] of visionOffsets(vision(a))) {
+    const x = a.x + dx;
+    const y = a.y + dy;
+    if (!s.grid.inBounds(x, y)) continue;
+    const i = s.grid.idx(x, y);
+    m.seen[i] = 1;
+    if (setCell(s, m, i, s.rock[i], s.tick) && s.rock[i] !== 1) {
+      changed.push(i);
+      m.news.set(i, s.tick);
+    }
+  }
+  if (changed.length && s.cfg.comm === 'radio') tellMind(s, a, changed);
+  if (s.tick >= m.doubtAt) doubt(s, m);
+}
+
+/**
+ * Rubble comes and goes, so knowledge of it does not keep: rubble it has had no word of for a while,
+ * it no longer counts on, and the cell looks open again until it sees or hears otherwise.
+ */
+function doubt(s: Sim, m: Mind) {
+  m.doubtAt = s.tick + RADIO_REPEAT;
+  for (const [i, t] of m.rubble) {
+    if (s.tick - t <= (m.heard[i] ? KNOW.heardAge : KNOW.rubbleAge)) continue;
+    m.rubble.delete(i);
+    // It keeps when it last had word, so older news cannot bring the rubble back; newer news or its own eyes can.
+    forgetCell(s, m, i);
+  }
+}
+
+/** Heard-count of a cell it has come to doubt: it knows nothing of it now, so passes nothing on about it. */
+const DOUBTED = 255;
+
+function forgetCell(s: Sim, m: Mind, i: number) {
+  m.knownRock[i] = 0;
+  m.heard[i] = DOUBTED;
+  const x = i % s.grid.w;
+  const y = (i / s.grid.w) | 0;
+  for (let yy = y - 1; yy <= y + 1; yy++)
+    for (let xx = x - 1; xx <= x + 1; xx++)
+      if (s.grid.inBounds(xx, yy)) m.moves[s.grid.idx(xx, yy)] = s.grid.moveBits(m.knownRock, xx, yy);
+  m.mapV++;
+}
+
+/** Whether this agent may pass on what it knows of a cell: its own sightings always; news within the relay-hop limit, or anything if it is a planted beacon. */
+function mayPass(s: Sim, a: Agent, i: number): boolean {
+  const h = a.mind.heard[i];
+  return h !== DOUBTED && (!h || h <= s.cfg.hops || planted(a));
+}
+
+/** The hop count news of a cell arrives with when this agent passes it on. Planted beacons relay without using a hop. */
+function hopOf(a: Agent, i: number): number {
+  const h = a.mind.heard[i];
+  return planted(a) ? Math.max(1, h) : h + 1;
+}
+
+/**
+ * Radio: a map snapshot, on the agent's beat. Those already in range hear what it has learned since it
+ * last spoke; anyone newly in range hears its whole map. News it only heard is passed on within the
+ * relay-hop limit. Listeners keep their own sightings over news of the same age.
+ */
+function sendMap(s: Sim, a: Agent) {
+  const m = a.mind;
+  const r2 = s.cfg.range * s.cfg.range;
+  const near = new Set<number>();
+  let reached = 0;
+  let whole: number[] | null = null;
+  const fresh = [...m.fresh].filter((i) => mayPass(s, a, i));
+  for (const b of s.agents) {
+    if (b === a || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
+    near.add(b.id);
+    let cells = fresh;
+    if (!m.met.has(b.id)) {
+      if (!whole) {
+        whole = [];
+        for (let i = 0; i < s.grid.size; i++) if (m.knownAt[i] && mayPass(s, a, i)) whole.push(i);
+      }
+      cells = whole;
+    }
+    let learned = false;
+    for (const i of cells) if (setCell(s, b.mind, i, m.knownRock[i], m.knownAt[i], hopOf(a, i))) learned = true;
+    if (learned) reached++;
+  }
+  m.met = near;
+  m.fresh.clear();
+  if (reached) s.pings.push({ x: a.x, y: a.y, t: s.tick });
+}
+
+/** Radio: tell every agent in range what this one saw of these cells. Rings on the map if anyone learned something. */
+function tellMind(s: Sim, a: Agent, cells: Iterable<number>) {
+  const m = a.mind!;
+  const r2 = s.cfg.range * s.cfg.range;
+  let reached = 0;
+  for (const b of s.agents) {
+    if (b === a || !b.mind || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
+    let learned = false;
+    for (const i of cells) if (setCell(s, b.mind, i, m.knownRock[i], m.knownAt[i], 1)) learned = true;
+    if (learned) reached++;
+  }
+  if (reached) s.pings.push({ x: a.x, y: a.y, t: s.tick });
+}
+
+/** Each agent repeats on the radio what it has seen change lately, on its beat. */
+function repeatNews(s: Sim, a: Agent) {
+  const m = a.mind!;
+  for (const [i, t] of m.news) if (s.tick - t > NEWS_TICKS) m.news.delete(i);
+  if (m.news.size) tellMind(s, a, m.news.keys());
 }
 
 function senseSites(s: Sim, a: Agent) {
@@ -447,6 +602,15 @@ function senseSites(s: Sim, a: Agent) {
           a.role === 'hauler' ? 'h' : a.role === 'beacon' ? 'b' : 's',
         );
       }
+    }
+    // With a board and no trails, a scout that spots ore nobody told it of carries the news to the board.
+    if (
+      has && !before?.has && a.role === 'scout' && a.state === 'explore' && s.cfg.comm !== 'trails' &&
+      s.picture && s.cfg.board !== 'none' && !linked(s, a)
+    ) {
+      a.state = 'recruit';
+      rep.walked = s.tick;
+      note(s, agentLabel(a), `found ${d.amt} ore at (${d.x},${d.y}), taking it to the board`, 's');
     }
     // On trails, a scout that spots ore goes to it first, so the trail it lays starts at the ore.
     if (
@@ -485,6 +649,8 @@ function broadcast(s: Sim, a: Agent, d: Deposit, rep: Report, hop: number): numb
 function radioRepeats(s: Sim) {
   for (const a of s.agents) {
     if ((s.tick + a.id) % RADIO_REPEAT) continue;
+    repeatNews(s, a);
+    if (KNOW.snapshots) sendMap(s, a);
     const relay = planted(a);
     for (const [d, rep] of a.known) {
       if (rep.first) broadcast(s, a, d, rep, 0);
@@ -492,19 +658,84 @@ function radioRepeats(s: Sim) {
       else if (rep.hop < s.cfg.hops) broadcast(s, a, d, rep, rep.hop + 1);
     }
   }
-  s.pings = s.pings.filter((p) => s.tick - p.t < PING_TICKS);
+}
+
+// ---------------------------------------------------------------- the board (Common Picture)
+
+/** A hauler with nothing to go on heads back to read the board, if it has not read it for this long. */
+const BOARD_CHECK = 30 * TPS;
+
+/** Whether this agent can reach the board now: at base, or with a live link, within its reach of base. */
+function linked(s: Sim, a: Agent): boolean {
+  if (!s.picture || s.cfg.board === 'none') return false;
+  if (atBase(s, a)) return true;
+  const r = s.level.board!.reach;
+  return s.cfg.board === 'live' && (a.x - s.base.x) ** 2 + (a.y - s.base.y) ** 2 <= r * r;
+}
+
+/**
+ * Sync with the board: upload what this agent knows that the board does not (newer wins, cell by cell
+ * and deposit by deposit), then download what the board knows that it does not. What it downloads is
+ * second-hand: its own eyes outrank it, and rubble on it is doubted as sooner, like radio news.
+ */
+function syncBoard(s: Sim, a: Agent) {
+  const p = s.picture!;
+  const m = a.mind;
+  if (a.synced >= 0) {
+    p.syncs++;
+    p.staleness += s.tick - a.synced;
+  }
+  a.synced = s.tick;
+  for (let i = 0; i < s.grid.size; i++) {
+    const t = m.knownAt[i];
+    if (t > p.at[i] && m.heard[i] !== DOUBTED) {
+      p.at[i] = t;
+      p.rock[i] = m.knownRock[i];
+    }
+  }
+  for (const [d, rep] of a.known) {
+    const b = p.known.get(d);
+    if (!b || rep.t > b.t) p.known.set(d, { has: rep.has, t: rep.t, first: false, hop: 0 });
+  }
+  for (let i = 0; i < s.grid.size; i++) if (p.at[i] > m.knownAt[i]) setCell(s, m, i, p.rock[i], p.at[i], 1);
+  for (const [d, b] of p.known) {
+    const old = a.known.get(d);
+    if (old && old.t >= b.t) continue;
+    a.known.set(d, { has: b.has, t: b.t, first: false, hop: 1, walked: old?.walked });
+    if (b.has && a.role === 'hauler') markKnown(s, d, 'board');
+  }
+}
+
+/** With a live link, every agent within reach syncs on its beat, as often as a radio repeats. */
+function liveSyncs(s: Sim) {
+  for (const a of s.agents) if (!((s.tick + a.id) % RADIO_REPEAT) && !atBase(s, a) && linked(s, a)) syncBoard(s, a);
 }
 
 // ---------------------------------------------------------------- routes
 
-/** A route planned over the known map, replanned when the fleet has since found rock or rubble. */
-function plan(s: Sim, f: Field | null, x: number, y: number, force: boolean): Field {
-  if (f && (f.v === s.mapV || (!force && s.tick - f.t < REPLAN_TICKS))) return f;
-  return { f: s.grid.bfsMoves(s.moves, x, y, f?.f), v: s.mapV, t: s.tick };
+/** The map of the agent acting now. Only an agent's own turn may plan, or judge what it knows. */
+function mind(s: Sim): Mind {
+  if (!s.view) throw new Error("An agent's map was read outside its turn");
+  return s.view;
 }
 
-const homeField = (s: Sim, force = false) => (s.home = plan(s, s.home, s.base.x, s.base.y, force));
-const siteField = (s: Sim, d: Deposit, force = false) => (d.field = plan(s, d.field, d.x, d.y, force));
+/** A route planned over the acting agent's own map, replanned when that map has changed. */
+function plan(s: Sim, f: Field | null, x: number, y: number, force: boolean): Field {
+  const k = mind(s);
+  if (f && (f.v === k.mapV || (!force && s.tick - f.t < REPLAN_TICKS))) return f;
+  return { f: s.grid.bfsMoves(k.moves, x, y, f?.f), v: k.mapV, t: s.tick };
+}
+
+function homeField(s: Sim, force = false): Field {
+  const k = mind(s);
+  return (k.home = plan(s, k.home, s.base.x, s.base.y, force));
+}
+function siteField(s: Sim, d: Deposit, force = false): Field {
+  const k = mind(s);
+  const f = plan(s, k.sites.get(d.id) ?? null, d.x, d.y, force);
+  k.sites.set(d.id, f);
+  return f;
+}
 
 const atBase = (s: Sim, a: Agent) => Math.max(Math.abs(a.x - s.base.x), Math.abs(a.y - s.base.y)) <= 1;
 const inArea = (a: Agent, d: Deposit) => Math.max(Math.abs(a.x - d.x), Math.abs(a.y - d.y)) <= d.r;
@@ -798,7 +1029,8 @@ function dropOk(s: Sim, a: Agent, i: number, sizes: Map<number, number>): number
   const { grid, rock, rubble } = s;
   const x = i % grid.w;
   const y = (i / grid.w) | 0;
-  if (!s.seen[i] || s.free[i] || s.occ[i] || rock[i] === 1) return -1;
+  // Only ground it has seen for itself.
+  if (!mind(s).seen[i] || s.free[i] || s.occ[i] || rock[i] === 1) return -1;
   // Ground worn into a path by haulers is where the work goes on, so keep it clear.
   if (s.cfg.avoidPaths && s.wear[i] >= WORN) return -1;
   if (a.from >= 0 && Math.hypot(x - (a.from % grid.w), y - ((a.from / grid.w) | 0)) < DIG.dropMin) return -1;
@@ -874,10 +1106,11 @@ function carryAway(s: Sim, a: Agent): 'moved' | 'blocked' | 'none' {
   const fx = a.from % s.grid.w;
   const fy = (a.from / s.grid.w) | 0;
   let src = -1;
+  const moves = mind(s).moves;
   for (const [dx, dy] of DIRS) {
     if (!s.grid.inBounds(fx + dx, fy + dy)) continue;
     const k = s.grid.idx(fx + dx, fy + dy);
-    if (!s.rock[k] && s.moves[k]) {
+    if (!s.rock[k] && moves[k]) {
       src = k;
       break;
     }
@@ -950,6 +1183,8 @@ function actDigger(s: Sim, a: Agent) {
     return;
   }
   if (goal < 0 || travel(s, a, (force) => cellField(s, goal, force)) === 'none') {
+    // A worker that dug because it was cut off looks for the rubble on its way, not anywhere tight.
+    if (a.worker && a.cut && towardBlockage(s, a)) return;
     if (s.rand() < 0.15) a.heading = (a.heading + (s.rand() < 0.5 ? 1 : 7)) % 8;
     wander(s, a, s.cfg.drop === 'clear' ? tightOutlook(s, a) : outlook(s, a));
   }
@@ -995,7 +1230,7 @@ function takeRubble(s: Sim, a: Agent, i: number) {
   const again = Math.min(take, s.handled[i]);
   s.handled[i] -= again;
   s.trace.fresh += take - again;
-  if (!s.rubble[i]) clearCell(s, i, x, y);
+  if (!s.rubble[i]) clearCell(s, i);
 }
 
 function dumpLoad(s: Sim, a: Agent) {
@@ -1004,15 +1239,17 @@ function dumpLoad(s: Sim, a: Agent) {
   const tired = a.carried >= (s.cfg.drop === 'clear' ? DIG.clearMax : DIG.carryMax);
   // Carried twice too long (a drop spot it cannot reach, say): stop looking and put it down here.
   const stuck = a.carried >= 2 * (s.cfg.drop === 'clear' ? DIG.clearMax : DIG.carryMax);
-  if (stuck) a.goal = -1;
+  // Rubble on every side, no step to take at all: no drop spot is in reach and waiting will not help.
+  const walled = !s.grid.moveBits(s.rock, a.x, a.y);
+  if (stuck || walled) a.goal = -1;
   else if (a.goal < 0 || dropOk(s, a, a.goal, visiblePiles(s, a)) < 0) a.goal = dropGoal(s, a, tired);
-  if (a.goal < 0 && s.cfg.drop === 'clear' && !tired && !stuck) {
+  if (a.goal < 0 && s.cfg.drop === 'clear' && !tired && !stuck && !walled) {
     // Not on open ground yet: head for the nearest it knows of.
     if (a.dest < 0 || s.rubble[a.dest] + a.load > capAt(s, a.dest) || s.wear[a.dest] >= WORN) a.dest = openDest(s, a);
     if (a.dest >= 0 && travel(s, a, (force) => cellField(s, a.dest, force)) !== 'none') return;
     a.dest = -1;
   }
-  if (a.goal < 0 && sparse && !tired) {
+  if (a.goal < 0 && sparse && !tired && !walled) {
     // Still among thick rubble: carry it farther from where it came from.
     const res = carryAway(s, a);
     if (res !== 'none') return;
@@ -1021,18 +1258,23 @@ function dumpLoad(s: Sim, a: Agent) {
   if (a.goal < 0) {
     // Nowhere in reach to drop: move on and look again.
     if (s.rand() < 0.3) a.heading = (s.rand() * 8) | 0;
-    if (!stuck && (wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]) || !tired)) return;
-    // Walled in by rubble with a load it has carried too long: put it down on the roomiest cell beside it.
+    if (!stuck && !walled && (wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]) || !tired)) return;
+    // Carried too long with nowhere to go: put it down on the roomiest cell beside it. Never back where it
+    // took it from, or a digger walled in would dig the same cell over and over and never get out.
     let best = -1;
     for (const [dx, dy] of DIRS) {
       if (!s.grid.inBounds(a.x + dx, a.y + dy)) continue;
       const k = s.grid.idx(a.x + dx, a.y + dy);
-      // Carried twice too long, a worn path will do too.
-      if (s.rock[k] === 1 || s.occ[k] || s.free[k] || (s.cfg.avoidPaths && !stuck && s.wear[k] >= WORN) || (s.rock[k] === 2 && s.rubble[k] + a.load > DIG.cellCap)) continue;
-      if (best < 0 || s.rubble[k] < s.rubble[best]) best = k;
+      // Carried twice too long, or walled in on what is the road anyway, a worn path will do too.
+      if (s.rock[k] === 1 || s.occ[k] || s.free[k] || (s.cfg.avoidPaths && !stuck && !walled && s.wear[k] >= WORN) || (s.rock[k] === 2 && s.rubble[k] + a.load > DIG.cellCap)) continue;
+      // Walled in, it piles the load on the fullest cell with room, so the thin ones open into a way out.
+      const back = Number(k === a.from) - Number(best === a.from);
+      const fuller = walled ? s.rubble[k] > s.rubble[best] : s.rubble[k] < s.rubble[best];
+      const better = best < 0 || back < 0 || (back === 0 && fuller);
+      if (better) best = k;
     }
     if (best >= 0) dropRubble(s, a, best);
-    else wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]);
+    else if (!wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4])) dropSome(s, a);
     return;
   }
   const i = a.goal;
@@ -1041,6 +1283,32 @@ function dumpLoad(s: Sim, a: Agent) {
     return;
   }
   if (travel(s, a, (force) => cellField(s, i, force)) === 'none') a.goal = -1;
+}
+
+/**
+ * Walled in, and no cell beside it has room for the whole load: put down what the roomiest one will take
+ * and keep the rest, so its hands are free to dig its way out. Without this it would stand there for good.
+ */
+function dropSome(s: Sim, a: Agent) {
+  let best = -1;
+  let room = 0;
+  for (const [dx, dy] of DIRS) {
+    if (!s.grid.inBounds(a.x + dx, a.y + dy)) continue;
+    const k = s.grid.idx(a.x + dx, a.y + dy);
+    if (s.rock[k] === 1 || s.occ[k] || s.free[k]) continue;
+    const r = capAt(s, k) - s.rubble[k];
+    if (r > room) [best, room] = [k, r];
+  }
+  if (best < 0) return;
+  const keep = a.load - Math.min(a.load, room);
+  const keepIn = Math.min(a.loadIn, keep);
+  a.load -= keep;
+  a.loadIn -= keepIn;
+  dropRubble(s, a, best);
+  if (!keep) return;
+  a.load = keep;
+  a.loadIn = keepIn;
+  a.state = 'dump';
 }
 
 function dropRubble(s: Sim, a: Agent, i: number) {
@@ -1053,7 +1321,6 @@ function dropRubble(s: Sim, a: Agent, i: number) {
     s.rock[i] = 2;
     s.pileV++;
     s.terrainV++;
-    learnRock(s, x, y);
   }
   if (s.wear[i] >= WORN) s.trace.onPath++;
   s.trace.drops++;
@@ -1074,21 +1341,15 @@ function dropRubble(s: Sim, a: Agent, i: number) {
 }
 
 /** A rubble cell is emptied: it becomes open ground for everyone. */
-function clearCell(s: Sim, i: number, x: number, y: number) {
+function clearCell(s: Sim, i: number) {
   s.rock[i] = 0;
-  s.knownRock[i] = 0;
   s.trace.cleared++;
   s.pileV++;
   s.terrainV++;
-  remapAround(s, x, y);
 }
 
 // ---------------------------------------------------------------- cave-ins and the route
 
-/**
- * The ground gives way somewhere in a fault zone: a small heap of rubble drops onto open ground,
- * never onto an agent, the base or a deposit. Nobody is told; diggers find it when they see it.
- */
 /** Open ground a cave-in may fall on: no rock, rubble, agent, base or deposit there. */
 function fallable(s: Sim, x: number, y: number): boolean {
   if (!s.grid.inBounds(x, y)) return false;
@@ -1097,28 +1358,108 @@ function fallable(s: Sim, x: number, y: number): boolean {
 }
 
 /**
- * A rockfall: every open cell in a box fills with rubble at once, closing the way through. Cells with
- * an agent standing on them are spared, so the wall may have a gap one agent wide.
+ * This run's rockfalls, drawn from its seed with dice of their own: when each comes down, where along
+ * the road, and whether it closes the road or leaves a gap two rows wide. The draw differs from run to
+ * run; nothing about it is scripted.
+ */
+function drawFalls(level: Level, seed: number): Rockfall[] {
+  const spec = level.rockfalls;
+  if (!spec) return [];
+  const r = mulberry32(seed ^ 0xfa11);
+  const [zy0, zy1] = spec.rows;
+  const between = ([lo, hi]: [number, number]) => lo + r() * (hi - lo);
+  const out: Rockfall[] = [];
+  // Falls stop a minute before the end, so the last one is not one nobody has time to answer.
+  const last = (level.time - 60) * TPS;
+  for (let t = Math.round(between(spec.first) * TPS); t <= last; t += Math.round(between(spec.every) * TPS)) {
+    const closes = r() < (out.length ? spec.close : spec.closeFirst);
+    const w = 2 + ((r() * 2) | 0);
+    const [sx0, sx1] = spec.spans[(r() * spec.spans.length) | 0];
+    const x0 = sx0 + ((r() * (sx1 - sx0 - w + 2)) | 0);
+    // A gap two rows wide, anywhere across the road.
+    const gap0 = zy0 + ((r() * (zy1 - zy0)) | 0);
+    out.push({ t, x0, x1: x0 + w - 1, y0: zy0, y1: zy1, units: spec.units, closes, gap0, gap1: closes ? -1 : gap0 + 1 });
+  }
+  return out;
+}
+
+/**
+ * The cells a rockfall fills: its core columns in every row (bar the gap), and in each row perhaps one
+ * more cell either side, so no two falls look alike. The core is at least two columns wide, so a fall
+ * that closes the road leaves no diagonal way through.
+ */
+function fallCells(s: Sim, f: Rockfall): number[] {
+  const r = s.caveRand;
+  const out: number[] = [];
+  for (let y = f.y0; y <= f.y1; y++) {
+    if (y >= f.gap0 && y <= f.gap1) continue;
+    const left = (r() * 2) | 0;
+    const right = (r() * 2) | 0;
+    for (let x = f.x0 - left; x <= f.x1 + right; x++) if (s.grid.inBounds(x, y)) out.push(s.grid.idx(x, y));
+  }
+  return out;
+}
+
+/**
+ * Agents under a rockfall scramble clear first, each to the nearest open cell outside the fall that it
+ * can step to, so none is sealed in a pocket of its own inside the fall. One with nowhere to go stays,
+ * and its cell is spared.
+ */
+function scramble(s: Sim, cells: Set<number>) {
+  const inside = (x: number, y: number) => cells.has(s.grid.idx(x, y));
+  for (const a of s.agents) {
+    if (!inside(a.x, a.y)) continue;
+    const start = s.grid.idx(a.x, a.y);
+    const seen = new Set([start]);
+    const queue = [start];
+    for (let h = 0; h < queue.length; h++) {
+      const i = queue[h];
+      const x = i % s.grid.w;
+      const y = (i / s.grid.w) | 0;
+      if (!inside(x, y) && !s.occ[i] && !s.free[i]) {
+        place(s, a, x, y);
+        a.blocked = 0;
+        break;
+      }
+      for (const [dx, dy] of DIRS) {
+        if (!s.grid.canStep(s.rock, x, y, dx, dy)) continue;
+        const j = s.grid.idx(x + dx, y + dy);
+        if (!seen.has(j)) {
+          seen.add(j);
+          queue.push(j);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * A rockfall: a group of cells across the road fills with rubble at once, closing the way through or
+ * leaving a gap. Agents under it scramble clear first; the cell of any that cannot is spared.
  */
 function rockfall(s: Sim, f: Rockfall) {
+  const cells = fallCells(s, f);
+  scramble(s, new Set(cells));
   let units = 0;
-  for (let y = f.y0; y <= f.y1; y++)
-    for (let x = f.x0; x <= f.x1; x++) {
-      if (!fallable(s, x, y)) continue;
-      const i = s.grid.idx(x, y);
-      s.rock[i] = 2;
-      s.rubble[i] = f.units;
-      units += f.units;
-      if (faultMask(s)[i]) s.trace.fellIn += f.units;
-    }
+  for (const i of cells) {
+    if (!fallable(s, i % s.grid.w, (i / s.grid.w) | 0)) continue;
+    s.rock[i] = 2;
+    s.rubble[i] = f.units;
+    units += f.units;
+    if (faultMask(s)[i]) s.trace.fellIn += f.units;
+  }
   s.trace.fell += units;
   s.trace.caveIns++;
   s.pileV++;
   s.terrainV++;
-  moment(s, 'cave-in', `A rockfall dropped ${units} units across the canyon at x ${f.x0}–${f.x1}`);
+  moment(s, 'cave-in', `A rockfall dropped ${units} units across the canyon at x ${f.x0}–${f.x1}${f.closes ? '' : ', leaving a gap'}`);
   note(s, 'SYS', 'A rockfall in the canyon. Nobody is told; workers find out when they come to it.', 'w');
 }
 
+/**
+ * The ground gives way somewhere in a fault zone: a small heap of rubble drops onto open ground,
+ * never onto an agent, the base or a deposit. Nobody is told; diggers find it when they see it.
+ */
 function caveIn(s: Sim) {
   const faults = s.level.faults!;
   const r = s.caveRand;
@@ -1294,8 +1635,11 @@ function lay(s: Sim, x: number, y: number, v: number) {
 function actScout(s: Sim, a: Agent) {
   a.cd = ROLES[a.role].stride;
   if (a.state === 'recruit') {
-    lay(s, a.x, a.y, 2.5);
-    if (atBase(s, a)) {
+    // Walking a find home: as a trail on trails, or to the board, to upload it, when there is one.
+    const toBoard = s.cfg.comm !== 'trails' && !!s.picture && s.cfg.board !== 'none';
+    if (!toBoard) lay(s, a.x, a.y, 2.5);
+    if (toBoard ? linked(s, a) : atBase(s, a)) {
+      if (toBoard && !atBase(s, a)) syncBoard(s, a);
       a.state = 'explore';
       a.heading = (s.rand() * 8) | 0;
     } else goHome(s, a);
@@ -1332,8 +1676,9 @@ function actScout(s: Sim, a: Agent) {
   wander(s, a, outlook(s, a));
 }
 
-/** The five forward headings, best first, scored by how much unseen ground lies ahead. */
+/** The five forward headings, best first, scored by how much ground it has not seen itself lies ahead. */
 function outlook(s: Sim, a: Agent): number[] {
+  const m = mind(s);
   const opts: { k: number; sc: number }[] = [];
   for (let k = -2; k <= 2; k++) {
     const h = (a.heading + k + 8) % 8;
@@ -1343,11 +1688,12 @@ function outlook(s: Sim, a: Agent): number[] {
     for (let i = 2; i <= 8; i++) {
       const x = a.x + dx * i;
       const y = a.y + dy * i;
-      if (!s.grid.inBounds(x, y) || s.knownRock[s.grid.idx(x, y)]) {
+      if (!s.grid.inBounds(x, y) || m.knownRock[s.grid.idx(x, y)]) {
         sc -= 0.4;
         continue;
       }
-      if (!s.seen[s.grid.idx(x, y)]) sc += 1;
+      // Ground nobody has told it of either: news of ground another scout covered steers it elsewhere.
+      if (!m.seen[s.grid.idx(x, y)] && !m.heard[s.grid.idx(x, y)]) sc += 1;
     }
     sc += s.rand() * 2.2 + (k === 0 ? 1.6 : 0) - Math.abs(k) * 0.3;
     opts.push({ k, sc });
@@ -1405,25 +1751,24 @@ function beaconGoal(s: Sim, a: Agent): number {
     }
   }
   if (best >= 0) return best;
-  // No news to walk toward: the farthest open ground the fleet has seen, found once per tick.
-  if (s.frontierT !== s.tick) {
-    s.frontierT = s.tick;
-    s.frontier = -1;
-    let fv = 0;
-    for (let i = 0; i < s.grid.size; i++)
-      if (s.seen[i] && !s.knownRock[i] && home[i] < UNREACHED && home[i] > fv) {
-        fv = home[i];
-        s.frontier = i;
-      }
-  }
-  return s.frontier >= 0 && home[s.frontier] > bv ? s.frontier : -1;
+  // No news to walk toward: the farthest open ground it has seen itself.
+  const m = mind(s);
+  let far = -1;
+  let fv = 0;
+  for (let i = 0; i < s.grid.size; i++)
+    if (m.seen[i] && !m.knownRock[i] && home[i] < UNREACHED && home[i] > fv) {
+      fv = home[i];
+      far = i;
+    }
+  return far >= 0 && fv > bv ? far : -1;
 }
 
-/** A route to any cell, kept for a while since several beacons often share a goal. */
+/** A route to any cell on the acting agent's own map, kept for a while. */
 function cellField(s: Sim, i: number, force: boolean): Field {
-  const f = plan(s, s.routes.get(i) ?? null, i % s.grid.w, (i / s.grid.w) | 0, force);
-  if (s.routes.size > 48 && !s.routes.has(i)) s.routes.clear();
-  s.routes.set(i, f);
+  const routes = mind(s).routes;
+  const f = plan(s, routes.get(i) ?? null, i % s.grid.w, (i / s.grid.w) | 0, force);
+  if (routes.size > 48 && !routes.has(i)) routes.clear();
+  routes.set(i, f);
   return f;
 }
 
@@ -1503,7 +1848,7 @@ function claimsHeard(s: Sim, a: Agent, d: Deposit) {
 }
 
 function chooseTarget(s: Sim, a: Agent) {
-  if (s.cfg.comm === 'radio' || s.level.surveyed) {
+  if (s.cfg.comm === 'radio' || s.level.surveyed || (s.picture && s.cfg.board !== 'none')) {
     // Only what this hauler has actually heard, seen or been told by the survey counts, ranked by
     // its own route home. Crowding is judged from destinations heard on the radio, so only with radio.
     const radio = s.cfg.comm === 'radio';
@@ -1542,7 +1887,8 @@ function chooseTarget(s: Sim, a: Agent) {
     if (best && bestRep) {
       a.claim = radio ? best : null;
       a.target = best;
-      a.lead = bestRep.first || !radio ? null : 'radio';
+      // Ore known from the survey (t 0) was never heard on the radio, so it is no radio lead.
+      a.lead = bestRep.first || !radio || (s.level.surveyed && bestRep.t === 0) ? null : 'radio';
       return;
     }
   }
@@ -1694,6 +2040,10 @@ function actHauler(s: Sim, a: Agent) {
     return;
   }
   if (!a.onTrail) a.lead = null;
+  if (s.picture && s.cfg.board !== 'none' && !linked(s, a) && s.tick - a.synced > BOARD_CHECK && goHome(s, a) === 'moved') {
+    a.cd = ROLES[a.role].stride;
+    return;
+  }
   const r = s.rand();
   if (r < 0.5) a.heading = (a.heading + (s.rand() < 0.5 ? 1 : 7)) % 8;
   else if (r < 0.56) a.heading = (s.rand() * 8) | 0;
@@ -1710,8 +2060,13 @@ function actHauler(s: Sim, a: Agent) {
 export const TASK = {
   /** How fast the urge to dig follows what a worker meets, per action: about 1/rate actions to catch up. */
   rate: 0.1,
-  /** The urge a worker feels while it is cut off from all the ore it knows of, on top of any rubble it notices. */
+  /** The urge a worker feels once it is cut off from all the ore it knows of, on top of any rubble it notices. */
   cut: 60,
+  /**
+   * How much that urge grows for each second it stays cut off. A task left undone presses harder the longer
+   * it waits, so every threshold is crossed in the end; higher thresholds just answer later.
+   */
+  grow: 2,
 };
 
 /** 1 for ground where the rock closes in, so rubble there is in the way. Hard rock never moves, so worked out once. */
@@ -1745,7 +2100,7 @@ function rubbleInSight(s: Sim, a: Agent): { n: number; near: number } {
 }
 
 /**
- * Whether a worker is cut off, judged from the ground the fleet has seen: carrying ore with no way home,
+ * Whether a worker is cut off, judged on its own map: carrying ore with no way home,
  * or knowing of ore and having no way to any of it. Its own position and routes, nothing it was told.
  */
 function cutOff(s: Sim, a: Agent): boolean {
@@ -1760,32 +2115,77 @@ function cutOff(s: Sim, a: Agent): boolean {
   return knows;
 }
 
+/**
+ * Routes as they would run with no rubble anywhere, over hard rock alone, keyed by the cell they lead to.
+ * Hard rock never moves, so each is worked out once. A worker knows the canyon it has walked; this is the
+ * way it would take if the rubble were not there.
+ */
+const clearRoutes = new WeakMap<Sim, { rock: Uint8Array; to: Map<number, Int16Array> }>();
+function clearRoute(s: Sim, x: number, y: number): Int16Array {
+  let c = clearRoutes.get(s);
+  if (!c) {
+    const rock = new Uint8Array(s.grid.size);
+    for (let i = 0; i < rock.length; i++) rock[i] = s.rock[i] === 1 ? 1 : 0;
+    c = { rock, to: new Map() };
+    clearRoutes.set(s, c);
+  }
+  const i = s.grid.idx(x, y);
+  let f = c.to.get(i);
+  if (!f) c.to.set(i, (f = s.grid.bfs(c.rock, x, y)));
+  return f;
+}
+
+/**
+ * A cut-off worker walks the way it would go if the rubble were not there, home if it carries ore,
+ * otherwise toward the nearest ore it knows of, until the rubble stops it. There it can see what is in
+ * the way, and it waits there rather than wander off and never meet the rubble that cut it off.
+ * Returns false, so it searches as usual, when it can get no nearer and sees no rubble in the way.
+ */
+function towardBlockage(s: Sim, a: Agent): boolean {
+  let f: Int16Array | null = null;
+  if (a.carry) f = clearRoute(s, s.base.x, s.base.y);
+  else {
+    const here = s.grid.idx(a.x, a.y);
+    let bv = Infinity;
+    for (const [d, rep] of a.known) {
+      if (!rep.has) continue;
+      const g = clearRoute(s, d.x, d.y);
+      if (g[here] < bv) [bv, f] = [g[here], g];
+    }
+  }
+  if (!f || f[s.grid.idx(a.x, a.y)] >= UNREACHED) return false;
+  // Stopped with no rubble in the way in sight (a spoil heap on open ground, say): search as usual instead.
+  return navStep(s, a, f) !== 'none' || a.sees > 0;
+}
+
 /** A worker's own threshold: the player's average, moved up or down by its temper, as far as the spread allows. */
 export const thresholdOf = (s: Sim, a: Agent) => s.cfg.threshold * (1 + s.cfg.spread * a.temper);
 
 /**
- * A worker's urge to dig follows what it meets: rubble in the way within sight, and being cut off
- * from the ore. Once the urge passes its own threshold it stops hauling and digs; once it falls the
- * gap below that threshold, it goes back to hauling. It finishes the load in hand first, either way.
- * Nothing is sent or told: each worker reacts to the ground and its own work, and how many dig at
- * once comes out of where their thresholds lie.
+ * Digging is a last resort. A worker's urge to dig builds only while it believes it is cut off, from the
+ * ore or, carrying ore, from home, and builds the longer that lasts. Rubble it can get past does not
+ * count. Once the urge passes its own threshold it stops hauling and digs; once a way opens the urge
+ * fades, and when it has fallen the gap below that threshold the worker goes back to hauling. It finishes
+ * the load in hand first, either way. Whether it is cut off is judged on its own map, so it learns of a blockage only by coming to it, or by hearing of it on the radio.
  */
-function switchTask(s: Sim, a: Agent) {
+function switchTask(s: Sim, a: Agent): boolean {
   const seen = rubbleInSight(s, a);
   const hauling = a.role === FILLER;
   a.cut = cutOff(s, a);
+  if (!a.cut) a.cutSince = -1;
+  else if (a.cutSince < 0) a.cutSince = s.tick;
   a.sees = seen.n;
-  // With radio, workers call out how much rubble they see, and a worker reacts to the biggest call it hears.
-  let heard = 0;
-  if (s.cfg.comm === 'radio') {
-    const r2 = s.cfg.range * s.cfg.range;
-    for (const b of s.agents) if (b.worker && b !== a && b.sees > heard && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2) heard = b.sees;
-  }
-  a.drive += (Math.max(seen.n, heard) + (a.cut ? TASK.cut : 0) - a.drive) * TASK.rate;
+  const cut = a.cut ? TASK.cut + (TASK.grow * (s.tick - a.cutSince)) / TPS : 0;
+  a.drive += (cut - a.drive) * TASK.rate;
   const theta = thresholdOf(s, a);
   if (hauling) {
     // A loaded worker digs only if it has no way home; it keeps its ore while it digs.
-    if ((a.carry && !a.cut) || a.state === 'mining' || a.drive <= theta) return;
+    if ((a.carry && !a.cut) || a.state === 'mining' || a.drive <= theta) {
+      // Not digging yet, but cut off: go up to whatever is in the way rather than wander off.
+      if (!a.cut || a.state === 'mining' || !towardBlockage(s, a)) return false;
+      a.cd = a.carry ? ROLES[a.role].loadedStride : ROLES[a.role].stride;
+      return true;
+    }
     dropTarget(a);
     a.role = 'digger';
     a.state = 'forage';
@@ -1796,12 +2196,13 @@ function switchTask(s: Sim, a: Agent) {
     a.carried = 0;
     a.work = seen.near;
   } else {
-    if (a.load || a.state === 'dump' || a.drive >= theta * (1 - s.cfg.gap)) return;
+    if (a.load || a.state === 'dump' || a.drive >= theta * (1 - s.cfg.gap)) return false;
     a.role = FILLER;
     a.state = a.carry ? 'return' : 'seek';
     a.goal = a.work = -1;
   }
   s.trace.switches++;
+  return false;
 }
 
 /** What each agent type does on its turn. */
@@ -1829,11 +2230,12 @@ export function step(s: Sim) {
     if (v > 0) s.ph[i] = v * d < 0.02 ? 0 : v * d;
   }
   if (s.level.faults && s.cfg.collapse > 0 && s.caveRand() < s.cfg.collapse / (60 * TPS)) caveIn(s);
-  for (const f of s.level.falls ?? []) if (f.t === s.tick) rockfall(s, f);
+  for (const f of s.falls) if (f.t === s.tick) rockfall(s, f);
   if (s.hasRubble && s.tick % TRACE_EVERY === 0)
     for (let i = 0; i < s.wear.length; i++) if (s.wear[i]) s.wear[i] = s.wear[i] < 0.05 ? 0 : s.wear[i] * WEAR_FADE;
   if (s.cfg.comm === 'radio') radioRepeats(s);
-  else if (s.pings.length) s.pings = [];
+  if (s.picture && s.cfg.board === 'live') liveSyncs(s);
+  if (s.pings.length) s.pings = s.pings.filter((p) => s.tick - p.t < PING_TICKS);
   // Shuffle the acting order so no agent always moves first.
   const order = s.agents.slice();
   for (let i = order.length - 1; i > 0; i--) {
@@ -1851,8 +2253,12 @@ export function step(s: Sim) {
     // Time left over from a fractional wait carries into the next, so an agent's average speed is exact.
     const over = a.cd;
     a.cd = 0;
-    if (a.worker) switchTask(s, a);
-    BEHAVIORS[a.role](s, a);
+    // An agent looks first, then plans everything this turn on its own map alone.
+    senseMind(s, a);
+    if (s.picture && s.cfg.board !== 'none' && atBase(s, a)) syncBoard(s, a);
+    s.view = a.mind;
+    if (!(a.worker && switchTask(s, a))) BEHAVIORS[a.role](s, a);
+    s.view = null;
     if (VARY.speed && a.state !== 'planted') {
       if (VARY.per === 'act') a.pace = 1 + VARY.speed * (2 * s.rand() - 1);
       a.cd = a.cd * a.pace + over;
@@ -1939,7 +2345,8 @@ export function debrief(s: Sim): string[] {
   const scouts = c.crew.scout ?? 0;
   const beacons = c.crew.beacon ?? 0;
   const offersBeacons = rolesOf(s.level).includes('beacon');
-  if (c.comm === 'silent' && scouts > 0)
+  const board = !!s.picture && c.board !== 'none';
+  if (c.comm === 'silent' && scouts > 0 && !board)
     tips.push('Your scouts found things but had no way to tell anyone. In silent mode they only use up budget.');
   if (beacons > 0 && c.comm !== 'radio') tips.push('Beacons only relay radio. Without radio they just stand there.');
   if (beacons > 0 && c.comm === 'radio' && c.spacing > c.range)
@@ -1950,9 +2357,16 @@ export function debrief(s: Sim): string[] {
     tips.push('Stubborn agents facing each other never back down. That is a deadlock. Try Priority.');
   else if (waitFrac > 0.2)
     tips.push(`Agents spent ${Math.round(waitFrac * 100)}% of their time waiting on each other. Another right-of-way rule may move them faster.`);
-  if (s.over === 'lose' && s.events.length && c.comm !== 'radio')
+  if (s.level.board && s.over === 'lose') {
+    const p = s.picture!;
+    if (!board)
+      tips.push('Each agent knew only what it had seen and what agents near it said, so no two knew the same map. A board at base gives the whole fleet one picture.');
+    else if (c.board === 'base' && p.syncs)
+      tips.push(`The board is only as fresh as the last trip home: an agent came back to it after ${Math.round(p.staleness / p.syncs / TPS)} s on average. A live link keeps agents near base up to date, for a price.`);
+  }
+  if (s.over === 'lose' && s.events.length && c.comm !== 'radio' && !board)
     tips.push('New deposits surfaced mid-run. A trail only leads to one after a scout walks it home; radio spreads a sighting the moment anyone sees it.');
-  if (c.comm === 'radio' && scouts === 0) tips.push('Radio with no scouts only works once a hauler stumbles on something.');
+  if (c.comm === 'radio' && scouts === 0 && !s.level.surveyed) tips.push('Radio with no scouts only works once a hauler stumbles on something.');
   if (c.comm === 'radio' && s.unheard >= 2)
     tips.push(`${s.unheard} finds were radioed with nobody in range to hear them. A longer radio range reaches more of the fleet.`);
   if (s.over === 'lose' && offersBeacons && c.comm === 'radio' && c.hops === 0 && beacons === 0)
@@ -1960,8 +2374,10 @@ export function debrief(s: Sim): string[] {
   if (s.level.switching && s.over === 'lose') {
     const workers = s.agents.filter((a) => a.worker).length;
     const peak = Math.max(0, ...s.trace.diggerSeries.map((d) => d.search + d.dig + d.carry + d.wait));
-    if (c.comm === 'radio' && peak >= workers - 1)
-      tips.push(`At one point ${peak} of your ${workers} workers were digging at once. On the radio every worker hears the loudest call, so they all answer every rockfall, even one the haulers could squeeze past. Try letting each judge for itself.`);
+    if (c.comm !== 'radio')
+      tips.push('Each worker found every blockage by walking up to it. On the radio, workers near one tell each other at once, and say so again when a way opens.');
+    if (peak >= workers - 1)
+      tips.push(`At one point ${peak} of your ${workers} workers were digging at once, more than a canyon face has room for. Everyone cut off waits at the face, and given long enough all of them dig.`);
     else if (routeOpen(s) < 0.7)
       tips.push(`The road was open only ${Math.round(routeOpen(s) * 100)}% of the time. With a threshold of ${c.threshold}, workers waited too long to start digging. Try a lower threshold, or a wider spread so the keenest go first.`);
   }
@@ -1983,7 +2399,9 @@ export function debrief(s: Sim): string[] {
         ? 'Faster is possible. Try a different mix of agents, or another way to share news.'
         : s.level.random
           ? 'Clean run. Press Try again for a fresh map and see whether the same rules still hold.'
-          : 'Clean run. Try the next mission, where the same rules will break.',
+          : LEVELS[LEVELS.length - 1].id === s.level.id
+            ? 'Clean run. Try the mission again with other rules, and see which of them it really needs.'
+            : 'Clean run. Try the next mission, where the same rules will break.',
     );
   return tips;
 }
