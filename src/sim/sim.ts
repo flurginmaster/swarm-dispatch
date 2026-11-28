@@ -216,6 +216,10 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     waitTicks: 0,
     detours: 0,
     rivals: [],
+    rivalSeen: new Uint8Array(grid.size),
+    rivalSeenCount: 0,
+    shown: new Uint8Array(grid.size),
+    shownCount: 0,
     rivalBase: level.rival ? { x: level.rival.base[0], y: level.rival.base[1] } : null,
     rivalDelivered: 0,
     spilled: 0,
@@ -303,7 +307,7 @@ function addDeposit(s: Sim, d: DepositSpec) {
     dots.push([Math.cos(a) * rr, Math.sin(a) * rr]);
   }
   const id = s.deposits.length + 1;
-  s.deposits.push({ ...d, id, amt0: d.amt, dots, seen: false, announced: false });
+  s.deposits.push({ ...d, id, amt0: d.amt, dots, seen: false, announced: false, rivalSeen: false });
   s.trace.deposits.push({
     id, x: d.x, y: d.y, amt0: d.amt, surfaced: s.tick, seen: -1, seenBy: '', known: -1, knownHow: '',
     firstOre: -1, emptied: -1, delivered: 0,
@@ -458,14 +462,15 @@ function removeAgent(s: Sim, a: Agent) {
 // ---------------------------------------------------------------- perception
 
 /**
- * Ground anyone in the fleet has seen, for the player's view only: it lifts the fog on the map. No agent
- * reads it; each knows only its own map (`Mind`).
+ * Ground an agent has seen, for the player's view only: it lifts the fog on the map, wherever any fleet
+ * (the rival too) has looked, or where one has. No agent reads it; each knows only its own map (`Mind`).
+ * The rival's sightings go only to the view (`rivalSeen`, `shown`), not to the fleets' own record.
  */
 function reveal(s: Sim, a: Agent) {
-  if (a.team) return; // The rival's sightings lift none of the player's fog.
   const { grid } = s;
-  const f = fleetOf(s, a);
-  const own = f.seen;
+  const rival = !!a.team;
+  const f = rival ? null : fleetOf(s, a);
+  const own = f ? f.seen : s.rivalSeen;
   for (const [dx, dy] of visionOffsets(vision(a))) {
     const x = a.x + dx;
     const y = a.y + dy;
@@ -473,9 +478,14 @@ function reveal(s: Sim, a: Agent) {
     const i = grid.idx(x, y);
     if (!own[i]) {
       own[i] = 1;
-      f.seenCount++;
+      if (f) f.seenCount++;
+      else s.rivalSeenCount++;
     }
-    if (s.seen[i]) continue;
+    if (!s.shown[i]) {
+      s.shown[i] = 1;
+      s.shownCount++;
+    }
+    if (rival || s.seen[i]) continue;
     s.seen[i] = 1;
     s.seenCount++;
   }
@@ -1935,6 +1945,7 @@ function spawnRival(s: Sim, raider: boolean): Agent {
   for (const d of s.deposits) a.known.set(d, { has: d.amt > 0, t: 0, first: false, hop: 0 });
   s.rivals.push(a);
   s.byId.set(a.id, a);
+  reveal(s, a);
   return a;
 }
 
@@ -1960,6 +1971,7 @@ function senseRivalSites(s: Sim, a: Agent) {
   const vr = vision(a);
   for (const d of s.deposits) {
     if (Math.hypot(a.x - d.x, a.y - d.y) > vr + d.r) continue;
+    d.rivalSeen = true;
     a.known.set(d, { has: d.amt > 0, t: s.tick, first: true, hop: 0 });
   }
 }

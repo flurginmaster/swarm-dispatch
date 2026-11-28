@@ -63,7 +63,7 @@ export class TerrainLayer {
   }
 
   /** `seen` is the fog mask to draw (every fleet's sightings, or one fleet's), `seenKey` changes whenever it does. */
-  update(s: Sim, P: Palette, seen: Uint8Array = s.seen, seenKey = String(s.seenCount)) {
+  update(s: Sim, P: Palette, seen: Uint8Array = s.shown, seenKey = String(s.shownCount)) {
     const key = `${seenKey}:${s.terrainV}:${P.fog}${P.rock}${P.ground}${P.rubble}`;
     if (s === this.sim && key === this.key) return;
     this.sim = s;
@@ -106,9 +106,12 @@ function rgb(hex: string): [number, number, number] {
 const agentColor = (a: Agent, P: Palette) =>
   a.carry ? P.ore : a.role !== 'hauler' ? P[a.role] : a.lead ? P.lead : P.hauler;
 
+/** `viewFleet` for the map as the rival fleet (Contested Ground) has seen it. */
+export const RIVAL_VIEW = -1;
+
 /**
  * Draw one frame. Also eases each agent's render position toward its cell. `viewFleet` shows the map
- * as one fleet has seen it; null shows what any fleet has seen.
+ * as one fleet has seen it (RIVAL_VIEW: the rival); null shows what anyone has seen.
  */
 export function drawMap(
   cx: CanvasRenderingContext2D,
@@ -120,8 +123,10 @@ export function drawMap(
   viewFleet: number | null = null,
 ) {
   const { w: gw, h: gh } = s.grid;
-  const seen = viewFleet == null ? s.seen : s.fleets[viewFleet].seen;
-  const seenKey = viewFleet == null ? `all:${s.seenCount}` : `${viewFleet}:${s.fleets[viewFleet].seenCount}`;
+  const rivalView = viewFleet === RIVAL_VIEW;
+  const seen = viewFleet == null ? s.shown : rivalView ? s.rivalSeen : s.fleets[viewFleet].seen;
+  const seenKey =
+    viewFleet == null ? `all:${s.shownCount}` : rivalView ? `rival:${s.rivalSeenCount}` : `${viewFleet}:${s.fleets[viewFleet].seenCount}`;
   const hue = (fleet: number, own: string) => (fleet ? P.fleetB : own);
   const c = view.cell;
   const detailed = c >= DETAIL_CELL;
@@ -201,7 +206,7 @@ export function drawMap(
   cx.textAlign = 'center';
   for (const f of s.fleets) {
     const b = f.base;
-    if (f.id && !seen[s.grid.idx(b.x, b.y)]) continue;
+    if ((f.id || viewFleet != null) && !seen[s.grid.idx(b.x, b.y)]) continue;
     cx.strokeStyle = hue(f.id, P.ink);
     cx.lineWidth = 1.5;
     cx.strokeRect((b.x - 1) * c + 0.5, (b.y - 1) * c + 0.5, c * 3 - 1, c * 3 - 1);
@@ -241,9 +246,11 @@ export function drawMap(
     cx.globalAlpha = 1;
   }
 
-  // Deposits the fleet (or the fleet in view) has seen.
+  // Deposits anyone has seen (or the fleet in view has).
   for (const d of s.deposits) {
-    if (!d.seen || (viewFleet != null && !seen[s.grid.idx(d.x, d.y)])) continue;
+    const shown =
+      viewFleet == null ? d.seen || d.rivalSeen : rivalView ? d.rivalSeen : d.seen && !!seen[s.grid.idx(d.x, d.y)];
+    if (!shown) continue;
     const px = (d.x + 0.5) * c;
     const py = (d.y + 0.5) * c;
     cx.strokeStyle = P.ore;
@@ -473,7 +480,7 @@ function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palett
   cx.imageSmoothingEnabled = false;
   cx.drawImage(terrain.image, m.x, m.y, m.w, m.h);
   for (const d of s.deposits) {
-    if (!d.seen || d.amt <= 0) continue;
+    if (!(d.seen || d.rivalSeen) || d.amt <= 0) continue;
     cx.fillStyle = P.ore;
     cx.fillRect(m.x + d.x * k - 1.5, m.y + d.y * k - 1.5, 3, 3);
   }
@@ -482,7 +489,7 @@ function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palett
     cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
   }
   cx.fillStyle = P.danger;
-  for (const a of s.rivals) if (s.seen[s.grid.idx(a.x, a.y)]) cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
+  for (const a of s.rivals) if (s.shown[s.grid.idx(a.x, a.y)]) cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
   // The part of the map the main view shows.
   cx.strokeStyle = P.ink;
   cx.lineWidth = 1;

@@ -155,6 +155,8 @@ export interface Deposit extends DepositSpec {
   seen: boolean;
   /** Its first radio report has been logged. */
   announced: boolean;
+  /** The rival fleet (Contested Ground) has seen it. Drawing only. */
+  rivalSeen: boolean;
 }
 
 /** A route around agents an agent saw jamming its path, planned on its own map. */
@@ -577,6 +579,12 @@ export interface Sim {
   /** The rival fleet (Contested Ground), which the player does not control, and its base. Empty elsewhere. */
   rivals: Agent[];
   rivalBase: Point | null;
+  /** Ground the rival fleet has seen, and how many cells, for drawing only: no agent reads it. */
+  rivalSeen: Uint8Array;
+  rivalSeenCount: number;
+  /** Ground anyone on the map has seen, the player's fleets and the rival alike, and how many cells: the fog drawn by default. Drawing only. */
+  shown: Uint8Array;
+  shownCount: number;
   /** Ore the rival fleet has taken home. */
   rivalDelivered: number;
   /** Ore knocked out of the player's haulers by raiders and lost, how many times, and how often a rival shoved past. */

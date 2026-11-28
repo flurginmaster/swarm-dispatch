@@ -105,15 +105,23 @@ export function useGame() {
   // Development only: finish the current run instantly, for checking the run report.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
-    const w = window as unknown as { swarmSkipToEnd?: () => void };
+    const w = window as unknown as { swarmSkipToEnd?: () => void; swarmStep?: (n: number) => void };
     w.swarmSkipToEnd = () => {
       const s = simRef.current!;
       runToEnd(s);
       finish(s);
       refresh();
     };
+    // Advance the run n ticks, for looking at the map partway through.
+    w.swarmStep = (n: number) => {
+      const s = simRef.current!;
+      for (let k = 0; k < n && !s.over; k++) step(s);
+      if (s.over) finish(s);
+      refresh();
+    };
     return () => {
       delete w.swarmSkipToEnd;
+      delete w.swarmStep;
     };
   }, [finish, refresh]);
 
