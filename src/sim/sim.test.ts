@@ -806,7 +806,7 @@ describe('lessons', () => {
         expect(shown, level.id).toBeGreaterThan(against * 2);
       }
     }
-  }, 120_000);
+  }, 400_000); // about 40 s locally, nearly 3 minutes on a GitHub runner
 
   it('says plainly when a run goes against the lesson', () => {
     const li = at('shifting-ground');
