@@ -3,7 +3,7 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, step, withDefaults,
+  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, step, withDefaults,
 } from './sim';
 import type { Config, Sim } from './types';
 import { fallResponses, replay, replayMine, story, variantsFor } from './report';
@@ -873,4 +873,34 @@ describe('Common Picture', () => {
     const ore = (patch: Partial<Config>) => seeds.reduce((n, seed) => n + play(i, { ...patch }, seed).delivered, 0);
     expect(ore({ board: 'base', comm: 'silent' })).toBeGreaterThan(ore({ board: 'none', comm: 'silent' }) * 1.1);
   });
+});
+
+describe('Shuffle right of way', () => {
+  it('agents that give up on a jammed path and go round deliver more than those that only shuffle', () => {
+    const i = at('common-picture');
+    const level = LEVELS[i];
+    const seeds = [1, 2, 3, 4, 5, 6];
+    const total = () => {
+      let ore = 0;
+      let detours = 0;
+      for (const seed of seeds) {
+        const s = runToEnd(createSim(level, withDefaults(level, { policy: 1, board: 'base', comm: 'silent' }), seed));
+        ore += s.delivered;
+        detours += s.detours;
+      }
+      return { ore, detours };
+    };
+    const giveUp = SHUFFLE.giveUp;
+    const goRound = total();
+    SHUFFLE.giveUp = 0;
+    let shuffleOnly: { ore: number; detours: number };
+    try {
+      shuffleOnly = total();
+    } finally {
+      SHUFFLE.giveUp = giveUp;
+    }
+    expect(shuffleOnly.detours).toBe(0);
+    expect(goRound.detours).toBeGreaterThan(0);
+    expect(goRound.ore).toBeGreaterThan(shuffleOnly.ore);
+  }, 60_000);
 });
