@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { DIG, FILLER, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision } from '../sim';
+import { DIG, FILLER, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision, player } from '../sim';
 import type { Agent, Board, Comm, Config, Contest, DropRule, Level, Policy, Report, RivalStance, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
@@ -112,7 +112,7 @@ const isFixed = (sim: Sim, key: keyof Settings) => sim.level.fixed?.[key] !== un
 const PIP_LIMIT = 24;
 
 export function FleetPanel({ sim, configure }: ConfigProps) {
-  const c = sim.cfg;
+  const c = player(sim).cfg;
   const fs = fleetSize(sim);
   const plan = fleetPlan(sim);
   const roles = ROLE_LIST.filter((d) => rolesOf(sim.level).includes(d.role));
@@ -200,7 +200,7 @@ export function FleetPanel({ sim, configure }: ConfigProps) {
 }
 
 export function CommsPanel({ sim, configure }: ConfigProps) {
-  const c = sim.cfg;
+  const c = player(sim).cfg;
   const memLabel = c.memory < 34 ? 'short' : c.memory < 67 ? 'medium' : 'long';
   const commFixed = isFixed(sim, 'comm');
   return (
@@ -304,7 +304,7 @@ export function CommsPanel({ sim, configure }: ConfigProps) {
  * Nobody assigns jobs; these are the rules each worker follows for itself.
  */
 export function WorkPanel({ sim, configure }: ConfigProps) {
-  const c = sim.cfg;
+  const c = player(sim).cfg;
   const lo = Math.round(c.threshold * (1 - c.spread));
   const hi = Math.round(c.threshold * (1 + c.spread));
   const back = Math.round(c.threshold * (1 - c.gap));
@@ -370,15 +370,15 @@ export function WorkPanel({ sim, configure }: ConfigProps) {
 
 /** Only on maps with rubble: the one rule diggers follow about where rubble may go. */
 export function DigPanel({ sim, configure }: ConfigProps) {
-  const limit = sim.cfg.pileLimit;
+  const limit = player(sim).cfg.pileLimit;
   // Where workers switch task, there are diggers whenever there is digging to do.
-  const noDiggers = !sim.level.switching && !sim.cfg.crew.digger;
+  const noDiggers = !sim.level.switching && !player(sim).cfg.crew.digger;
   return (
     <section className="panel">
       <h3>
         <em>D</em>Rubble
       </h3>
-      <Ctl dim={noDiggers || sim.cfg.drop === 'clear'} fixed={isFixed(sim, 'pileLimit')}>
+      <Ctl dim={noDiggers || player(sim).cfg.drop === 'clear'} fixed={isFixed(sim, 'pileLimit')}>
         <div className="row">
           <label htmlFor="pile">Pile limit</label>
           <b>{limit} units</b>
@@ -388,7 +388,7 @@ export function DigPanel({ sim, configure }: ConfigProps) {
           onChange={(e) => configure({ pileLimit: Number(e.target.value) })}
         />
         <div className="note">
-          {sim.cfg.drop === 'clear'
+          {player(sim).cfg.drop === 'clear'
             ? `Not used by Clear out: its loads only go onto open ground, away from any blockage, where spoil heaps may grow as big as they like (up to ${DIG.cellCap * DIG.spoilHeap} units a cell).`
             : `A digger works the biggest pile it can see and drops each load by its drop rule. It never drops onto, or next to, a pile it can see holding more than ${limit} units, so it cannot carry rubble back onto a big heap. A full cell holds 20.`}
         </div>
@@ -399,7 +399,7 @@ export function DigPanel({ sim, configure }: ConfigProps) {
         </div>
         <Segmented<number>
           label="Worn paths"
-          value={sim.cfg.avoidPaths ? 1 : 0}
+          value={player(sim).cfg.avoidPaths ? 1 : 0}
           disabled={isFixed(sim, 'avoidPaths')}
           onChange={(v) => configure({ avoidPaths: v === 1 })}
           options={[
@@ -418,7 +418,7 @@ export function DigPanel({ sim, configure }: ConfigProps) {
         </div>
         <Segmented<DropRule>
           label="Drop rule"
-          value={sim.cfg.drop}
+          value={player(sim).cfg.drop}
           disabled={isFixed(sim, 'drop')}
           onChange={(v) => configure({ drop: v })}
           options={[
@@ -428,16 +428,16 @@ export function DigPanel({ sim, configure }: ConfigProps) {
             { value: 'clear', label: 'Clear out' },
           ]}
         />
-        <div className="note">{DROP_NOTE[sim.cfg.drop]}</div>
+        <div className="note">{DROP_NOTE[player(sim).cfg.drop]}</div>
       </Ctl>
       {sim.level.faults && (
         <Ctl fixed={isFixed(sim, 'collapse')}>
           <div className="row">
             <label htmlFor="collapse">Cave-ins</label>
-            <b>{sim.cfg.collapse} a minute</b>
+            <b>{player(sim).cfg.collapse} a minute</b>
           </div>
           <input
-            type="range" id="collapse" min={0} max={12} step={1} value={sim.cfg.collapse} disabled={isFixed(sim, 'collapse')}
+            type="range" id="collapse" min={0} max={12} step={1} value={player(sim).cfg.collapse} disabled={isFixed(sim, 'collapse')}
             onChange={(e) => configure({ collapse: Number(e.target.value) })}
           />
           <div className="note">
@@ -452,7 +452,7 @@ export function DigPanel({ sim, configure }: ConfigProps) {
 
 /** Contested Ground: how hostile the rival fleet is, and how your haulers treat it. */
 export function RivalPanel({ sim, configure }: ConfigProps) {
-  const c = sim.cfg;
+  const c = player(sim).cfg;
   const r = sim.level.rival!;
   return (
     <section className="panel">
@@ -502,7 +502,7 @@ export function RivalPanel({ sim, configure }: ConfigProps) {
 }
 
 export function PolicyPanel({ sim, configure }: ConfigProps) {
-  const p = sim.cfg.policy;
+  const p = player(sim).cfg.policy;
   return (
     <section className="panel">
       <h3>
@@ -594,11 +594,11 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
               {Math.round(a.drive)}, against its threshold of {Math.round(thresholdOf(sim, a))}
               {a.role === FILLER
                 ? a.cut ? '. Cut off from the ore' : ''
-                : `. Back to hauling below ${Math.round(thresholdOf(sim, a) * (1 - sim.cfg.gap))}`}
+                : `. Back to hauling below ${Math.round(thresholdOf(sim, a) * (1 - player(sim).cfg.gap))}`}
             </dd>
           </>
         )}
-        {sim.cfg.comm === 'radio' && (
+        {player(sim).cfg.comm === 'radio' && (
           <>
             <dt>Knows of</dt>
             <dd>{knownText(a.known)}</dd>

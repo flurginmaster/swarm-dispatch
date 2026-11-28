@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
-  judge, lessonFor, replay, routeOpen, runWith, starsFor, stats, story, variantsFor,
+  judge, lessonFor, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player,
 } from '../sim';
 import type { Activity, DigActivity, Moment, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
@@ -58,13 +58,13 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
         {exp ? (
           <div className="tiles">
             <Tile label="Short way open" value={pct(routeOpen(sim))} />
-            <Tile label="Ore home" value={String(sim.delivered)} />
+            <Tile label="Ore home" value={String(player(sim).delivered)} />
             <Tile label="Rubble fallen" value={`${sim.trace.fell} in ${sim.trace.caveIns} cave-ins`} />
             <Tile label="Rubble moved" value={String(sim.trace.moved)} />
           </div>
         ) : (
           <div className="tiles">
-            <Tile label="Ore home" value={`${sim.delivered} / ${sim.quota}`} />
+            <Tile label="Ore home" value={`${player(sim).delivered} / ${sim.quota}`} />
             <Tile label={won ? 'Finished at' : 'Ran for'} value={clock(sim.tick)} />
             <Tile label="Mapped" value={pct(explored)} />
             <Tile label="Agent time waiting" value={pct(waitFrac)} />
@@ -259,7 +259,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
   const quota = sim.quota > 0;
   const otherMax = Math.max(0, ...others.map((r) => r.delivered));
   const rival = sim.rivalBase ? sim.trace.rival : null;
-  const yMax = Math.max(sim.quota, sim.delivered, otherMax, sim.rivalDelivered, 1) * 1.08;
+  const yMax = Math.max(sim.quota, player(sim).delivered, otherMax, sim.rivalDelivered, 1) * 1.08;
   const x = (t: number) => PAD.l + (t / sim.limit) * (CW - PAD.l - PAD.r);
   const y = (v: number) => CH - PAD.b - (v / yMax) * (CH - PAD.t - PAD.b);
   const line = (vals: number[], end: number) =>
@@ -280,8 +280,8 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
   const ht = hover != null ? Math.min(hover * TRACE_EVERY, sim.tick) : 0;
   const near = hover != null ? moments.filter((m) => Math.abs(m.t - ht) <= 25) : [];
   const minutes = Array.from({ length: Math.floor(sim.limit / 600) + 1 }, (_, k) => k * 600);
-  const top = quota ? sim.quota : Math.max(10, Math.ceil(Math.max(sim.delivered, otherMax) / 10) * 10);
-  const spread = others.length ? others.map((r) => r.delivered).concat(sim.delivered) : [];
+  const top = quota ? sim.quota : Math.max(10, Math.ceil(Math.max(player(sim).delivered, otherMax) / 10) * 10);
+  const spread = others.length ? others.map((r) => r.delivered).concat(player(sim).delivered) : [];
   const lo = Math.min(...spread);
   const hi = Math.max(...spread);
   const yTicks = [0, Math.round(top / 2), top];
@@ -290,7 +290,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
     <div className="chart">
       <svg
         ref={svgRef} viewBox={`0 0 ${CW} ${CH}`} role="img"
-        aria-label={`Ore delivered over time: ${sim.delivered}${quota ? ` of ${sim.quota}` : ''} by ${clock(sim.tick)}`}
+        aria-label={`Ore delivered over time: ${player(sim).delivered}${quota ? ` of ${sim.quota}` : ''} by ${clock(sim.tick)}`}
         onPointerMove={onMove} onPointerLeave={() => setHover(null)}
       >
         {yTicks.map((v) => (
@@ -313,7 +313,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
         ))}
         {rival && <polyline className="rival-series" points={line(rival, sim.tick)} />}
         <polyline className="series" points={pts} />
-        <circle className="series-end" cx={x(sim.tick)} cy={y(sim.delivered)} r={4} />
+        <circle className="series-end" cx={x(sim.tick)} cy={y(player(sim).delivered)} r={4} />
         {/* Key moments, as ticks on a lane under the axis. */}
         {moments.map((m, k) => (
           <line

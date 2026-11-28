@@ -1,4 +1,4 @@
-import { DIG, DIRS, PING_TICKS, vision } from '../sim';
+import { DIG, DIRS, PING_TICKS, vision, player } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -138,7 +138,7 @@ export function drawMap(
   for (let y = y0; y < y1; y++)
     for (let x = x0; x < x1; x++) {
       const i = y * gw + x;
-      const p = s.ph[i];
+      const p = player(s).ph[i];
       if (p > 0.05 && s.seen[i] && !s.rock[i]) {
         cx.globalAlpha = Math.min(0.75, 0.12 + p / 4);
         cx.fillRect(x * c + inset, y * c + inset, c - inset * 2, c - inset * 2);
@@ -184,7 +184,7 @@ export function drawMap(
   }
 
   // Base.
-  const b = s.base;
+  const b = player(s).base;
   cx.strokeStyle = P.ink;
   cx.lineWidth = 1.5;
   cx.strokeRect((b.x - 1) * c + 0.5, (b.y - 1) * c + 0.5, c * 3 - 1, c * 3 - 1);
@@ -211,7 +211,7 @@ export function drawMap(
   }
 
   // The board's live link (Common Picture): how far from base an agent can reach the board.
-  if (s.level.board && s.cfg.board === 'live') {
+  if (s.level.board && player(s).cfg.board === 'live') {
     cx.strokeStyle = P.radio;
     cx.globalAlpha = 0.4;
     cx.lineWidth = 1;
@@ -252,13 +252,13 @@ export function drawMap(
   }
 
   // Radio broadcasts that reached someone new: a ring out to the radio range, fading.
-  for (const p of s.pings) {
+  for (const p of player(s).pings) {
     const age = (s.tick - p.t) / PING_TICKS;
     cx.strokeStyle = P.radio;
     cx.globalAlpha = 0.55 * (1 - age);
     cx.lineWidth = 1.5;
     cx.beginPath();
-    cx.arc((p.x + 0.5) * c, (p.y + 0.5) * c, s.cfg.range * c * (0.35 + 0.65 * age), 0, TAU);
+    cx.arc((p.x + 0.5) * c, (p.y + 0.5) * c, player(s).cfg.range * c * (0.35 + 0.65 * age), 0, TAU);
     cx.stroke();
   }
   cx.globalAlpha = 1;
@@ -266,10 +266,10 @@ export function drawMap(
   // The beacon network: a line between planted beacons close enough to hear each other.
   const posts = s.agents.filter((a) => a.state === 'planted');
   if (posts.length) {
-    const r2 = s.cfg.range * s.cfg.range;
+    const r2 = player(s).cfg.range * player(s).cfg.range;
     cx.strokeStyle = P.beacon;
     cx.lineWidth = 1;
-    cx.globalAlpha = s.cfg.comm === 'radio' ? 0.45 : 0.15;
+    cx.globalAlpha = player(s).cfg.comm === 'radio' ? 0.45 : 0.15;
     cx.setLineDash([2, 3]);
     cx.beginPath();
     for (let i = 0; i < posts.length; i++)
@@ -410,11 +410,11 @@ export function drawMap(
     cx.beginPath();
     cx.arc(px, py, vision(sel) * c, 0, TAU);
     cx.stroke();
-    if (s.cfg.comm === 'radio') {
+    if (player(s).cfg.comm === 'radio') {
       cx.strokeStyle = P.radio;
       cx.setLineDash([2, 6]);
       cx.beginPath();
-      cx.arc(px, py, s.cfg.range * c, 0, TAU);
+      cx.arc(px, py, player(s).cfg.range * c, 0, TAU);
       cx.stroke();
       cx.strokeStyle = P.ink;
     }

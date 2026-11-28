@@ -1,0 +1,200 @@
+# Plan: competing fleets, then an evolving swarm
+
+**Status:** phase 1 is built: fleets as objects, with every mission playing out exactly as before (the fingerprint test). The open questions are decided: see section 8. It covers four requests:
+
+- a view of the map that lifts as *any* fleet discovers ground;
+- options that are set per fleet;
+- a mission type whose lesson is competitive advantage: how one approach out-competes another and comes to dominate;
+- a foundation for the final mission type, a swarm that evolves under pressure from the environment, a rival, or both.
+
+## 1. Where the code stands
+
+The game is built around one fleet. A rival exists only on Contested Ground, as a separate, hand-written behaviour (`actRival`, `actRaider`) bolted onto that fleet.
+
+| Assumption | Where | Size |
+| --- | --- | --- |
+| One config, `s.cfg`, read by every agent | `sim.ts` (64 reads, mostly `comm`, `drop`, `range`, `board`), `report.ts`, `drawMap.ts` | Large, but mechanical |
+| One list of agents, one base, one delivered count | `s.agents`, `s.base`, `s.delivered`, `s.trace` | Medium |
+| One trail layer, one set of radio pings, one board | `s.ph`, `s.pings`, `s.picture` | Small |
+| One player's view of the map | `s.seen`, lifted by the player's agents only (`reveal` skips rivals) | Small |
+| One saved settings object per mission | `storage.ts` (`Record<missionId, Settings>`), `useGame.configure` | Small |
+| A lesson compares the player's run with one other run | `lessons.ts` (`judge`, `other`) | Medium |
+
+None of this is hard to change. It has the same shape as the change that gave every agent its own map: one shared thing becomes one per owner, and an accessor that only works during an agent's turn keeps decisions honest (`mind(s)`).
+
+## 2. The fleet model
+
+**A `Fleet` becomes a first-class object.** The world (grid, rock, rubble, deposits, events, the clock) stays on `Sim`. Everything that belongs to a side moves onto its fleet:
+
+```ts
+interface Fleet {
+  id: number;            // 0 = the player's fleet (or "Fleet A"), 1 = "Fleet B", ...
+  name: string;          // "Your fleet", "Rival", or a species name later
+  hue: string;           // drawn colour token
+  base: Point;
+  cfg: Config;           // comm, crew, range, hops, memory, curiosity, policy, aggression, contest...
+  startCfg: Settings;
+  budget: number;
+  delivered: number;
+  ph: Float32Array;      // its trail layer: its own scent, read only by its own agents
+  pings: Ping[];         // its radio rings
+  picture: Picture | null; // its board, where the mission offers one
+  seen: Uint8Array;      // ground its agents have seen (for drawing only)
+  rand: () => number;    // its own dice (see 2.4)
+  trace: FleetTrace;     // delivered over time, activity, waiting, raids suffered...
+}
+```
+
+- **Agents.** All agents stay in one `s.agents` list, each with `a.fleet` (an index). The existing `team` field becomes `fleet`.
+- **Config during a turn.** `s.cfg` reads inside agent behaviour become `cfg(s)`, which returns the acting agent's fleet config and throws outside a turn, as `mind(s)` does. Decisions then cannot read another fleet's rules. World-level settings, such as how often the canyon caves in, move to `s.world`.
+- **Signals stay inside a fleet.**
+  - Radio is heard only by the sender's own fleet.
+  - Trails are laid on, and read from, the sender's fleet's layer.
+  - Each fleet has its own board.
+  - This is the "what agents know" rule carried to fleets: by default no agent learns from another fleet except by seeing what it does. The one exception is eavesdropping, a per-fleet option (2.5).
+- **Physical interactions stay shared.** Deposits, rock, rubble and occupancy are one world. Depletion couples the fleets, which is stigmergy between fleets as the ontology already records. Blocking is physical: when agents of two fleets meet, each applies its own fleet's right-of-way rule. A Stubborn agent never yields; a Priority agent compares ranks across fleets.
+- **Contested Ground moves onto the model.**
+  - The rival becomes an ordinary fleet: the survey becomes a fleet option (`prior: 'survey'`), comm is silent, and there are no scouts.
+  - Pushy behaviour becomes a fleet option (`aggression: 'none' | 'pushy'`), and raiders become a role any fleet can field (a `raider` in `ROLES`, costing a slot).
+  - `actRival` and `actRaider` are retired: a rival harvester is a hauler.
+  - The mission and its lesson stay. Its numbers are rechecked, since a hauler's rules differ in detail from `actRival`'s.
+
+### 2.1 Doing it without breaking anything
+
+1. Before any change, record a **fingerprint** of every mission. For each mission on its own seed and 10 others: ore, the tick it ended, raids, waiting time, and a hash of every agent's final position. Store it as a test fixture.
+2. Introduce `Fleet` with exactly one fleet on every mission. `s.cfg`, `s.base` and the rest become getters onto `fleets[0]` during the migration. The fingerprint must match **exactly**.
+3. Move reads to `cfg(s)` and `fleetOf(s, a)` file by file. The fingerprint must still match after each file.
+4. Port Contested Ground to two fleets. Its fingerprint will change (deliberately), so rerun its study and lesson check, and record the new numbers in `docs/rival-fleets.md`.
+
+### 2.2 The shared view
+
+- **Player's view.** `s.seen` becomes the union of every fleet's `seen`. The map lifts as any fleet discovers ground, and agents still never read it.
+- **View control** above the map, on missions with more than one fleet: **Both fleets** (default) · **Fleet A sees** · **Fleet B sees**. This costs one mask per fleet and shows plainly how differently the two fleets know the field.
+- **Fleet colour.** Each fleet gets a colour, shown on its agents (an outline or tint), its base, its trails and its radio rings. Fleet A keeps today's palette. Fleet B gets a second family of colours: red keeps meaning danger, so B gets an outline ring in its hue. The legend shows each fleet's swatch.
+
+### 2.3 Per-fleet options in the UI
+
+- **Fleet tabs.** On multi-fleet missions, a tab strip at the top of the settings column (**Fleet A | Fleet B**) chooses which fleet the panels edit. Every existing panel works unchanged against `selectedFleet.cfg`, and `configure(patch)` becomes `configure(patch, fleetId)`.
+- **Which settings are per fleet:**
+  - fleet mix and budget split, how they share news, radio range, relay hops, trail memory, curiosity, right of way;
+  - board link, where offered;
+  - aggression (pushy, raiders) and the response to rivals (work alongside, keep clear);
+  - the prior (survey or not);
+  - eavesdropping: read rival trails, overhear rival radio (2.5).
+- **World settings,** above the tabs: the map, time, cave-ins and rockfalls.
+- **Budget.** Equal by default, so a contest is fair. A handicap setting can come later.
+- **Saving.** Storage becomes `Record<missionId, { fleets: Settings[] }>`, with a one-way migration that reads today's single settings object as Fleet A.
+- **HUD and report.**
+  - The HUD shows each fleet's ore and share of everything delivered.
+  - The chatter log, inspector and legend label each agent with its fleet.
+  - The run report draws one ore line per fleet, plus **share over time** (the dominance chart).
+  - "Same map, one change" varies one setting of one fleet at a time.
+
+### 2.4 Dice per fleet
+
+Today one random stream drives every agent. With two fleets, changing Fleet B's crew would reshuffle Fleet A's dice, and "same map, one change" could no longer tell a rule's effect from luck. So:
+
+- each fleet draws from its own stream, seeded from the run seed and the fleet id;
+- the world (map, events, rockfalls, turn order) keeps its own stream.
+
+The fingerprint in 2.1 checks that single-fleet missions keep their dice. Done through a getter, `s.rand` can stay the world stream for them.
+
+### 2.5 Eavesdropping, a fleet option
+
+Two per-fleet switches, both off by default:
+
+- **Read rival trails.** This fleet's haulers follow the other fleet's scent as well as their own, when they have no lead of their own. Some species follow another species' pheromone trails to its food.
+- **Overhear rival radio.** This fleet's agents hear the other fleet's broadcasts when within range of the sender, ore reports and map snapshots alike. What they hear counts as second-hand (`Mind.heard`), like any radio news.
+
+How it works and what it means:
+
+- **Mechanics.** Trails stay one layer per fleet, and an eavesdropping hauler reads both layers. Radio stays one channel per fleet, and an eavesdropper is added to the other channel's listeners. Nothing changes for the fleet overheard: it does not know, and pays nothing.
+- **Ontology.** A signal received by someone it was not meant for is still a signal, an intercepted one, never stigmergy. `ontology.md` and `world-models.md` get a row each: an eavesdropper learns from another fleet only through that fleet's own signals.
+- **What it shows.** A trail is a lasting record any eavesdropper can follow, while radio is gone once said and only those in range at the moment hear it. That trade-off gets its own claim in the tournament (section 3): does a trails fleet lose more to an eavesdropper than a radio fleet does?
+
+## 3. The competition mission type
+
+**Lesson:** *different approaches carry different competitive advantages, and which one wins depends on the environment.* A fleet whose way of working suits the field takes more of it, and, once ore pays for new agents (section 4), grows while the other shrinks. That is how one species out-competes another and comes to dominate.
+
+**Shape of a competition mission:**
+
+- **Two fleets with mirror-image bases** on a point-symmetric map, so neither side has the better ground.
+- **Scoring by share, not quota** (decided). A fleet "wins" with more than half of all ore delivered by the storm. A *dominant* win is two thirds or more. The quota and the win/lose rule generalise to `objective: 'quota' | 'share'`.
+- **The player sets both fleets** (decided). It is a lab for comparing approaches. Each mission ships with defaults that pose a question, such as Fleet A on trails against Fleet B on radio.
+- **Growth is on** (decided, section 4): ore pays for new agents, so an advantage turns into a bigger population, and the share-over-time chart shows one population displacing the other.
+- **Fair checks.** Every comparison runs twice per seed, with the fleets' bases swapped, so map side cannot decide it. `judge` gets a two-fleet form: the claim names an approach, and the measure is its share averaged over both sides.
+
+**Missions, one idea each, chosen by a study before any is built:**
+
+1. **Head to Head** (rank 5). One field, trails against radio, equal budgets. The claim is whichever the study shows, for example: on many small, short-lived deposits, radio's speed outweighs its 3-slot cost.
+2. **Two Niches** (rank 5). The same two approaches on a second map where the advantage flips, for example a few large, distant deposits, where a trail is a lasting road and radio's slots are better spent on haulers. The lesson is the pair: **no approach dominates everywhere**. The environment selects.
+3. **Contested Ground**, kept as its own mission (decided), rebuilt on the fleet model in phase 3: hostility, and whether keeping clear pays.
+4. **A mission on eavesdropping**, if the tournament shows a clear claim, for example that a trails fleet feeds an eavesdropper and a radio fleet does not.
+
+A **tournament study** (`studies/tournament.study.ts`) comes first. It plays every pair of a short list of approaches against each other: silent, trails, radio, radio with relay, survey and silent, scouts-heavy, hauler-heavy, aggressive, and each with and without eavesdropping. It covers several map types, 40 seeds each, both sides. The resulting table of share by pairing and map is the evidence for which missions to build and their claims. It belongs in a new `docs/competition.md`.
+
+## 4. Growth: turning advantage into dominance
+
+Share alone shows advantage. *Dominance*, one population displacing another, needs populations that change in size. Growth comes in with the competition missions (decided), as a level setting (`growth: { cost, cap, attrition }`):
+
+- **Reproduction.** A fleet turns ore at its base into new agents: every `cost` ore (say 8) spawns one agent of the kind its crew mix calls for, up to a cap.
+- **Attrition.** Agents wear out: each has a working life, drawn per agent. A raided hauler may also be lost.
+- **What it shows:** a fleet that gathers faster grows, takes still more, and squeezes the other out (competitive exclusion), unless the map gives each a niche it alone exploits well (coexistence). The share-over-time chart becomes population-over-time, alongside ore.
+
+This is the bridge to evolution: once agents are born, they can inherit.
+
+## 5. The final mission type: an evolving swarm
+
+Built on fleets with growth. Each **agent carries a genome**: the dispositions that today are set per fleet or drawn once per agent (`VARY`). For example:
+
+- the chance a newborn becomes a scout;
+- curiosity, patience (Shuffle's give-up), and the threshold for keeping clear of rivals;
+- a speed-against-capacity trade-off (fast and light, or slow and strong);
+- the digging threshold (from All Hands).
+
+- **Inheritance.** A newborn copies the genome of an agent that brought the ore that paid for it, with small mutations. Fitness is not scored by anyone: agents that deliver more leave more offspring.
+- **Pressures, as level settings:**
+  - **environment:** ore that moves, rockfalls, deposits that suit scouts or haulers;
+  - **rival:** a second population, fixed or itself evolving;
+  - or both.
+- **What the player sets:** the starting population, the mutation rate, and the pressures. The player then watches the population drift. They do not set the rules.
+- **What it shows:** trait distributions over time (a histogram strip per trait, like the activity charts), population per fleet, and ore. A reasonable claim, for example: under a raiding rival the population drifts toward keeping clear; without one it drifts back.
+- **Runs** are long: many generations. They need the existing 8× speed plus a fast-forward that skips drawing. Studies run headless.
+- **Ontology:** inheritance is neither a signal nor stigmergy. It is a third channel, from parent to offspring, carrying dispositions, not news. The world-models rule holds: a genome is how an agent is built, not anything it knows about the map. Both docs get a row.
+
+## 6. Phases
+
+| Phase | Delivers | Done when |
+| --- | --- | --- |
+| 1. Fleets, no behaviour change (done) | `Fleet`, `cfg(s)`, per-fleet trails/radio/board/dice, fingerprint test | Every mission's fingerprint matches exactly; tests and lesson checks unchanged |
+| 2. Shared view and fleet UI | Union view and view control, fleet colours, fleet tabs, per-fleet saved settings with migration, two-fleet HUD | A two-fleet test map is playable with different comm per fleet; old saved settings load as Fleet A |
+| 3. Contested Ground on fleets | Rival as a fleet; `prior`, `aggression`, raider role; `actRival` retired | Its study and lesson check rerun and the doc updated; the claim still holds |
+| 4. Eavesdropping and growth | Read rival trails, overhear rival radio; reproduction, attrition, population chart; tests for each | Tests cover eavesdropping only when switched on, births, deaths and caps; the ontology and world-models rows are written |
+| 5. Competition missions | Tournament study (with growth and eavesdropping), `objective: 'share'`, two-fleet lesson check with side swap, share and population charts; Head to Head, Two Niches, and an eavesdropping mission if the study supports one | Each claim shown in ≥ 40% of 40 seed pairs (both sides), more than twice as often as against, and on the mission's own seed |
+| 6. Evolution | Genomes, inheritance with mutation, trait charts, fast-forward, the evolution mission | A study shows a trait shifting under a pressure and back without it, over many seeds |
+
+Each phase ships as its own PR through the automated pipeline. Phases 1, 2 and 4 are the bulk of the engineering. Phases 5 and 6 are mostly design and balance, driven by studies.
+
+## 7. Risks
+
+- **Performance.** Two fleets roughly double the agents, and growth adds more. Profile Sandbox-sized runs after phase 1; the lesson-check test already takes about 3 minutes on CI.
+- **Balance noise.** Contests amplify luck: an early find snowballs, especially with growth. That is why there are side swaps, 40 seeds, and the own-seed check.
+- **UI weight.** Two sets of controls double the settings column. Tabs keep one fleet on screen at a time, and the world settings stay short.
+- **Scope creep.** Alliances and three or more fleets fit the model but are left out until a mission needs them.
+
+## 8. Decisions
+
+1. **Who controls Fleet B:** the player sets both fleets on competition missions, a lab for comparing approaches; each mission ships with defaults that pose a question.
+2. **What winning means:** share of all ore delivered by the storm; more than half wins, two thirds or more is dominance.
+3. **Eavesdropping:** yes, as two per-fleet options, read rival trails and overhear rival radio, off by default (2.5).
+4. **Contested Ground:** kept as its own mission, rebuilt on the fleet model (phase 3).
+5. **Growth:** comes in with the competition missions (phase 4), so dominance shows as one population displacing the other.
+
+## Phase 1: what was done
+
+- **`Fleet`** (`types.ts`): id, name, base, rules (`cfg`, `startCfg`), ore delivered, its own trail layer, radio rings, board, seen ground and dice. `Sim.fleets` holds them; every mission has one.
+- **Agents read their own fleet.** `cfgOf(s, a)`, `fleetOf(s, a)` and `roll(s, a)` replace the global config, base and dice in every agent behaviour: radio, trails, the board, digging, right of way, target choice. Radio repeats and live board syncs run per fleet; trails fade by each fleet's own memory. `Agent.fleet` says which fleet an agent is in. Contested Ground's rival is still in fleet 0 (as `team` 1) until phase 3.
+- **The UI reads the player's fleet** through `player(s)`. The Sim no longer has `cfg`, `base`, `delivered`, `ph`, `pings` or `picture` of its own. (Forwarding them with getters made the whole simulation about half again slower, because V8 then looks up every property of the Sim the slow way; explicit reads cost nothing.)
+- **World dice** (turn order, the map, cave-ins) stay on the Sim. Fleet 0 shares the world's stream, so a one-fleet mission rolls exactly the same numbers as before.
+- **Fingerprint test** (`src/sim/fingerprint.test.ts`): 308 runs, every mission at its defaults and under 12 other rule sets (silent, trails, radio with relay, each right-of-way rule, both board links, each rival stance, beacons), compared down to every agent's position, cargo and cooldown at the end. It matched exactly after the refactor. Tests (73) and the build pass, and the game runs with no errors in the browser, rules changed mid-run included.
+

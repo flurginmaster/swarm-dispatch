@@ -197,6 +197,8 @@ export interface Agent {
   aside: number;
   /** 0 for the player's fleet, 1 for the rival fleet (Contested Ground). */
   team: 0 | 1;
+  /** Index of the fleet it belongs to (Sim.fleets). Contested Ground's rival agents are still in fleet 0, as team 1, until the rival becomes a fleet of its own. */
+  fleet: number;
   /** Rival fleet only: a raider, which hunts loaded haulers, rather than a harvester. */
   raider: boolean;
   /** Rival raiders: the tick it may hunt again after knocking a load loose. */
@@ -265,6 +267,32 @@ export interface Picture {
   /** Syncs so far, and the age of the agent's picture when it synced, summed: how stale the fleet's picture ran. */
   syncs: number;
   staleness: number;
+}
+
+/**
+ * One side in a run: its rules, its base, its score, and the signals that belong to it. Every mission
+ * has one fleet today (the player's, fleets[0]); competition missions will field more. An agent reads
+ * only its own fleet's rules, trails, radio and board. See docs/competing-fleets-plan.md.
+ */
+export interface Fleet {
+  id: number;
+  name: string;
+  base: Point;
+  /** Its rules now, and when the run started. */
+  cfg: Config;
+  startCfg: Settings;
+  /** Ore its agents have taken home. */
+  delivered: number;
+  /** Its scent: laid and read only by its own agents. */
+  ph: Float32Array;
+  /** Its radio rings, for drawing. */
+  pings: Ping[];
+  /** Its board, on missions that offer one. */
+  picture: Picture | null;
+  /** Ground its agents have seen, for drawing only. */
+  seen: Uint8Array;
+  /** Its dice. Fleet 0 shares the world's stream, so a mission with one fleet plays as it always has. */
+  rand: () => number;
 }
 
 export interface LogEntry {
@@ -475,11 +503,14 @@ export interface Sim {
   level: Level;
   /** The seed the run was built from, so the report can replay it with one rule changed. */
   seed: number;
-  /** Settings when the run started, and how many times they were changed mid-run. */
-  startCfg: Settings;
+  /**
+   * Every side in the run: each fleet's rules, base, score, trails, radio rings and board. fleets[0] is
+   * the player's (`player(s)` in sim.ts); agents act by their own fleet's (cfgOf, fleetOf).
+   */
+  fleets: Fleet[];
+  /** How many times the rules were changed mid-run. */
   changes: number;
   trace: Trace;
-  cfg: Config;
   grid: Grid;
   rand: () => number;
   rock: Uint8Array;
@@ -500,28 +531,21 @@ export interface Sim {
   handled: Uint16Array;
   /** This run's rockfalls, drawn when it starts. */
   falls: Rockfall[];
-  /** The board, on missions that have one. No agent reads it except by syncing. */
-  picture: Picture | null;
   /** Dice for cave-ins, apart from the agents' dice. */
   caveRand: () => number;
   /** The map of the agent acting now, and null between turns. */
   view: Mind | null;
-  base: Point;
   deposits: Deposit[];
   agents: Agent[];
   byId: Map<number, Agent>;
   occ: Int32Array;
-  ph: Float32Array;
   seen: Uint8Array;
   free: Uint8Array;
-  /** Recent radio broadcasts that reached someone new, for drawing. */
-  pings: Ping[];
   /** First sightings radioed with nobody in range to hear them. */
   unheard: number;
   log: LogEntry[];
   logV: number;
   tick: number;
-  delivered: number;
   seenCount: number;
   /** Bumped whenever rock or fog changes, so the renderer knows to redraw terrain. */
   terrainV: number;

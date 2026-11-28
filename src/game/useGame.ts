@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LEVELS, TPS, applyConfig, createSim, levelSeed, runToEnd, settingsOf, starsFor, step, withDefaults } from '../sim';
+import { LEVELS, TPS, applyConfig, createSim, levelSeed, runToEnd, settingsOf, starsFor, step, withDefaults, player } from '../sim';
 import type { Config, Settings, Sim } from '../sim';
 import { loadSettings, loadStars, saveSettings, saveStars } from './storage';
 
@@ -144,7 +144,7 @@ export function useGame() {
     (patch: Partial<Config>) => {
       const s = simRef.current!;
       applyConfig(s, patch);
-      const settings = settingsOf(s.cfg);
+      const settings = settingsOf(player(s).cfg);
       remember(s, settings);
       // Before the start, rebuild the run from its seed, so a replay of these rules (in the run
       // report) is exactly what the player is about to watch.

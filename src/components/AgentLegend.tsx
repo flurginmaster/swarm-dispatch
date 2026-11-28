@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { rolesOf } from '../sim';
+import { rolesOf, player } from '../sim';
 import type { Sim } from '../sim';
 
 /** One legend icon, drawn the way drawMap draws it, in a 16 × 16 box. */
@@ -100,7 +100,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       label: 'Deposit, with ore left (empty once mined out)',
     },
   ];
-  if (sim.cfg.comm === 'trails' || has('scout')) map.push({ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--trail)" opacity="0.5" /></Icon>, label: 'Scent trail' });
+  if (player(sim).cfg.comm === 'trails' || has('scout')) map.push({ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--trail)" opacity="0.5" /></Icon>, label: 'Scent trail' });
   map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeWidth="1.5" opacity="0.7" /></Icon>, label: 'Radio ring: someone heard news' });
   if (sim.hasRubble)
     map.push(

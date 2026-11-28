@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, createSim, rolesOf, routeOpen, runToEnd, starsFor, withDefaults } from './sim';
+import { TRACE_EVERY, createSim, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player } from './sim';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
 
 /** Ticks as m:ss. */
@@ -69,17 +69,17 @@ function digStory(s: Sim): string[] {
   if (tr.newPiles)
     out.push(
       `Diggers started ${tr.newPiles} new pile${tr.newPiles === 1 ? '' : 's'} on open ground.` +
-        (s.cfg.drop === 'clear'
+        (player(s).cfg.drop === 'clear'
           ? ' Under Clear out those spoil heaps stay put: rubble in open ground is in nobody\'s way, so no digger takes it.'
           : again
             ? ' A digger that could see nothing bigger worked those piles instead: no digger told another anything, the piles did.'
             : ' Every digger that saw one could also see something bigger, so nobody moved them again.'),
     );
-  if (s.level.route && !s.cfg.avoidPaths && tr.onPath)
+  if (s.level.route && !player(s).cfg.avoidPaths && tr.onPath)
     out.push(`${tr.onPath} loads were dropped on ground the haulers had worn into a path.`);
   if (tr.drops)
     out.push(
-      `Under the ${DROP_NAME[s.cfg.drop]} rule, a load ended up ${(tr.carryDist / tr.drops).toFixed(1)} cells from where it was picked up, on average.`,
+      `Under the ${DROP_NAME[player(s).cfg.drop]} rule, a load ended up ${(tr.carryDist / tr.drops).toFixed(1)} cells from where it was picked up, on average.`,
     );
   return out;
 }
@@ -160,7 +160,7 @@ function roadStory(s: Sim): string[] {
     );
   else out.push('It never closed: whatever fell was cleared before it cut the road.');
   const haulers = s.level.switching ? 0 : s.agents.filter((a) => a.role === 'hauler').length;
-  if (haulers) out.push(`${haulers} haulers brought home ${(s.delivered / haulers).toFixed(1)} ore each.`);
+  if (haulers) out.push(`${haulers} haulers brought home ${(player(s).delivered / haulers).toFixed(1)} ore each.`);
   return out;
 }
 
@@ -181,9 +181,9 @@ export function story(s: Sim): string[] {
   if (s.over === 'win') {
     out.push(`Quota met at ${clock(s.tick)}, with ${clock(s.limit - s.tick)} to spare.`);
   } else if (s.over === 'lose') {
-    out.push(`The storm hit with ${s.delivered} of ${s.quota} ore home: ${s.quota - s.delivered} short.`);
+    out.push(`The storm hit with ${player(s).delivered} of ${s.quota} ore home: ${s.quota - player(s).delivered} short.`);
   } else if (s.over === 'done') {
-    out.push(`The storm ended the experiment at ${clock(s.tick)}, with ${s.delivered} ore home.`);
+    out.push(`The storm ended the experiment at ${clock(s.tick)}, with ${player(s).delivered} ore home.`);
   }
   if (s.level.route) out.push(...roadStory(s));
 
@@ -339,7 +339,7 @@ export function faultFlows(s: Sim) {
 
 /** One-change alternatives to the rules the run started with, limited to what this mission lets the player change. */
 export function variantsFor(s: Sim): Variant[] {
-  const c = s.startCfg;
+  const c = player(s).startCfg;
   const fixed = s.level.fixed ?? {};
   const roles = rolesOf(s.level);
   const out: Variant[] = [];
@@ -416,9 +416,9 @@ export function variantsFor(s: Sim): Variant[] {
  */
 export function replay(s: Sim, v: Variant, seed = s.seed, mine = false): Replay {
   const level = s.level;
-  const cfg = withDefaults(level, { ...s.startCfg, ...v.patch, crew: { ...s.startCfg.crew, ...v.patch.crew } });
+  const cfg = withDefaults(level, { ...player(s).startCfg, ...v.patch, crew: { ...player(s).startCfg.crew, ...v.patch.crew } });
   const r = runToEnd(createSim(level, cfg, seed));
-  return { ...v, over: r.over, delivered: r.delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), mine, series: r.trace.delivered };
+  return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), mine, series: r.trace.delivered };
 }
 
 /** The player's own opening rules, replayed: matches the run exactly unless rules changed mid-run. */

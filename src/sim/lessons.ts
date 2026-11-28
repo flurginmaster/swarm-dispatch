@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { createSim, routeOpen, runToEnd, stats, withDefaults } from './sim';
+import { createSim, routeOpen, runToEnd, stats, withDefaults, player } from './sim';
 import type { Settings, Sim } from './types';
 
 /**
@@ -57,14 +57,14 @@ function newsDelay(s: Sim, pick: (d: Sim['trace']['deposits'][number]) => boolea
 }
 
 /** A single number for how a quota run went: wins score above 1, sooner higher; losses score ore over quota. */
-const progress = (s: Sim) => (s.over === 'win' ? 1 + (s.limit - s.tick) / s.limit : s.delivered / s.quota);
+const progress = (s: Sim) => (s.over === 'win' ? 1 + (s.limit - s.tick) / s.limit : player(s).delivered / s.quota);
 const clock = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
 const RESULT: Measure = {
   name: 'how the run ended',
   of: progress,
   higher: true,
   tol: 0.05,
-  show: (s) => (s.over === 'win' ? `won at ${clock(s.tick)}` : `lost with ${s.delivered} of ${s.quota} ore`),
+  show: (s) => (s.over === 'win' ? `won at ${clock(s.tick)}` : `lost with ${player(s).delivered} of ${s.quota} ore`),
 };
 
 export const LESSONS: Record<string, Lesson> = {
@@ -259,7 +259,7 @@ export function checkText(lesson: Lesson, side: Side, here: PairResult, more: Pa
 
 /** Runs a mission with the run's opening rules plus a patch, on a seed. */
 export function runWith(s: Sim, patch: Partial<Settings>, seed: number): Sim {
-  const c = s.startCfg;
+  const c = player(s).startCfg;
   return runToEnd(createSim(s.level, withDefaults(s.level, { ...c, ...patch, crew: { ...c.crew, ...patch.crew } }), seed));
 }
 
@@ -267,5 +267,5 @@ export function runWith(s: Sim, patch: Partial<Settings>, seed: number): Sim {
 export function lessonFor(s: Sim): { lesson: Lesson; side?: Side } | null {
   const lesson = LESSONS[s.level.id];
   if (!lesson) return null;
-  return { lesson, side: lesson.other?.(s.startCfg) };
+  return { lesson, side: lesson.other?.(player(s).startCfg) };
 }

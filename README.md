@@ -130,6 +130,8 @@ scripts/ship.mjs  push, open a PR and label it for CI to merge
 
 **Signals and stigmergy.** Trails, radio, beacons and the board are signals: they exist to inform. Stigmergy is only work that changes the environment so that it steers later work: deposits running out (including a rival fleet's mining), diggers moving rubble, the paths haulers wear, and digging that opens the road. Blocking, shoving and raiding are neither: physical interference between agents. [docs/ontology.md](docs/ontology.md) classifies every mechanism.
 
+**Fleets.** Every side in a run is a `Fleet` (`Sim.fleets`): its rules, base, score, dice, trails, radio rings and board. Every mission has one fleet today, the player's (`player(s)`); agents follow their own fleet's rules (`cfgOf`), so competition missions can field more. A fingerprint test (`src/sim/fingerprint.test.ts`) pins how every mission plays out, so a refactor that should change nothing is shown to change nothing. See [docs/competing-fleets-plan.md](docs/competing-fleets-plan.md).
+
 **From settings to a run.** The panels edit `Settings`; `withDefaults` merges them over the mission's defaults into a `Config`, and `createSim(level, config, seed)` builds the run. Changing rules before Start rebuilds the run from its seed, so the run report can replay the same map and dice with one rule changed (`variantsFor` in report.ts) and check the mission's claim (`judge` in lessons.ts).
 
 **Rendering.** `useGame` steps the sim on animation frames (at the chosen speed) and re-renders the panels a few times a second. `MapCanvas` draws through `drawMap`, which caches the terrain layer and redraws it only when `s.terrainV` changes.
