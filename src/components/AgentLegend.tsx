@@ -1,0 +1,141 @@
+import type { ReactNode } from 'react';
+import { rolesOf } from '../sim';
+import type { Sim } from '../sim';
+
+/** One legend icon, drawn the way drawMap draws it, in a 16 × 16 box. */
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg className="legend-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+const tri = (fill: string) => <polygon points="15,8 2,14 2,2" fill={fill} />;
+const dot = (fill: string, core?: string) => (
+  <>
+    <circle cx="8" cy="8" r="5.5" fill={fill} />
+    {core && <rect x="5" y="5" width="6" height="6" fill={core} />}
+  </>
+);
+
+interface Item {
+  icon: ReactNode;
+  label: string;
+}
+
+/** What every mark on the map means, for the agents and features this mission has. */
+export function AgentLegend({ sim }: { sim: Sim }) {
+  const roles = rolesOf(sim.level);
+  const has = (r: string) => roles.includes(r as (typeof roles)[number]) || (r === 'digger' && !!sim.level.switching);
+  const yours: Item[] = [];
+  if (has('scout')) yours.push({ icon: <Icon>{tri('var(--scout)')}</Icon>, label: 'Scout: sees 7 cells, carries nothing' });
+  yours.push(
+    { icon: <Icon>{dot('var(--hauler)')}</Icon>, label: sim.level.switching ? 'Worker hauling, empty' : 'Hauler, empty' },
+    { icon: <Icon>{dot('var(--lead)')}</Icon>, label: 'Hauler heading out on a lead (a trail or the radio)' },
+    { icon: <Icon>{dot('var(--hauler)', 'var(--ore)')}</Icon>, label: 'Hauler carrying ore home' },
+  );
+  if (has('beacon'))
+    yours.push(
+      { icon: <Icon><polygon points="8,2 14,8 8,14 2,8" fill="var(--beacon)" /></Icon>, label: 'Beacon walking out' },
+      {
+        icon: (
+          <Icon>
+            <polygon points="8,4 12,8 8,12 4,8" fill="var(--beacon)" />
+            <circle cx="8" cy="8" r="7" fill="none" stroke="var(--beacon)" strokeWidth="1" />
+          </Icon>
+        ),
+        label: 'Beacon planted, relaying radio',
+      },
+    );
+  if (has('digger'))
+    yours.push(
+      { icon: <Icon><rect x="3" y="3" width="10" height="10" fill="var(--digger)" /></Icon>, label: sim.level.switching ? 'Worker digging' : 'Digger' },
+      {
+        icon: (
+          <Icon>
+            <rect x="3" y="3" width="10" height="10" fill="var(--digger)" />
+            <rect x="5.5" y="5.5" width="5" height="5" fill="var(--rubble)" />
+          </Icon>
+        ),
+        label: 'Digger carrying rubble',
+      },
+    );
+  yours.push({
+    icon: (
+      <Icon>
+        <circle cx="8" cy="8" r="4" fill="var(--hauler)" />
+        <circle cx="8" cy="8" r="7" fill="none" stroke="var(--danger)" strokeWidth="1.5" />
+      </Icon>
+    ),
+    label: 'Red ring: blocked by another agent for a while',
+  });
+
+  const rivals: Item[] = sim.level.rival
+    ? [
+        { icon: <Icon><circle cx="8" cy="8" r="5" fill="none" stroke="var(--danger)" strokeWidth="2" /></Icon>, label: 'Rival harvester, empty' },
+        {
+          icon: (
+            <Icon>
+              <circle cx="8" cy="8" r="5" fill="none" stroke="var(--danger)" strokeWidth="2" />
+              <rect x="6" y="6" width="4" height="4" fill="var(--ore)" />
+            </Icon>
+          ),
+          label: 'Rival harvester carrying ore',
+        },
+        { icon: <Icon>{tri('var(--danger)')}</Icon>, label: 'Rival raider (hostile only)' },
+        { icon: <Icon><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="var(--danger)" strokeDasharray="3 2" /></Icon>, label: 'Rival base' },
+      ]
+    : [];
+
+  const map: Item[] = [
+    { icon: <Icon><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="var(--ink)" strokeWidth="1.5" /></Icon>, label: 'Your base' },
+    {
+      icon: (
+        <Icon>
+          <circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--ore)" strokeOpacity="0.6" strokeDasharray="2 2" />
+          <rect x="5" y="6" width="2" height="2" fill="var(--ore)" /><rect x="9" y="8" width="2" height="2" fill="var(--ore)" />
+        </Icon>
+      ),
+      label: 'Deposit, with ore left (empty once mined out)',
+    },
+  ];
+  if (sim.cfg.comm === 'trails' || has('scout')) map.push({ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--trail)" opacity="0.5" /></Icon>, label: 'Scent trail' });
+  map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeWidth="1.5" opacity="0.7" /></Icon>, label: 'Radio ring: someone heard news' });
+  if (sim.hasRubble)
+    map.push(
+      { icon: <Icon><rect x="3" y="3" width="10" height="10" fill="var(--rubble)" /></Icon>, label: 'Rubble (block size: how much)' },
+      { icon: <Icon><rect x="1" y="1" width="14" height="14" fill="var(--line)" /></Icon>, label: 'Path worn by haulers' },
+    );
+  if (sim.level.board)
+    map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeDasharray="3 2" /></Icon>, label: 'Live link reach (Common Picture)' });
+
+  const group = (title: string, items: Item[]) =>
+    items.length > 0 && (
+      <div className="legend-group">
+        <h4>{title}</h4>
+        <ul>
+          {items.map((it) => (
+            <li key={it.label}>
+              {it.icon}
+              <span>{it.label}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+
+  return (
+    <details className="panel agent-legend" open>
+      <summary>
+        <em>K</em>Legend
+      </summary>
+      <div className="legend-groups">
+        {group('Your fleet', yours)}
+        {group('The rival fleet', rivals)}
+        {group('The map', map)}
+      </div>
+      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is a rival, or one of yours blocked for a while.</p>
+    </details>
+  );
+}

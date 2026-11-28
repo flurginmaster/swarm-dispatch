@@ -361,3 +361,15 @@ input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 /* Contested Ground: the rival fleet's ore on the run report's chart. */
 .chart .rival-series { fill: none; stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 5 3; }
 .legend-row .rival-key { width: 16px; height: 0 !important; border-radius: 0; border-top: 2px dashed var(--danger); vertical-align: 3px !important; }
+
+/* Legend under the map: what each mark means. */
+.agent-legend summary { cursor: pointer; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); font-weight: 600; list-style: none; }
+.agent-legend summary::-webkit-details-marker { display: none; }
+.agent-legend summary::after { content: ' ▾'; }
+.agent-legend:not([open]) summary::after { content: ' ▸'; }
+.agent-legend summary em { font-style: normal; color: var(--scout); font-family: var(--font-mono); font-size: 11px; margin-right: 6px; }
+.legend-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 18px; }
+.legend-group h4 { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mute); font-weight: 600; margin: 0 0 6px; }
+.legend-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.legend-group li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink); }
+.legend-icon { flex: none; }
