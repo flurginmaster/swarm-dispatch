@@ -10,6 +10,7 @@ A fleet of scouts and haulers works a fogged grid to bring ore back to base befo
 - **Beacons and spacing:** beacons walk out toward the farthest news, plant themselves a set distance past the last beacon they passed, and relay everything they hear.
 - **Trail memory and curiosity:** how long scent lasts, and how often a hauler ignores a lead.
 - **Right of way:** Stubborn, Shuffle or Priority, for when agents block each other.
+- **Who digs,** on All Hands: every agent is a worker. Set the threshold its urge to dig must pass, how far apart the workers' own thresholds lie, and how far the urge must fade before a digger goes back to hauling.
 - **Diggers, the drop rule, worn paths and cave-ins,** on Shifting Ground: diggers (slow, see 4 cells, carry 4 units) work the biggest pile in sight and take from its thinnest cell. The drop rule sets where a load goes. **Clear out** (the default) takes only rubble where the rock closes in and carries it to open ground, such as the spoil chambers off the canyon, where spoil heaps may pile high. The older rules drop a load a few cells away, never onto or next to a pile bigger than the pile limit: heaped on the biggest pile nearby, spread where rubble is thinnest, or carried off until the rubble around thins out. Diggers can also keep off ground haulers have worn into a path. You also set how often the canyon caves in.
 
 Every run ends with a **run report**: a short account of what happened (when each find was spotted, how long news of it took to reach a hauler, where the haulers' time went); **what the mission teaches**, with its claim tested on your run against the other side of the claim on the same map and dice, and on new dice, and an honest verdict when the run went the other way (see [docs/lessons.md](docs/lessons.md)); ore home over time with the key moments marked, a table of every deposit, and **Same map, one change**, which replays the run from your opening rules with one rule changed at a time. Each replay uses the same map and dice as your run, plus four more runs with new dice to show whether a result was luck. Changing rules before you press Start rebuilds the run from its seed, so the replay of your own rules matches what you watched.
@@ -31,7 +32,7 @@ The Introduction button, left of Mission 1, opens a sheet on the agents, what sh
 
 Each rating comes with a note on what puts the mission there.
 
-**Complexity rank.** Each mission also has a rank from 1 (Simple) to 5 (Advanced), defined in `COMPLEXITY`. The rank follows the profile, and a test keeps the two in order. Rank 5 is kept for missions still to come: rival fleets, and agents that switch role.
+**Complexity rank.** Each mission also has a rank from 1 (Simple) to 5 (Advanced), defined in `COMPLEXITY`. The rank follows the profile, and a test keeps the two in order. Each dimension tops out at 3, so the top missions can tie; rank 5 is for agents that switch role (All Hands), and later for rival fleets.
 
 **Patterns to watch for.** This section names recurring System Dynamics patterns and the missions that show them:
 - crowding;
@@ -39,6 +40,7 @@ Each rating comes with a note on what puts the mission there.
 - herding;
 - a tipping point;
 - a fix that moves the problem;
+- everyone acting at once;
 - gridlock.
 
 | Mission | Complexity | Idea it teaches |
@@ -51,6 +53,7 @@ Each rating comes with a note on what puts the mission there.
 | Shifting Ground | 4 | Stigmergy, as a 12-minute experiment with no quota: nobody communicates, the canyon road keeps caving in, and diggers keep it open only by reacting to rubble, the rock around it and the path haulers wear. Left alone, the canyon fills and the short way closes for good. The report measures how long the road stayed open, whether it was still open at the end, and what that cost |
 | Free Play | 3 | Emergence, on a random map |
 | Sandbox | 4 | Emergence at scale: a large random map with 52 agents, beacons included |
+| All Hands | 5 | Task switching: every agent is a worker that hauls or digs, and switches by its own threshold as its urge to dig builds and fades. Rockfalls close or narrow the only road. Workers that each judge the rubble they meet answer in proportion; on one shared radio call they all drop their loads for every fall. See [docs/task-switching.md](docs/task-switching.md) |
 
 The run report shows how the run moved over time, not just its totals:
 - **Ore chart:** your rules replayed on new dice appear as faint lines behind this run's ore line, with the spread they cover.
@@ -76,6 +79,7 @@ npm run build      # type-check and production build into dist/
 npm run preview    # serve the production build
 npm run study:diggers  # balance study for the Shifting Ground experiment (a few minutes)
 npm run study:variation  # what changes when agents differ in speed and capacity (several minutes)
+npm run study:switching  # All Hands: threshold, spread, gap and radio across seeds (GRID=spread,gap,threshold,radio,both,fair)
 ```
 
 ## Project layout

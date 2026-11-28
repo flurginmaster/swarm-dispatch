@@ -61,7 +61,7 @@ function digStory(s: Sim): string[] {
   }
   const again = tr.moved - tr.fresh;
   out.push(
-    `${diggers} diggers moved ${tr.moved} units of rubble and emptied ${tr.cleared} cell${tr.cleared === 1 ? '' : 's'}. ` +
+    `${s.level.switching ? 'Workers, while digging,' : `${diggers} diggers`} moved ${tr.moved} units of rubble and emptied ${tr.cleared} cell${tr.cleared === 1 ? '' : 's'}. ` +
       (again
         ? `${again} of those units (${Math.round((again / tr.moved) * 100)}%) were rubble a digger had already moved once, picked up again from the piles diggers made.`
         : 'None of it had been moved before.'),
@@ -80,6 +80,49 @@ function digStory(s: Sim): string[] {
   if (tr.drops)
     out.push(
       `Under the ${DROP_NAME[s.cfg.drop]} rule, a load ended up ${(tr.carryDist / tr.drops).toFixed(1)} cells from where it was picked up, on average.`,
+    );
+  return out;
+}
+
+/** Workers digging at sample k. */
+export const diggingAt = (s: Sim, k: number) => {
+  const d = s.trace.diggerSeries[k];
+  return d ? d.search + d.dig + d.carry + d.wait : 0;
+};
+
+/**
+ * How the crew answered each rockfall: the most workers digging at once in the 90 s after it, and how
+ * long the road took to reopen after a fall that closed it. Missions with workers that switch task.
+ */
+export function fallResponses(s: Sim) {
+  const open = s.level.route?.open ?? Infinity;
+  const win = (90 * TPS) / TRACE_EVERY;
+  return (s.level.falls ?? [])
+    .filter((f) => f.t <= s.tick)
+    .map((f) => {
+      const k0 = f.t / TRACE_EVERY;
+      let peak = 0;
+      for (let k = k0; k <= k0 + win && k < s.trace.diggerSeries.length; k++) peak = Math.max(peak, diggingAt(s, k));
+      const closed = s.trace.route[k0 + 1] > open;
+      let reopen = -1;
+      if (closed) for (let k = k0 + 1; k < s.trace.route.length; k++) if (s.trace.route[k] <= open) { reopen = ((k - k0) * TRACE_EVERY) / TPS; break; }
+      return { t: f.t, peak, closed, reopen };
+    });
+}
+
+function workStory(s: Sim): string[] {
+  const workers = s.agents.filter((a) => a.worker).length;
+  const out: string[] = [];
+  const sw = s.trace.switches;
+  out.push(
+    sw
+      ? `Workers changed task ${sw} time${sw === 1 ? '' : 's'}, about ${(sw / workers).toFixed(1)} each. Nobody told any of them to.`
+      : 'No worker ever switched to digging: none of their urges reached its threshold.',
+  );
+  for (const f of fallResponses(s))
+    out.push(
+      `The rockfall at ${clock(f.t)} ${f.closed ? 'closed the road' : 'left a gap'}; at most ${f.peak} of ${workers} workers dug in the 90 s after it` +
+        (f.closed ? (f.reopen >= 0 ? `, and the road reopened ${Math.round(f.reopen)} s later.` : ', and the road never reopened.') : '.'),
     );
   return out;
 }
@@ -109,10 +152,13 @@ function roadStory(s: Sim): string[] {
   ];
   if (closures)
     out.push(
-      `It closed ${closures} time${closures === 1 ? '' : 's'}; the longest closure lasted ${secs(longest * TRACE_EVERY)}. While it was closed, haulers took the long way round.`,
+      `It closed ${closures} time${closures === 1 ? '' : 's'}; the longest closure lasted ${secs(longest * TRACE_EVERY)}. ` +
+        (s.level.switching
+          ? 'There is no other way through, so while it was closed no ore came home.'
+          : 'While it was closed, haulers took the long way round.'),
     );
   else out.push('It never closed: whatever fell was cleared before it cut the road.');
-  const haulers = s.agents.filter((a) => a.role === 'hauler').length;
+  const haulers = s.level.switching ? 0 : s.agents.filter((a) => a.role === 'hauler').length;
   if (haulers) out.push(`${haulers} haulers brought home ${(s.delivered / haulers).toFixed(1)} ore each.`);
   return out;
 }
@@ -195,6 +241,7 @@ export function story(s: Sim): string[] {
     );
   }
 
+  if (s.level.switching) out.push(...workStory(s));
   if (s.hasRubble) out.push(...digStory(s));
 
   // Where the haulers' time went, and what that says about the bottleneck.
@@ -329,6 +376,12 @@ export function variantsFor(s: Sim): Variant[] {
   if (roles.includes('beacon') && c.comm === 'radio') {
     const b = c.crew.beacon ?? 0;
     out.push(b ? { label: 'No beacons', patch: { crew: { ...c.crew, beacon: 0 } } } : { label: 'Four beacons', patch: { crew: { ...c.crew, beacon: 4 } } });
+  }
+  if (s.level.switching) {
+    if (c.threshold * 2 <= 200) out.push({ label: `Threshold ${c.threshold * 2}`, patch: { threshold: c.threshold * 2 } });
+    if (c.threshold >= 10) out.push({ label: `Threshold ${Math.round(c.threshold / 2)}`, patch: { threshold: Math.round(c.threshold / 2) } });
+    out.push(c.spread ? { label: 'All thresholds alike', patch: { spread: 0 } } : { label: 'Thresholds spread wide', patch: { spread: 0.8 } });
+    out.push(c.gap ? { label: 'No gap before going back', patch: { gap: 0 } } : { label: 'A wide gap before going back', patch: { gap: 0.8 } });
   }
   if (fixed.policy === undefined)
     for (const policy of [0, 1, 2] as Policy[])

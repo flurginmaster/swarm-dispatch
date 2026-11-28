@@ -160,6 +160,18 @@ export const LESSONS: Record<string, Lesson> = {
       'With 52 agents, the patterns get bigger than any one agent: streams of haulers, crowds at a deposit, beacons spreading out. None of it is planned. It comes from each agent following its own rules.',
     claim: '',
   },
+  'all-hands': {
+    concept: 'Task switching',
+    idea:
+      'Nobody assigns jobs: each worker digs when its own urge passes its own threshold. When each judges the rubble it meets for itself, no two meet the same thing at once, so a small rockfall draws a few diggers and a closed road draws everyone. On one shared radio call they all answer every fall together, and the hauling stops.',
+    claim: 'Workers that each judge the rubble for themselves bring home more ore than workers that all answer the same radio call.',
+    other: (c) =>
+      c.comm === 'radio'
+        ? { label: 'every worker judging for itself (silent)', patch: { comm: 'silent' }, mineBetter: false }
+        : { label: 'workers calling out rubble on the radio', patch: { comm: 'radio' }, mineBetter: true },
+    measure: RESULT,
+    caveat: 'Radio also costs three slots, and with a threshold high enough that only a closed road moves anyone, the call has little to set off.',
+  },
 };
 
 export type Verdict = 'shown' | 'against' | 'even';

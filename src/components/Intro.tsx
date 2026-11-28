@@ -53,6 +53,12 @@ const PATTERNS: { name: string; kind: string; what: string; where: string }[] = 
     where: 'Shifting Ground, with the Heap drop rule',
   },
   {
+    name: 'All at once',
+    kind: 'Synchrony',
+    what: 'Agents that react to the same signal by the same rule act together. On one shared radio call, every worker drops its load for every rockfall. When each judges what it meets for itself, the response grows with the job.',
+    where: 'All Hands, radio against silent',
+  },
+  {
     name: 'Gridlock',
     kind: 'Deadlock',
     what: 'Every agent follows a sensible rule, and still two that meet head-on in a tunnel can wait on each other forever. A tie-break every agent shares, not a leader, clears it.',
@@ -178,16 +184,19 @@ export function Intro({ current, onPlay, onClose }: Props) {
             ranks.
           </p>
           <ol className="scale">
-            {RANKS.map((r) => (
-              <li key={r} className={r === 5 ? 'planned' : ''}>
-                <Pips on={r} />
-                <b>{COMPLEXITY[r].name}</b>
-                <span>
-                  {COMPLEXITY[r].means}
-                  {r === 5 && ' Coming in later missions.'}
-                </span>
-              </li>
-            ))}
+            {RANKS.map((r) => {
+              const none = !LEVELS.some((l) => l.complexity.rank === r);
+              return (
+                <li key={r} className={none ? 'planned' : ''}>
+                  <Pips on={r} />
+                  <b>{COMPLEXITY[r].name}</b>
+                  <span>
+                    {COMPLEXITY[r].means}
+                    {none && ' Coming in later missions.'}
+                  </span>
+                </li>
+              );
+            })}
           </ol>
           <div className="profile-table-wrap">
             <table className="profile-table">

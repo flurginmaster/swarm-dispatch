@@ -42,8 +42,9 @@ export const DIMENSIONS: { id: Dimension; name: string; asks: string; levels: [s
 /**
  * How complex a mission is, from one idea to many interacting ones. A mission's rank follows its
  * profile on the five DIMENSIONS: missions further along them, taken together, rank higher (a test
- * keeps the two in order). Rank 5 is for missions still to come: rival fleets, and agents that switch
- * role (phenotype) when the situation calls for it.
+ * keeps the two in order). Each dimension tops out at 3, so the top missions can tie on the profile;
+ * rank 5 is for agents that switch role as the situation calls for it (All Hands), and for rival
+ * fleets, still to come.
  */
 export const COMPLEXITY: Record<ComplexityRank, { name: string; means: string }> = {
   1: { name: 'Simple', means: 'One idea: a rule to turn on or off, and one effect to watch.' },
@@ -73,7 +74,7 @@ export const LEVELS: Level[] = [
     quota: 38,
     time: 100,
     budget: 12,
-    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
+    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
     build(g) {
       g.setBase(5, 14);
       g.blob(14, 6, 2); g.blob(15, 22, 3); g.blob(24, 18, 2); g.blob(26, 8, 2); g.blob(36, 20, 3); g.blob(38, 6, 2);
@@ -99,7 +100,7 @@ export const LEVELS: Level[] = [
     quota: 42,
     time: 105,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
     build(g) {
       g.setBase(4, 14);
       g.blob(12, 8, 3); g.blob(14, 20, 3); g.blob(24, 10, 2); g.blob(28, 20, 3); g.blob(34, 12, 2); g.blob(20, 14, 2);
@@ -125,7 +126,7 @@ export const LEVELS: Level[] = [
     quota: 40,
     time: 170,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
     build(g) {
       g.setBase(5, 14);
       g.rect(20, 0, 23, 27); g.carve(20, 14, 23, 14);
@@ -152,7 +153,7 @@ export const LEVELS: Level[] = [
     quota: 76,
     time: 130,
     budget: 16,
-    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
+    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
     events: [
       { t: 500, x: 6, y: 4, r: 2, amt: 26 },
       { t: 850, x: 40, y: 24, r: 2, amt: 26 },
@@ -183,7 +184,7 @@ export const LEVELS: Level[] = [
     time: 170,
     budget: 20,
     size: 'medium',
-    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
+    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -234,7 +235,7 @@ export const LEVELS: Level[] = [
       ],
     },
     fixed: { comm: 'silent', range: 16, hops: 0, memory: 60, curiosity: 0.1 },
-    defaults: { comm: 'silent', crew: { digger: 6 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 3, avoidPaths: true, drop: 'clear' },
+    defaults: { comm: 'silent', crew: { digger: 6 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 3, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5 },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -269,7 +270,7 @@ export const LEVELS: Level[] = [
     quota: 0,
     time: 140,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
     build: randomMap,
   },
   {
@@ -294,8 +295,56 @@ export const LEVELS: Level[] = [
     time: 260,
     budget: 52,
     roles: ['scout', 'hauler', 'beacon'],
-    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap' },
+    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
     build: randomMap,
+  },
+  {
+    id: 'all-hands',
+    name: 'All Hands',
+    concept: 'Task switching',
+    complexity: {
+      rank: 5,
+      profile: {
+        environment: { level: 3, note: 'Rockfalls close the only road, three times.' },
+        agents: { level: 3, note: 'Every worker hauls or digs, and switches by its own threshold.' },
+        purpose: { level: 3, note: 'Ore home, but only while enough hands keep the road clear.' },
+        connectivity: { level: 3, note: 'Each worker judges the rubble it meets, or all hear one radio call.' },
+        time: { level: 3, note: 'The urge to dig builds and fades, so the crew lags the road.' },
+      },
+    },
+    goal: 'Deliver 160 ore through a canyon where rockfalls come down three times. Every worker hauls ore and can also dig.',
+    brief: 'Nobody assigns jobs. A worker that meets rubble in the way, or finds the road cut, grows an urge to dig; once the urge passes that worker\'s own threshold it digs, and once it fades it hauls again. Two of the rockfalls leave a gap; one closes the road. Watch how many answer each one.',
+    quota: 160,
+    time: 480,
+    budget: 18,
+    size: 'medium',
+    roles: ['hauler'],
+    switching: true,
+    surveyed: true,
+    faults: [[21, 18, 42, 24]],
+    caveIn: 30,
+    route: { x: 57, y: 21, open: 60 },
+    falls: [
+      // A partial fall leaves a gap two cells wide; the middle one closes the road.
+      { t: 600, x0: 36, y0: 18, x1: 38, y1: 22, units: 15 },
+      { t: 2000, x0: 24, y0: 18, x1: 25, y1: 24, units: 15 },
+      { t: 3400, x0: 40, y0: 20, x1: 42, y1: 24, units: 15 },
+    ],
+    fixed: { hops: 0, memory: 60, curiosity: 0.1, drop: 'clear', avoidPaths: true },
+    // Radio by default: telling everyone feels like the obvious help. See docs/task-switching.md.
+    defaults: { comm: 'radio', crew: {}, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 1, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5 },
+    build(g) {
+      g.rect(0, 0, g.w - 1, g.h - 1);
+      g.setBase(5, 21);
+      g.carve(1, 10, 18, 32); // home chamber
+      g.carve(19, 18, 44, 24); // the canyon, the only way through
+      g.carve(45, 6, 64, 36); // far chamber
+      // Spoil chambers either side of the canyon, off every hauler's way.
+      g.carve(22, 5, 41, 14); g.carve(29, 15, 33, 17);
+      g.carve(22, 28, 41, 39); g.carve(29, 25, 33, 27);
+      g.blob(10, 14, 1); g.blob(12, 28, 1); g.blob(50, 9, 1); g.blob(50, 33, 1);
+      g.dep(54, 12, 2, 200); g.dep(58, 21, 2, 200); g.dep(54, 30, 2, 200);
+    },
   },
 ];
 

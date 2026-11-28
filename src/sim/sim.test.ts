@@ -3,10 +3,10 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, VARY, applyConfig, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, step, withDefaults,
+  DIG, VARY, agentLabel, applyConfig, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, step, withDefaults,
 } from './sim';
 import type { Config, Sim } from './types';
-import { replay, replayMine, story, variantsFor } from './report';
+import { fallResponses, replay, replayMine, story, variantsFor } from './report';
 import { LESSONS, checkText, judge, lessonFor, runWith } from './lessons';
 
 const at = (id: string) => LEVELS.findIndex((l) => l.id === id);
@@ -515,10 +515,10 @@ describe('Stigmergy', () => {
     expect(ignored.reduce((n, s) => n + s.trace.onPath, 0)).toBeGreaterThan(0);
   }, 60_000);
 
-  it('only Shifting Ground has rubble, diggers or an experiment', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers or is an experiment', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
-      expect(s.hasRubble).toBe(false);
+      expect(s.hasRubble).toBe(level.id === 'all-hands');
       expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
@@ -541,6 +541,67 @@ describe('Stigmergy', () => {
     expect(labels.some((l) => /scout|Radio|Trails/.test(l))).toBe(false);
     expect(debrief(play(i, diggers(0))).join(' ')).toMatch(/no diggers/i);
   });
+});
+
+describe('Task switching', () => {
+  const i = at('all-hands');
+  const SEEDS = Array.from({ length: 10 }, (_, k) => 1000 + k * 7919);
+  // The first rockfall leaves a gap; the second closes the road.
+  const peaks = (patch: Partial<Config>) => {
+    const runs = SEEDS.map((seed) => fallResponses(play(i, { ...patch }, seed)));
+    const mean = (k: number) => runs.reduce((n, r) => n + (r[k]?.peak ?? 0), 0) / runs.length;
+    return { gap: mean(0), closed: mean(1) };
+  };
+
+  it('only All Hands has workers that switch task', () => {
+    for (const level of LEVELS) {
+      const s = createSim(level, withDefaults(level), 1);
+      expect(s.agents.some((a) => a.worker), level.id).toBe(level.id === 'all-hands');
+    }
+  });
+
+  it('workers keep their number and their label, finish a load before switching, and switch both ways', () => {
+    let dug = false;
+    let back = false;
+    const seen = new Map<number, string>();
+    watch('all-hands', { comm: 'silent' }, (s) => {
+      expect(s.agents.length).toBe(LEVELS[i].budget);
+      for (const a of s.agents) {
+        expect(a.worker).toBe(true);
+        if (a.role === 'hauler') expect(a.load).toBe(0);
+        if (a.role === 'digger') dug = true;
+        else if (seen.get(a.id) === 'digger') back = true;
+        seen.set(a.id, a.role);
+        expect(agentLabel(a)).toBe(`W${a.n}`);
+      }
+    }, 3000);
+    expect(dug).toBe(true);
+    expect(back).toBe(true);
+  }, 30_000);
+
+  it('when each judges for itself, a closed road draws more diggers than a fall that leaves a gap', () => {
+    const p = peaks({ comm: 'silent' });
+    expect(p.closed).toBeGreaterThan(p.gap + 3);
+  }, 60_000);
+
+  it('on one shared radio call, nearly every worker answers even a fall that leaves a gap', () => {
+    const silent = peaks({ comm: 'silent' });
+    const radio = peaks({ comm: 'radio' });
+    const workers = LEVELS[i].budget - 3;
+    expect(radio.gap).toBeGreaterThanOrEqual(workers - 1);
+    expect(radio.gap).toBeGreaterThan(silent.gap + 3);
+  }, 60_000);
+
+  it('the report tells how the crew answered each rockfall, and offers switching changes', () => {
+    const s = play(i, { comm: 'silent' });
+    const text = story(s).join(' ');
+    expect(text).toMatch(/Workers changed task \d+ times/);
+    expect(text).toMatch(/rockfall at \d:\d\d left a gap; at most \d+ of 18 workers dug/);
+    expect(text).not.toMatch(/long way round/);
+    const labels = variantsFor(s).map((v) => v.label);
+    expect(labels).toEqual(expect.arrayContaining(['Threshold 80', 'Threshold 20', 'All thresholds alike', 'No gap before going back']));
+    expect(labels.some((l) => /digger|Drop rule|Pile limit/.test(l))).toBe(false);
+  }, 30_000);
 });
 
 describe('settings', () => {
@@ -578,11 +639,18 @@ describe('lessons', () => {
   });
 
   it('ranks missions in the order of their profiles', () => {
-    // Every mission of a higher rank goes further along the five dimensions, taken together, than any of a lower rank.
+    // A mission of a higher rank never goes less far along the five dimensions, taken together, than one of a
+    // lower rank, and below the top of the scale it goes further. Each dimension tops out at 3, so missions at
+    // the top can tie; rank 5 is then earned by agents that change role, which the profile cannot show.
     const total = (l: (typeof LEVELS)[number]) => DIMENSIONS.reduce((n, d) => n + l.complexity.profile[d.id].level, 0);
+    const top = DIMENSIONS.length * 3;
     for (const a of LEVELS)
-      for (const b of LEVELS)
-        if (a.complexity.rank < b.complexity.rank) expect(total(a), `${a.id} < ${b.id}`).toBeLessThan(total(b));
+      for (const b of LEVELS) {
+        if (a.complexity.rank >= b.complexity.rank) continue;
+        if (total(a) === top) expect(total(b), `${a.id} <= ${b.id}`).toBe(top);
+        else expect(total(a), `${a.id} < ${b.id}`).toBeLessThan(total(b));
+      }
+    for (const l of LEVELS.filter((l) => l.complexity.rank === 5)) expect(l.switching, l.id).toBe(true);
   });
 
   it('only Shifting Ground talks about stigmergy', () => {

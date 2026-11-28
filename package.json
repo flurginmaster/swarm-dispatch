@@ -13,6 +13,7 @@
     "study:diggers": "vitest run --config studies/vitest.config.ts studies/diggers.study.ts",
     "study:flows": "vitest run --config studies/vitest.config.ts studies/flows.study.ts --reporter=verbose",
     "study:jam": "vitest run --config studies/vitest.config.ts studies/jam.study.ts",
+    "study:switching": "vitest run --config studies/vitest.config.ts studies/switching.study.ts --reporter=verbose",
     "study:variation": "vitest run --config studies/vitest.config.ts studies/variation.study.ts",
     "typecheck": "tsc -b --noEmit"
   },

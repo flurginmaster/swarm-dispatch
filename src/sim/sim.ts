@@ -1,7 +1,7 @@
 import { DIRS, Grid, RADIO_COST, TPS, UNREACHED, dirIndex, mulberry32, visionOffsets } from './grid';
 import { BASIC_ROLES, FILLER, ROLES, ROLE_LIST } from './roles';
 import type {
-  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, Field, Level, LogKind, MapBuilder, MomentKind, Report, Role, Settings, Sim,
+  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, Field, Level, LogKind, MapBuilder, MomentKind, Report, Rockfall, Role, Settings, Sim,
 } from './types';
 
 /** The run report samples ore delivered every this many ticks. */
@@ -26,7 +26,8 @@ export const decayOf = (memory: number) => 0.985 + (memory / 100) * 0.0145;
 export const vision = (a: Agent) => ROLES[a.role].vision;
 /** Budget slots left for agents once radio is paid for. */
 export const fleetSize = (s: Sim) => s.level.budget - (s.cfg.comm === 'radio' ? RADIO_COST : 0);
-export const agentLabel = (a: Agent) => ROLES[a.role].letter + a.n;
+/** Workers that switch task keep one label, W for worker, whichever task they are on. */
+export const agentLabel = (a: Agent) => (a.worker ? 'W' : ROLES[a.role].letter) + a.n;
 /** Agent types this mission lets the player field. */
 export const rolesOf = (level: Level) => level.roles ?? BASIC_ROLES;
 /** Loaded haulers outrank empty haulers, which outrank scouts and beacons. */
@@ -111,6 +112,7 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
       moved: 0, fresh: 0, cleared: 0, newPiles: 0, digging: { search: 0, dig: 0, carry: 0, wait: 0 },
       route: [], caveIns: 0, fell: 0, onPath: 0, drops: 0, carryDist: 0,
       fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
+      switches: 0,
     },
     cfg: { ...cfg, crew: { ...cfg.crew }, ...level.fixed },
     grid,
@@ -168,6 +170,8 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
   if (level.surveyed)
     for (const d of s.deposits) {
       d.seen = true;
+      // Everyone knows of it from the survey, so seeing it is no news to radio.
+      d.announced = true;
       const tr = s.trace.deposits[d.id - 1];
       tr.seen = 0;
       tr.seenBy = 'survey';
@@ -289,12 +293,15 @@ function note(s: Sim, who: string, text: string, kind: LogKind) {
 
 // ---------------------------------------------------------------- fleet
 
+/** The type an agent was fielded as: a worker counts as a hauler, whatever task it is on. */
+const fielded = (a: Agent): Role => (a.worker ? FILLER : a.role);
+
 export function syncFleet(s: Sim) {
   const want = fleetPlan(s);
   // Write the clamped counts back, so the controls show what the budget actually allows.
   for (const def of ROLE_LIST) if (def.role !== FILLER) s.cfg.crew[def.role] = want[def.role];
   for (const def of ROLE_LIST) {
-    const list = s.agents.filter((a) => a.role === def.role);
+    const list = s.agents.filter((a) => fielded(a) === def.role);
     while (list.length > want[def.role]) removeAgent(s, list.pop()!);
     while (list.length < want[def.role]) list.push(spawn(s, def.role));
   }
@@ -344,10 +351,13 @@ function spawn(s: Sim, role: Role): Agent {
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     post: role === 'beacon' ? { ...s.base } : null, onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
+    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, sees: 0,
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * s.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
   if (VARY.capacity) a.cap = 1 + VARY.capacity * (2 * s.rand() - 1);
+  // Drawn whatever the spread, so changing the spread changes how far apart thresholds lie, not the dice.
+  if (a.worker) a.temper = 2 * s.rand() - 1;
   // On a surveyed map every agent starts out knowing where the ore is. That is knowledge from before
   // the run, not a message from another agent; from then on it only changes by what it sees itself.
   if (s.level.surveyed)
@@ -1079,15 +1089,41 @@ function clearCell(s: Sim, i: number, x: number, y: number) {
  * The ground gives way somewhere in a fault zone: a small heap of rubble drops onto open ground,
  * never onto an agent, the base or a deposit. Nobody is told; diggers find it when they see it.
  */
+/** Open ground a cave-in may fall on: no rock, rubble, agent, base or deposit there. */
+function fallable(s: Sim, x: number, y: number): boolean {
+  if (!s.grid.inBounds(x, y)) return false;
+  const i = s.grid.idx(x, y);
+  return !s.rock[i] && !s.free[i] && !s.occ[i] && !s.agents.some((a) => a.x === x && a.y === y);
+}
+
+/**
+ * A rockfall: every open cell in a box fills with rubble at once, closing the way through. Cells with
+ * an agent standing on them are spared, so the wall may have a gap one agent wide.
+ */
+function rockfall(s: Sim, f: Rockfall) {
+  let units = 0;
+  for (let y = f.y0; y <= f.y1; y++)
+    for (let x = f.x0; x <= f.x1; x++) {
+      if (!fallable(s, x, y)) continue;
+      const i = s.grid.idx(x, y);
+      s.rock[i] = 2;
+      s.rubble[i] = f.units;
+      units += f.units;
+      if (faultMask(s)[i]) s.trace.fellIn += f.units;
+    }
+  s.trace.fell += units;
+  s.trace.caveIns++;
+  s.pileV++;
+  s.terrainV++;
+  moment(s, 'cave-in', `A rockfall dropped ${units} units across the canyon at x ${f.x0}–${f.x1}`);
+  note(s, 'SYS', 'A rockfall in the canyon. Nobody is told; workers find out when they come to it.', 'w');
+}
+
 function caveIn(s: Sim) {
   const faults = s.level.faults!;
   const r = s.caveRand;
   const [x0, y0, x1, y1] = faults[(r() * faults.length) | 0];
-  const open = (x: number, y: number) => {
-    if (!s.grid.inBounds(x, y)) return false;
-    const i = s.grid.idx(x, y);
-    return !s.rock[i] && !s.free[i] && !s.occ[i] && !s.agents.some((a) => a.x === x && a.y === y);
-  };
+  const open = (x: number, y: number) => fallable(s, x, y);
   const cx = x0 + ((r() * (x1 - x0 + 1)) | 0);
   const cy = y0 + ((r() * (y1 - y0 + 1)) | 0);
   if (!open(cx, cy)) return;
@@ -1665,6 +1701,109 @@ function actHauler(s: Sim, a: Agent) {
   a.cd = ROLES[a.role].stride;
 }
 
+// ---------------------------------------------------------------- workers that switch task
+
+/**
+ * Tunables for workers that switch between hauling and digging. Exported for balance studies; the
+ * game never changes them at run time. The player sets the threshold, its spread and the gap.
+ */
+export const TASK = {
+  /** How fast the urge to dig follows what a worker meets, per action: about 1/rate actions to catch up. */
+  rate: 0.1,
+  /** The urge a worker feels while it is cut off from all the ore it knows of, on top of any rubble it notices. */
+  cut: 60,
+};
+
+/** 1 for ground where the rock closes in, so rubble there is in the way. Hard rock never moves, so worked out once. */
+const tightMasks = new WeakMap<Sim, Uint8Array>();
+function tightMask(s: Sim): Uint8Array {
+  let m = tightMasks.get(s);
+  if (!m) {
+    m = new Uint8Array(s.grid.size);
+    for (let i = 0; i < m.length; i++) if (s.rock[i] !== 1 && !openGround(s, i)) m[i] = 1;
+    tightMasks.set(s, m);
+  }
+  return m;
+}
+
+/** Rubble in the way that a worker can see: units in all, and the nearest such cell (-1 for none). */
+function rubbleInSight(s: Sim, a: Agent): { n: number; near: number } {
+  const tight = tightMask(s);
+  let n = 0;
+  let near = -1;
+  let nd = Infinity;
+  for (const [dx, dy] of visionOffsets(vision(a))) {
+    const x = a.x + dx;
+    const y = a.y + dy;
+    if (!s.grid.inBounds(x, y)) continue;
+    const i = s.grid.idx(x, y);
+    if (s.rock[i] !== 2 || !tight[i]) continue;
+    n += s.rubble[i];
+    if (dx * dx + dy * dy < nd) [near, nd] = [i, dx * dx + dy * dy];
+  }
+  return { n, near };
+}
+
+/**
+ * Whether a worker is cut off, judged from the ground the fleet has seen: carrying ore with no way home,
+ * or knowing of ore and having no way to any of it. Its own position and routes, nothing it was told.
+ */
+function cutOff(s: Sim, a: Agent): boolean {
+  const here = s.grid.idx(a.x, a.y);
+  if (a.carry) return homeField(s).f[here] >= UNREACHED;
+  let knows = false;
+  for (const [d, rep] of a.known) {
+    if (!rep.has) continue;
+    knows = true;
+    if (siteField(s, d).f[here] < UNREACHED) return false;
+  }
+  return knows;
+}
+
+/** A worker's own threshold: the player's average, moved up or down by its temper, as far as the spread allows. */
+export const thresholdOf = (s: Sim, a: Agent) => s.cfg.threshold * (1 + s.cfg.spread * a.temper);
+
+/**
+ * A worker's urge to dig follows what it meets: rubble in the way within sight, and being cut off
+ * from the ore. Once the urge passes its own threshold it stops hauling and digs; once it falls the
+ * gap below that threshold, it goes back to hauling. It finishes the load in hand first, either way.
+ * Nothing is sent or told: each worker reacts to the ground and its own work, and how many dig at
+ * once comes out of where their thresholds lie.
+ */
+function switchTask(s: Sim, a: Agent) {
+  const seen = rubbleInSight(s, a);
+  const hauling = a.role === FILLER;
+  a.cut = cutOff(s, a);
+  a.sees = seen.n;
+  // With radio, workers call out how much rubble they see, and a worker reacts to the biggest call it hears.
+  let heard = 0;
+  if (s.cfg.comm === 'radio') {
+    const r2 = s.cfg.range * s.cfg.range;
+    for (const b of s.agents) if (b.worker && b !== a && b.sees > heard && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2) heard = b.sees;
+  }
+  a.drive += (Math.max(seen.n, heard) + (a.cut ? TASK.cut : 0) - a.drive) * TASK.rate;
+  const theta = thresholdOf(s, a);
+  if (hauling) {
+    // A loaded worker digs only if it has no way home; it keeps its ore while it digs.
+    if ((a.carry && !a.cut) || a.state === 'mining' || a.drive <= theta) return;
+    dropTarget(a);
+    a.role = 'digger';
+    a.state = 'forage';
+    a.cut = false;
+    a.onTrail = false;
+    a.took = [];
+    a.dropped = a.from = a.goal = a.dest = -1;
+    a.carried = 0;
+    a.work = seen.near;
+  } else {
+    if (a.load || a.state === 'dump' || a.drive >= theta * (1 - s.cfg.gap)) return;
+    a.role = FILLER;
+    a.state = a.carry ? 'return' : 'seek';
+    a.goal = a.work = -1;
+  }
+  s.trace.switches++;
+}
+
 /** What each agent type does on its turn. */
 const BEHAVIORS: Record<Role, (s: Sim, a: Agent) => void> = {
   scout: actScout,
@@ -1690,6 +1829,7 @@ export function step(s: Sim) {
     if (v > 0) s.ph[i] = v * d < 0.02 ? 0 : v * d;
   }
   if (s.level.faults && s.cfg.collapse > 0 && s.caveRand() < s.cfg.collapse / (60 * TPS)) caveIn(s);
+  for (const f of s.level.falls ?? []) if (f.t === s.tick) rockfall(s, f);
   if (s.hasRubble && s.tick % TRACE_EVERY === 0)
     for (let i = 0; i < s.wear.length; i++) if (s.wear[i]) s.wear[i] = s.wear[i] < 0.05 ? 0 : s.wear[i] * WEAR_FADE;
   if (s.cfg.comm === 'radio') radioRepeats(s);
@@ -1711,6 +1851,7 @@ export function step(s: Sim) {
     // Time left over from a fractional wait carries into the next, so an agent's average speed is exact.
     const over = a.cd;
     a.cd = 0;
+    if (a.worker) switchTask(s, a);
     BEHAVIORS[a.role](s, a);
     if (VARY.speed && a.state !== 'planted') {
       if (VARY.per === 'act') a.pace = 1 + VARY.speed * (2 * s.rand() - 1);
@@ -1816,7 +1957,15 @@ export function debrief(s: Sim): string[] {
     tips.push(`${s.unheard} finds were radioed with nobody in range to hear them. A longer radio range reaches more of the fleet.`);
   if (s.over === 'lose' && offersBeacons && c.comm === 'radio' && c.hops === 0 && beacons === 0)
     tips.push('News from far away never made it back. Let agents pass on what they hear (relay hops), or plant beacons to carry it.');
-  if (s.hasRubble && s.over === 'lose') {
+  if (s.level.switching && s.over === 'lose') {
+    const workers = s.agents.filter((a) => a.worker).length;
+    const peak = Math.max(0, ...s.trace.diggerSeries.map((d) => d.search + d.dig + d.carry + d.wait));
+    if (c.comm === 'radio' && peak >= workers - 1)
+      tips.push(`At one point ${peak} of your ${workers} workers were digging at once. On the radio every worker hears the loudest call, so they all answer every rockfall, even one the haulers could squeeze past. Try letting each judge for itself.`);
+    else if (routeOpen(s) < 0.7)
+      tips.push(`The road was open only ${Math.round(routeOpen(s) * 100)}% of the time. With a threshold of ${c.threshold}, workers waited too long to start digging. Try a lower threshold, or a wider spread so the keenest go first.`);
+  }
+  if (s.hasRubble && s.over === 'lose' && !s.level.switching) {
     const tr = s.trace;
     const diggers = c.crew.digger ?? 0;
     const churn = tr.moved - tr.fresh;

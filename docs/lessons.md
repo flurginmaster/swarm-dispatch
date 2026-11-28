@@ -26,6 +26,7 @@ Each row is 40 pairs on new dice, starting from the mission's defaults; the last
 | Running Dry | Radio gets the fleet onto the new deposits and does better than trails | How the run ended (5% of quota) | 32 | 1 | 7 | Shown |
 | Echo Canyon | With relay hops, news of far finds spreads and the fleet does better | How the run ended (5% of quota) | 28 | 6 | 6 | Shown |
 | Shifting Ground | By the end of the run, diggers have kept the short way open, where with no diggers it has closed | Share of the last third of the run open (5 points) | 39 | 1 | 0 | Shown (100% vs 0%) |
+| All Hands | Workers that each judge the rubble for themselves bring home more ore than workers that all answer the same radio call | How the run ended (5% of quota) | 39 | 0 | 1 | Shown (lost with 114 vs won at 7:02) |
 
 Free Play and Sandbox teach emergence on random maps. Their reports explain the idea but make no claim, since no single comparison stands for it.
 

@@ -36,6 +36,15 @@ export interface Config {
   avoidPaths: boolean;
   /** Where diggers drop a load: heap it on the biggest pile nearby, spread it thin nearby, or carry it until the rubble around thins out. */
   drop: DropRule;
+  /**
+   * Workers that switch task (missions with `switching`): how strong a worker's urge to dig must grow
+   * before it stops hauling and starts digging, on average.
+   */
+  threshold: number;
+  /** 0..1: how far each worker's own threshold lies from that average, either way. 0 makes them all alike. */
+  spread: number;
+  /** 0..1: how far below its threshold the urge must fall before a digging worker goes back to hauling. 0 means at once. */
+  gap: number;
 }
 
 export type DropRule = 'heap' | 'spread' | 'carry' | 'clear';
@@ -148,6 +157,16 @@ export interface Agent {
   cap: number;
   /** Diggers: the most rubble it takes on the load it is gathering. */
   limit: number;
+  /** A worker that switches between hauling and digging (missions with `switching`). Its role is the task it is on now. */
+  worker: boolean;
+  /** Workers: the urge to dig, built up from rubble in the way it notices and from being cut off from the ore. */
+  drive: number;
+  /** Workers: where its own threshold lies, from -1 (lowest, quickest to dig) to 1, scaled by Config.spread. */
+  temper: number;
+  /** Workers: hauling, but no ore it knows of can be reached. */
+  cut: boolean;
+  /** Workers: rubble in the way it saw on its last turn, which it radios when the fleet has radio. */
+  sees: number;
 }
 
 export interface LogEntry {
@@ -178,6 +197,15 @@ export interface MapBuilder {
   rubble(x0: number, y0: number, x1: number, y1: number, units: number): void;
   nearDep(x: number, y: number, d: number): boolean;
   reach(): Int16Array;
+}
+
+export interface Rockfall {
+  t: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  units: number;
 }
 
 export type ComplexityRank = 1 | 2 | 3 | 4 | 5;
@@ -223,6 +251,10 @@ export interface Level {
   caveIn?: number;
   /** A far point whose walking distance from base the run tracks, and the distance at or under which the way counts as open. */
   route?: { x: number; y: number; open: number };
+  /** Haulers are workers that switch to digging, and back, as the urge to dig crosses their threshold. */
+  switching?: boolean;
+  /** Rockfalls at set ticks: every open cell in the box (x0, y0, x1, y1) fills with `units` of rubble, closing the way. */
+  falls?: Rockfall[];
   /** An experiment has no quota: it runs until the storm, then reports what happened. */
   experiment?: { question: string; look: string[] };
   build(g: MapBuilder): void;
@@ -298,6 +330,8 @@ export interface Trace {
   faultStock: number[];
   fellSeries: number[];
   outSeries: number[];
+  /** Times a worker changed task, from hauling to digging or back. */
+  switches: number;
   /** How many haulers, and diggers, were doing each activity at each sample. */
   haulerSeries: Record<Activity, number>[];
   diggerSeries: Record<DigActivity, number>[];

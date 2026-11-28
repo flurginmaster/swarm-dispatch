@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { DIG, FILLER, RADIO_COST, ROLES, ROLE_LIST, agentLabel, fleetPlan, fleetSize, rolesOf, vision } from '../sim';
+import { DIG, FILLER, RADIO_COST, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, rolesOf, thresholdOf, vision } from '../sim';
 import type { Agent, Comm, Config, DropRule, Level, Policy, Report, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
@@ -138,6 +138,9 @@ export function FleetPanel({ sim, configure }: ConfigProps) {
           </span>
         ))}
         <span style={{ '--c': 'var(--lead)' } as CSSProperties}>hauler on a lead</span>
+        {sim.level.switching && (
+          <span style={{ '--c': 'var(--digger)' } as CSSProperties}>worker digging: slow, sees 4, carries 4 rubble</span>
+        )}
       </div>
       {adjustable.map((d) => (
         <div className="ctl" key={d.role}>
@@ -169,7 +172,9 @@ export function FleetPanel({ sim, configure }: ConfigProps) {
         </Ctl>
       )}
       <div className="note">
-        {total} agents in total: {roles.map((d) => plural(plan[d.role], d.name)).join(', ')}.
+        {sim.level.switching
+          ? `${total} workers, each hauling or digging as its urge to dig takes it.`
+          : `${total} agents in total: ${roles.map((d) => plural(plan[d.role], d.name)).join(', ')}.`}
         {radio > 0 && ` Radio takes ${RADIO_COST} of the budget.`}
       </div>
     </section>
@@ -199,7 +204,10 @@ export function CommsPanel({ sim, configure }: ConfigProps) {
         />
       </div>
       {commFixed && <div className="fixed-note">FIXED BY THIS MISSION</div>}
-      <div className="note">{COMM_NOTE[c.comm]}</div>
+      <div className="note">
+        {COMM_NOTE[c.comm]}
+        {sim.level.switching && c.comm === 'radio' && ' Workers also call out how much rubble in the way they see, and each reacts to the biggest call it hears.'}
+      </div>
       <Ctl dim={c.comm !== 'trails'} fixed={isFixed(sim, 'memory')}>
         <div className="row">
           <label htmlFor="mem">Trail memory</label>
@@ -250,15 +258,85 @@ export function CommsPanel({ sim, configure }: ConfigProps) {
   );
 }
 
+/**
+ * Missions where workers switch task: when a worker stops hauling to dig, and when it goes back.
+ * Nobody assigns jobs; these are the rules each worker follows for itself.
+ */
+export function WorkPanel({ sim, configure }: ConfigProps) {
+  const c = sim.cfg;
+  const lo = Math.round(c.threshold * (1 - c.spread));
+  const hi = Math.round(c.threshold * (1 + c.spread));
+  const back = Math.round(c.threshold * (1 - c.gap));
+  return (
+    <section className="panel">
+      <h3>
+        <em>W</em>Who digs
+      </h3>
+      <div className="note">
+        Every worker hauls ore and can dig. Its urge to dig follows the rubble in the way it sees
+        {c.comm === 'radio' ? ', or the biggest call it hears on the radio,' : ''} and jumps when it finds itself cut off
+        from the ore. It finishes the load in hand, then switches by its own threshold.
+      </div>
+      <Ctl fixed={isFixed(sim, 'threshold')}>
+        <div className="row">
+          <label htmlFor="threshold">Threshold</label>
+          <b>{c.threshold}</b>
+        </div>
+        <input
+          type="range" id="threshold" min={5} max={200} step={5} value={c.threshold} disabled={isFixed(sim, 'threshold')}
+          onChange={(e) => configure({ threshold: Number(e.target.value) })}
+        />
+        <div className="note">
+          How strong the urge must grow before a worker starts digging, on average. Every unit of rubble in the way it
+          can see counts 1 (a rockfall leaves 15 in a cell), and being cut off from the ore counts {TASK.cut} more. The
+          urge follows these over a few seconds, not at once.
+        </div>
+      </Ctl>
+      <Ctl fixed={isFixed(sim, 'spread')}>
+        <div className="row">
+          <label htmlFor="spread">Spread</label>
+          <b>{c.spread ? `${lo} to ${hi}` : 'all alike'}</b>
+        </div>
+        <input
+          type="range" id="spread" min={0} max={90} step={5} value={Math.round(c.spread * 100)} disabled={isFixed(sim, 'spread')}
+          onChange={(e) => configure({ spread: Number(e.target.value) / 100 })}
+        />
+        <div className="note">
+          {c.spread
+            ? 'Each worker has its own threshold somewhere in this range, drawn once. The keenest dig first; some only when the need is great.'
+            : 'Every worker has the same threshold, so workers that meet the same thing switch together.'}
+        </div>
+      </Ctl>
+      <Ctl fixed={isFixed(sim, 'gap')}>
+        <div className="row">
+          <label htmlFor="gap">Gap before going back</label>
+          <b>{Math.round(c.gap * 100)}%</b>
+        </div>
+        <input
+          type="range" id="gap" min={0} max={90} step={5} value={Math.round(c.gap * 100)} disabled={isFixed(sim, 'gap')}
+          onChange={(e) => configure({ gap: Number(e.target.value) / 100 })}
+        />
+        <div className="note">
+          {c.gap
+            ? `A digger goes back to hauling once its urge falls ${Math.round(c.gap * 100)}% below its threshold (${back} for an average worker), so it does not flip back and forth at the edge.`
+            : 'A digger goes back to hauling as soon as its urge dips below its threshold.'}
+        </div>
+      </Ctl>
+    </section>
+  );
+}
+
 /** Only on maps with rubble: the one rule diggers follow about where rubble may go. */
 export function DigPanel({ sim, configure }: ConfigProps) {
   const limit = sim.cfg.pileLimit;
+  // Where workers switch task, there are diggers whenever there is digging to do.
+  const noDiggers = !sim.level.switching && !sim.cfg.crew.digger;
   return (
     <section className="panel">
       <h3>
         <em>D</em>Rubble
       </h3>
-      <Ctl dim={!sim.cfg.crew.digger || sim.cfg.drop === 'clear'} fixed={isFixed(sim, 'pileLimit')}>
+      <Ctl dim={noDiggers || sim.cfg.drop === 'clear'} fixed={isFixed(sim, 'pileLimit')}>
         <div className="row">
           <label htmlFor="pile">Pile limit</label>
           <b>{limit} units</b>
@@ -273,7 +351,7 @@ export function DigPanel({ sim, configure }: ConfigProps) {
             : `A digger works the biggest pile it can see and drops each load by its drop rule. It never drops onto, or next to, a pile it can see holding more than ${limit} units, so it cannot carry rubble back onto a big heap. A full cell holds 20.`}
         </div>
       </Ctl>
-      <Ctl dim={!sim.cfg.crew.digger} fixed={isFixed(sim, 'avoidPaths')}>
+      <Ctl dim={noDiggers} fixed={isFixed(sim, 'avoidPaths')}>
         <div className="row">
           <span>Worn paths</span>
         </div>
@@ -292,7 +370,7 @@ export function DigPanel({ sim, configure }: ConfigProps) {
           anything; diggers that keep off it simply leave the haulers' road clear.
         </div>
       </Ctl>
-      <Ctl dim={!sim.cfg.crew.digger} fixed={isFixed(sim, 'drop')}>
+      <Ctl dim={noDiggers} fixed={isFixed(sim, 'drop')}>
         <div className="row">
           <span>Drop rule</span>
         </div>
@@ -385,7 +463,7 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
     <section className="panel inspect">
       <h3>
         <em>ID</em>
-        {capitalize(ROLES[a.role].name)} {agentLabel(a)}
+        {a.worker ? `Worker, ${a.role === FILLER ? 'hauling' : 'digging'}` : capitalize(ROLES[a.role].name)} {agentLabel(a)}
       </h3>
       <dl>
         <dt>Doing</dt>
@@ -414,6 +492,17 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
           <>
             <dt>Load</dt>
             <dd>{(ROLES[a.role].capacity * a.cap).toFixed(1)} units on average, against {ROLES[a.role].capacity} for its role</dd>
+          </>
+        )}
+        {a.worker && (
+          <>
+            <dt>Urge to dig</dt>
+            <dd>
+              {Math.round(a.drive)}, against its threshold of {Math.round(thresholdOf(sim, a))}
+              {a.role === FILLER
+                ? a.cut ? '. Cut off from the ore' : ''
+                : `. Back to hauling below ${Math.round(thresholdOf(sim, a) * (1 - sim.cfg.gap))}`}
+            </dd>
           </>
         )}
         {sim.cfg.comm === 'radio' && (
