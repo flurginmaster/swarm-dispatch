@@ -3,7 +3,7 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, step, withDefaults,
+  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults,
 } from './sim';
 import type { Config, Sim } from './types';
 import { fallResponses, replay, replayMine, story, variantsFor } from './report';
@@ -21,7 +21,7 @@ describe('simulation', () => {
   it('is deterministic for a given seed', () => {
     const a = play(1);
     const b = play(1);
-    expect([a.tick, a.delivered, a.seenCount]).toEqual([b.tick, b.delivered, b.seenCount]);
+    expect([a.tick, player(a).delivered, a.seenCount]).toEqual([b.tick, player(b).delivered, b.seenCount]);
   });
 
   it('keeps the fleet inside the budget, and radio costs 3 slots', () => {
@@ -105,7 +105,7 @@ describe('mission lessons', () => {
     const shuffle = play(2, { policy: 1 });
     const priority = play(2, { policy: 2 });
     expect(priority.over).toBe('win');
-    expect(priority.delivered).toBeGreaterThan(shuffle.delivered);
+    expect(player(priority).delivered).toBeGreaterThan(player(shuffle).delivered);
     expect(starsFor(priority)).toBeGreaterThan(0);
   });
 
@@ -185,7 +185,7 @@ describe('scale', () => {
     const cost = s.agents.reduce((sum, a) => sum + ROLES[a.role].cost, 0);
     expect(haulers).toBeGreaterThanOrEqual(1);
     expect(cost).toBe(level.budget - 3);
-    expect(s.cfg.crew.scout).toBe(level.budget - 3 - 1);
+    expect(player(s).cfg.crew.scout).toBe(level.budget - 3 - 1);
   });
 });
 
@@ -300,9 +300,9 @@ describe('Signal', () => {
       let first = Infinity;
       watch('echo-canyon', { hops }, (s) => {
         if (first < Infinity) return;
-        const far = s.deposits.filter((d) => Math.hypot(d.x - s.base.x, d.y - s.base.y) > 30);
+        const far = s.deposits.filter((d) => Math.hypot(d.x - player(s).base.x, d.y - player(s).base.y) > 30);
         for (const a of s.agents)
-          if (Math.hypot(a.x - s.base.x, a.y - s.base.y) < 8 && far.some((d) => a.known.get(d)?.has && !a.known.get(d)?.first))
+          if (Math.hypot(a.x - player(s).base.x, a.y - player(s).base.y) < 8 && far.some((d) => a.known.get(d)?.has && !a.known.get(d)?.first))
             first = s.tick;
       });
       return first;
@@ -332,9 +332,9 @@ describe('Signal', () => {
   it('a mission can fix a setting so no patch changes it', () => {
     const level = { ...LEVELS[1], fixed: { comm: 'radio' as const, hops: 0 } };
     const s = createSim(level, withDefaults(level, { hops: 3, comm: 'trails' }), 1);
-    expect([s.cfg.hops, s.cfg.comm]).toEqual([0, 'radio']);
+    expect([player(s).cfg.hops, player(s).cfg.comm]).toEqual([0, 'radio']);
     applyConfig(s, { hops: 4 });
-    expect(s.cfg.hops).toBe(0);
+    expect(player(s).cfg.hops).toBe(0);
   });
 });
 
@@ -342,7 +342,7 @@ describe('run report', () => {
   it('records each find, when a hauler first knew of it, and its first ore home', () => {
     const s = play(1);
     const tr = s.trace;
-    expect(tr.delivered.at(-1)).toBe(s.delivered);
+    expect(tr.delivered.at(-1)).toBe(player(s).delivered);
     const mined = tr.deposits.filter((d) => d.delivered > 0);
     expect(mined.length).toBeGreaterThan(0);
     for (const d of mined) {
@@ -350,7 +350,7 @@ describe('run report', () => {
       expect(d.known).toBeGreaterThanOrEqual(d.seen);
       expect(d.firstOre).toBeGreaterThan(d.known);
     }
-    expect(tr.deposits.reduce((n, d) => n + d.delivered, 0)).toBe(s.delivered);
+    expect(tr.deposits.reduce((n, d) => n + d.delivered, 0)).toBe(player(s).delivered);
     const total = Object.values(tr.activity).reduce((a, b) => a + b, 0);
     expect(total).toBe(s.tick * s.agents.filter((a) => a.role === 'hauler').length);
     // Every sample counts every hauler once.
@@ -385,7 +385,7 @@ describe('run report', () => {
     const i = at('echo-canyon');
     const s = runToEnd(createSim(LEVELS[i], withDefaults(LEVELS[i]), levelSeed(i)));
     const mine = replayMine(s);
-    expect([mine.over, mine.delivered, mine.tick]).toEqual([s.over, s.delivered, s.tick]);
+    expect([mine.over, mine.delivered, mine.tick]).toEqual([s.over, player(s).delivered, s.tick]);
     const vs = variantsFor(s);
     const hop = vs.find((v) => v.patch.hops === 1)!;
     expect(hop).toBeDefined();
@@ -439,7 +439,7 @@ describe('Stigmergy', () => {
     expect(new Set(paces).size).toBeGreaterThan(1);
     for (const n of limits) expect(n >= 2 && n <= 6).toBe(true);
     expect(s.agents.filter((a) => a.role === 'hauler').every((a) => a.carry <= 1)).toBe(true);
-    expect(go().s.delivered).toBe(s.delivered);
+    expect(player(go().s).delivered).toBe(player(s).delivered);
     expect(VARY).toEqual(before);
     // With no spread every agent of a role is alike again.
     Object.assign(VARY, { speed: 0, capacity: 0 });
@@ -502,8 +502,8 @@ describe('Stigmergy', () => {
 
   it('nobody communicates: no radio, no scouts, and haulers only know the survey and what they saw', () => {
     watch('shifting-ground', {}, (s) => {
-      expect(s.cfg.comm).toBe('silent');
-      expect(s.pings.length).toBe(0);
+      expect(player(s).cfg.comm).toBe('silent');
+      expect(player(s).pings.length).toBe(0);
       for (const a of s.agents) {
         expect(a.role === 'hauler' || a.role === 'digger').toBe(true);
         for (const rep of a.known.values()) expect(rep.first || (rep.t === 0 && rep.hop === 0)).toBe(true);
@@ -518,7 +518,7 @@ describe('Stigmergy', () => {
     expect(avgOpen(diggers(4))).toBeGreaterThan(none + 0.05);
     expect(avgOpen(diggers(8))).toBeGreaterThan(none + 0.05);
     // Every digger is a hauler not hauling.
-    const ore = (n: number) => SEEDS.reduce((m, seed) => m + play(i, diggers(n), seed).delivered, 0);
+    const ore = (n: number) => SEEDS.reduce((m, seed) => m + player(play(i, diggers(n), seed)).delivered, 0);
     expect(ore(8)).toBeLessThan(ore(0));
   }, 60_000);
 
@@ -539,7 +539,7 @@ describe('Stigmergy', () => {
       for (let c = 0; c < s.grid.size; c++) {
         expect(s.rock[c] === 2).toBe(s.rubble[c] > 0);
         // Clear out may pile spoil higher, on open ground only.
-        expect(s.rubble[c]).toBeLessThanOrEqual(DIG.cellCap * (s.cfg.drop === 'clear' ? DIG.spoilHeap : 1));
+        expect(s.rubble[c]).toBeLessThanOrEqual(DIG.cellCap * (player(s).cfg.drop === 'clear' ? DIG.spoilHeap : 1));
         expect(s.handled[c]).toBeLessThanOrEqual(s.rubble[c]);
         // Silent and surveyed: an agent knows of rubble only where it has looked itself.
         for (const a of s.agents) if (a.mind.knownRock[c] && s.rock[c] !== 1) expect(a.mind.seen[c]).toBe(1);
@@ -714,7 +714,7 @@ describe('Task switching', () => {
     let rang = false;
     while (s.tick < s.falls.find((f) => f.closes)!.t + 60 * TPS && !rang) {
       step(s);
-      rang = s.pings.length > 0;
+      rang = player(s).pings.length > 0;
     }
     expect(rang).toBe(true);
   }, 30_000);
@@ -796,9 +796,9 @@ describe('lessons', () => {
       const lesson = LESSONS[level.id];
       if (!lesson.other) continue;
       const base = createSim(level, withDefaults(level), levelSeed(li));
-      for (const start of [{}, lesson.other(base.startCfg).patch]) {
+      for (const start of [{}, lesson.other(player(base).startCfg).patch]) {
         const s0 = createSim(level, withDefaults(level, { ...level.defaults, ...start, crew: { ...level.defaults.crew, ...start.crew } }), levelSeed(li));
-        const side = lesson.other(s0.startCfg);
+        const side = lesson.other(player(s0).startCfg);
         const v = seeds.map((seed) => judge(lesson, side, runWith(s0, {}, seed), runWith(s0, side.patch, seed)).verdict);
         const shown = v.filter((x) => x === 'shown').length;
         const against = v.filter((x) => x === 'against').length;
@@ -832,7 +832,7 @@ describe('lessons', () => {
 describe('Common Picture', () => {
   const i = at('common-picture');
   const level = LEVELS[i];
-  const near = (s: Sim, x: number, y: number, r: number) => (x - s.base.x) ** 2 + (y - s.base.y) ** 2 <= r * r;
+  const near = (s: Sim, x: number, y: number, r: number) => (x - player(s).base.x) ** 2 + (y - player(s).base.y) ** 2 <= r * r;
 
   it('agents reach the board only at base, or within the live link\'s reach', () => {
     for (const board of ['base', 'live'] as const) {
@@ -855,8 +855,8 @@ describe('Common Picture', () => {
 
   it('with no board, nothing is ever put on it', () => {
     const s = play(i, { board: 'none' });
-    expect(s.picture!.known.size).toBe(0);
-    expect(s.picture!.at.some((t) => t > 0)).toBe(false);
+    expect(player(s).picture!.known.size).toBe(0);
+    expect(player(s).picture!.at.some((t) => t > 0)).toBe(false);
     expect(s.agents.every((a) => a.synced === -1)).toBe(true);
   });
 
@@ -870,7 +870,7 @@ describe('Common Picture', () => {
 
   it('a board read at base does better than silent agents with no board', () => {
     const seeds = [3, 5, 8, 13, 21, 34];
-    const ore = (patch: Partial<Config>) => seeds.reduce((n, seed) => n + play(i, { ...patch }, seed).delivered, 0);
+    const ore = (patch: Partial<Config>) => seeds.reduce((n, seed) => n + player(play(i, { ...patch }, seed)).delivered, 0);
     expect(ore({ board: 'base', comm: 'silent' })).toBeGreaterThan(ore({ board: 'none', comm: 'silent' }) * 1.1);
   });
 });
@@ -885,7 +885,7 @@ describe('Shuffle right of way', () => {
       let detours = 0;
       for (const seed of seeds) {
         const s = runToEnd(createSim(level, withDefaults(level, { policy: 1, board: 'base', comm: 'silent' }), seed));
-        ore += s.delivered;
+        ore += player(s).delivered;
         detours += s.detours;
       }
       return { ore, detours };
@@ -937,8 +937,8 @@ describe('Contested Ground', () => {
     let share = 0;
     let avoid = 0;
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
-      share += run({ rival: 'hostile', contest: 'share' }, seed).delivered;
-      avoid += run({ rival: 'hostile', contest: 'avoid' }, seed).delivered;
+      share += player(run({ rival: 'hostile', contest: 'share' }, seed)).delivered;
+      avoid += player(run({ rival: 'hostile', contest: 'avoid' }, seed)).delivered;
     }
     expect(avoid).toBeGreaterThan(share);
   }, 60_000);

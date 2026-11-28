@@ -1,4 +1,4 @@
-import { TPS, routeOpen, stats } from '../sim';
+import { TPS, routeOpen, stats, player } from '../sim';
 import type { Sim } from '../sim';
 import { formatTicks, pct } from '../game/format';
 
@@ -16,14 +16,14 @@ export function Hud({ sim }: { sim: Sim }) {
         {sim.quota > 0 ? (
           <>
             <output>
-              {sim.delivered} <small>/ {sim.quota}</small>
+              {player(sim).delivered} <small>/ {sim.quota}</small>
             </output>
             <div className="bar" aria-hidden="true">
-              <i style={{ width: `${Math.min(100, (sim.delivered / sim.quota) * 100)}%` }} />
+              <i style={{ width: `${Math.min(100, (player(sim).delivered / sim.quota) * 100)}%` }} />
             </div>
           </>
         ) : (
-          <output>{sim.delivered}</output>
+          <output>{player(sim).delivered}</output>
         )}
       </div>
       {route && last !== undefined && (
@@ -40,7 +40,7 @@ export function Hud({ sim }: { sim: Sim }) {
       </div>
       <div className="stat">
         <span className="stat-label">Ore / min</span>
-        <output>{sim.tick ? (sim.delivered / minutes).toFixed(1) : '0.0'}</output>
+        <output>{sim.tick ? (player(sim).delivered / minutes).toFixed(1) : '0.0'}</output>
       </div>
       {sim.rivalBase && (
         <div className={`stat${sim.spilled ? ' warn' : ''}`}>

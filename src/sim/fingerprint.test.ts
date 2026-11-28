@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { LEVELS, levelSeed } from './levels';
-import { createSim, runToEnd, withDefaults } from './sim';
+import { createSim, runToEnd, withDefaults, player } from './sim';
 import type { Settings, Sim } from './types';
 
 /**
@@ -30,8 +30,8 @@ function hash(nums: number[]): string {
 function fingerprint(s: Sim): string {
   const agents = [...s.agents, ...s.rivals].flatMap((a) => [a.id, a.x, a.y, a.carry, a.load, a.blocked, a.cd]);
   const deposits = s.deposits.flatMap((d) => [d.id, d.amt]);
-  const totals = [s.tick, s.delivered, s.rivalDelivered, s.spilled, s.raids, s.shoves, s.detours, s.waitTicks, s.agentTicks, s.peakStuck];
-  return `${s.over}:${s.tick}:${s.delivered}:${hash(totals)}:${hash(agents)}:${hash(deposits)}:${hash(s.trace.delivered)}`;
+  const totals = [s.tick, player(s).delivered, s.rivalDelivered, s.spilled, s.raids, s.shoves, s.detours, s.waitTicks, s.agentTicks, s.peakStuck];
+  return `${s.over}:${s.tick}:${player(s).delivered}:${hash(totals)}:${hash(agents)}:${hash(deposits)}:${hash(s.trace.delivered)}`;
 }
 
 /** Other rules, so code paths the defaults never take are covered too. Each runs on the own seed and one other. */

@@ -1,6 +1,6 @@
 # Plan: competing fleets, then an evolving swarm
 
-**Status:** a plan, nothing built yet. The open questions are decided: see section 8. It covers four requests:
+**Status:** phase 1 is built: fleets as objects, with every mission playing out exactly as before (the fingerprint test). The open questions are decided: see section 8. It covers four requests:
 
 - a view of the map that lifts as *any* fleet discovers ground;
 - options that are set per fleet;
@@ -166,7 +166,7 @@ Built on fleets with growth. Each **agent carries a genome**: the dispositions t
 
 | Phase | Delivers | Done when |
 | --- | --- | --- |
-| 1. Fleets, no behaviour change | `Fleet`, `cfg(s)`, per-fleet trails/radio/board/dice, fingerprint test | Every mission's fingerprint matches exactly; tests and lesson checks unchanged |
+| 1. Fleets, no behaviour change (done) | `Fleet`, `cfg(s)`, per-fleet trails/radio/board/dice, fingerprint test | Every mission's fingerprint matches exactly; tests and lesson checks unchanged |
 | 2. Shared view and fleet UI | Union view and view control, fleet colours, fleet tabs, per-fleet saved settings with migration, two-fleet HUD | A two-fleet test map is playable with different comm per fleet; old saved settings load as Fleet A |
 | 3. Contested Ground on fleets | Rival as a fleet; `prior`, `aggression`, raider role; `actRival` retired | Its study and lesson check rerun and the doc updated; the claim still holds |
 | 4. Eavesdropping and growth | Read rival trails, overhear rival radio; reproduction, attrition, population chart; tests for each | Tests cover eavesdropping only when switched on, births, deaths and caps; the ontology and world-models rows are written |
@@ -189,3 +189,12 @@ Each phase ships as its own PR through the automated pipeline. Phases 1, 2 and 4
 3. **Eavesdropping:** yes, as two per-fleet options, read rival trails and overhear rival radio, off by default (2.5).
 4. **Contested Ground:** kept as its own mission, rebuilt on the fleet model (phase 3).
 5. **Growth:** comes in with the competition missions (phase 4), so dominance shows as one population displacing the other.
+
+## Phase 1: what was done
+
+- **`Fleet`** (`types.ts`): id, name, base, rules (`cfg`, `startCfg`), ore delivered, its own trail layer, radio rings, board, seen ground and dice. `Sim.fleets` holds them; every mission has one.
+- **Agents read their own fleet.** `cfgOf(s, a)`, `fleetOf(s, a)` and `roll(s, a)` replace the global config, base and dice in every agent behaviour: radio, trails, the board, digging, right of way, target choice. Radio repeats and live board syncs run per fleet; trails fade by each fleet's own memory. `Agent.fleet` says which fleet an agent is in. Contested Ground's rival is still in fleet 0 (as `team` 1) until phase 3.
+- **The UI reads the player's fleet** through `player(s)`. The Sim no longer has `cfg`, `base`, `delivered`, `ph`, `pings` or `picture` of its own. (Forwarding them with getters made the whole simulation about half again slower, because V8 then looks up every property of the Sim the slow way; explicit reads cost nothing.)
+- **World dice** (turn order, the map, cave-ins) stay on the Sim. Fleet 0 shares the world's stream, so a one-fleet mission rolls exactly the same numbers as before.
+- **Fingerprint test** (`src/sim/fingerprint.test.ts`): 308 runs, every mission at its defaults and under 12 other rule sets (silent, trails, radio with relay, each right-of-way rule, both board links, each rival stance, beacons), compared down to every agent's position, cargo and cooldown at the end. It matched exactly after the refactor. Tests (73) and the build pass, and the game runs with no errors in the browser, rules changed mid-run included.
+
