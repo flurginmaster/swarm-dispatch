@@ -368,7 +368,7 @@ function spawn(s: Sim, role: Role): Agent {
     post: role === 'beacon' ? { ...s.base } : null, onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
     worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s), synced: -1,
-    headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, team: 0, raider: false, rest: 0, rivals: new Map(),
+    headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, aside: -1, team: 0, raider: false, rest: 0, rivals: new Map(),
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * s.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
@@ -1619,13 +1619,13 @@ function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
 }
 
 /**
- * Shuffle right of way: an agent that is sidestepping around others without getting any nearer its
- * goal gives up on that path after a while, and plans another way round the agents it sees jamming it.
+ * Shuffle right of way: an agent that gets no nearer its goal, blocked by others, soon gives up on that
+ * path and plans another way round the agents it sees jamming it.
  * Exported so studies can change it; the game never does at run time. See docs/ontology.md.
  */
 export const SHUFFLE = {
   /** Ticks without coming nearer its goal before it gives up on the path. 0 never gives up. */
-  giveUp: 3 * TPS,
+  giveUp: 1 * TPS,
   /** How far ahead, in cells (and never past what it sees), it counts agents as part of the jam. */
   reach: 3,
   /** How long it keeps to the way round, in ticks, unless it arrives or changes goal first. */
@@ -1738,6 +1738,7 @@ function stepOn(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'non
     const res = tryMove(s, a, m.dx, m.dy);
     if (res.ok) {
       a.blocked = 0;
+      a.aside = -1;
       a.heading = dirIndex(m.dx, m.dy);
       return 'moved';
     }
@@ -1746,8 +1747,45 @@ function stepOn(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'non
   // An agent that has turned back (a new target, or a gap through rubble) may still face the way it
   // came. Face the way it wants to go, so right of way sees which way each agent is going.
   a.heading = dirIndex(c[0].dx, c[0].dy);
+  // On Shuffle, an agent does not wait behind another when one step aside opens a way on.
+  if (s.cfg.policy === 1 && blocker && sidestep(s, a, field, cur)) return 'moved';
   handleBlocked(s, a, blocker);
   return 'blocked';
+}
+
+/**
+ * Step aside, when every step nearer the goal is blocked by an agent: to a free cell just as near, from
+ * which a step nearer is free. Never straight back to the cell it last stepped aside from.
+ */
+function sidestep(s: Sim, a: Agent, field: Int16Array, cur: number): boolean {
+  const { grid } = s;
+  const open = (k: number) => s.free[k] || !s.occ[k];
+  const opts: { dx: number; dy: number; r: number }[] = [];
+  for (const [dx, dy] of DIRS) {
+    if (!grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
+    const nx = a.x + dx;
+    const ny = a.y + dy;
+    const j = grid.idx(nx, ny);
+    if (field[j] !== cur || j === a.aside || !open(j)) continue;
+    let on = false;
+    for (const [ex, ey] of DIRS) {
+      if (!grid.canStep(s.rock, nx, ny, ex, ey)) continue;
+      const k = grid.idx(nx + ex, ny + ey);
+      if (field[k] < cur && k !== grid.idx(a.x, a.y) && open(k)) {
+        on = true;
+        break;
+      }
+    }
+    if (on) opts.push({ dx, dy, r: s.rand() });
+  }
+  if (!opts.length) return false;
+  const m = opts.reduce((p, q) => (q.r < p.r ? q : p));
+  const here = grid.idx(a.x, a.y);
+  if (!tryMove(s, a, m.dx, m.dy).ok) return false;
+  a.aside = here;
+  a.blocked = 0;
+  a.heading = dirIndex(m.dx, m.dy);
+  return true;
 }
 
 /** Try headings in the given order of offsets from the current heading. */
@@ -1822,7 +1860,7 @@ function spawnRival(s: Sim, raider: boolean): Agent {
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     post: null, onTrail: false, lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
     worker: false, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s), synced: -1,
-    headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, team: 1, raider, rest: 0, rivals: new Map(),
+    headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, aside: -1, team: 1, raider, rest: 0, rivals: new Map(),
   };
   for (const d of s.deposits) a.known.set(d, { has: d.amt > 0, t: 0, first: false, hop: 0 });
   s.rivals.push(a);
