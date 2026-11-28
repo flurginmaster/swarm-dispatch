@@ -409,7 +409,7 @@ export const LEVELS: Level[] = [
     time: 180,
     budget: 16,
     size: 'medium',
-    rival: { base: [59, 21], harvesters: 10, raiders: 2 },
+    rival: { base: [59, 21], harvesters: 10, raiders: 3 },
     defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'hostile', contest: 'share' },
     build(g) {
       g.setBase(6, 21);

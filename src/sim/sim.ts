@@ -1814,7 +1814,7 @@ export const RIVAL = {
   /** How far a raider looks for a loaded hauler to chase, in cells. */
   hunt: 5,
   /** Ticks a raider rests after knocking a load loose, before it hunts again. */
-  rest: 6 * TPS,
+  rest: 4 * TPS,
   /** Ticks per step for a raider: as quick as an empty hauler, so quicker than a loaded one. */
   stride: 3,
   /** Ticks a shoved agent loses, staggered by a rival pushing past. */
@@ -1936,6 +1936,9 @@ function actRival(s: Sim, a: Agent) {
         moment(s, 'emptied', `The deposit at (${d.x},${d.y}) ran out`);
       }
       a.state = 'return';
+    } else {
+      // Run dry before it got here: go and find another.
+      a.state = 'seek';
     }
     if (d) a.known.set(d, { has: d.amt > 0, t: s.tick, first: true, hop: 0 });
     a.target = null;
@@ -1978,10 +1981,11 @@ function actRival(s: Sim, a: Agent) {
  */
 function actRaider(s: Sim, a: Agent) {
   a.cd = RIVAL.stride;
-  if (s.tick < a.rest) return;
+  // Resting after a raid, it hunts nobody, but walks back to the deposit it guards.
+  const resting = s.tick < a.rest;
   let prey: Agent | null = null;
   let pd = Infinity;
-  for (const h of s.agents) {
+  for (const h of resting ? [] : s.agents) {
     if (h.role !== 'hauler' || !h.carry) continue;
     const dd = Math.max(Math.abs(h.x - a.x), Math.abs(h.y - a.y));
     if (dd <= RIVAL.hunt && dd < pd) {

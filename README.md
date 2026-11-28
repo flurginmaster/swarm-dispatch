@@ -21,7 +21,7 @@ Your settings are remembered per mission, across Try again, mission switches and
 
 No two agents are identical. Each one's time per step is drawn within ±20% of its role's, and a digger's load within ±20% of 4 units, once when it is made, so some are simply quicker or stronger than others. The inspector shows how a selected agent compares. Runs stay repeatable from their seed. See [docs/variation.md](docs/variation.md).
 
-On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds; planted ones get a ring, and dotted lines join beacons close enough to hear each other. Diggers are tan squares, with a brown core while they carry rubble. Rubble is brown, and each block is sized by how much rubble the cell holds. Ground haulers have worn into a path shows a little lighter.
+On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds; planted ones get a ring, and dotted lines join beacons close enough to hear each other. Diggers are tan squares, with a brown core while they carry rubble. Rubble is brown, and each block is sized by how much rubble the cell holds. Ground haulers have worn into a path shows a little lighter. On Contested Ground, rival harvesters are red rings and raiders red triangles. The **legend** under the map shows every mark the current mission uses.
 
 Trails and radio are signals: they exist to inform. Stigmergy, in this game, is narrower: work changes the environment, and the changed environment steers later work. See [docs/ontology.md](docs/ontology.md).
 
@@ -117,7 +117,7 @@ src/
     sim.test.ts     determinism, invariants, and each mission's lesson over many seeds
   game/           useGame (the React hook that owns the sim loop and settings), storage, formatting
   render/         canvas drawing (drawMap), camera math, cached terrain layer and minimap
-  components/     the UI: mission bar, HUD, map, settings panels, chatter log, Introduction, run report, charts
+  components/     the UI: mission bar, HUD, map, legend, settings panels, chatter log, Introduction, run report, charts
 studies/          slow balance studies, run on demand (not part of npm test)
 docs/             the ontology, design notes per mission, balance studies, the lesson evidence table
 scripts/ship.mjs  push, open a PR and label it for CI to merge

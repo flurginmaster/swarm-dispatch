@@ -7,7 +7,7 @@ Contested Ground is the mission about **competition between swarms**. A second f
 The rival fleet (`Sim.rivals`, `actRival` in `src/sim/sim.ts`) is a mining crew that **surveyed the field before the run**. Each rival agent knows where every deposit was when the run began. That is a prior, stated in the brief, as on Shifting Ground. Everything else it learns with its own eyes: which deposits have run dry, the rock in its way. Rivals have no radio, trails or board, and they read nothing the player's fleet knows. Each rival has its own map (`Agent.mind`), as every agent does ([world-models.md](world-models.md)), and its sightings lift none of the player's fog.
 
 - **Harvesters** (10) go to the deposit with ore nearest their own base, by their own route, mine it, and carry the ore home. When one runs dry they move on to the next nearest, so the rival works from its base toward the middle.
-- **Raiders** (2, hostile only) pick their deposit by the same rule, so they turn up where the harvesters work without anyone telling them. There they patrol. A raider that sees a loaded hauler of the player's within 5 cells chases it; beside it, it knocks the load out, and the ore is lost. It then rests 6 s before it hunts again. Raiders are as quick as an empty hauler, so quicker than a loaded one.
+- **Raiders** (3, hostile only) pick their deposit by the same rule, so they turn up where the harvesters work without anyone telling them. There they patrol. A raider that sees a loaded hauler of the player's within 5 cells chases it; beside it, it knocks the load out, and the ore is lost. It then rests 4 s before it hunts again, walking back to the deposit it guards. Raiders are as quick as an empty hauler, so quicker than a loaded one.
 
 The rival is not scored against the player, who still has a quota (86 ore in 3 minutes). The HUD shows the rival's haul and the ore lost to raids, and the run report draws the rival's ore beside the player's.
 
@@ -40,19 +40,21 @@ An earlier layout put the rich ore in two pairs, each nearer one base. Each flee
 
 | Rival | Your haulers | Runs reaching 86 | Your ore | Rival's ore | Your ore lost to raids | Shoves | Own seed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Passive | Work alongside | 40 of 40 | 86.0 | 67.5 | 0 | 0 | win 2:37 |
-| Passive | Keep clear | 40 of 40 | 86.0 | 67.9 | 0 | 0 | win 2:38 |
-| Pushy | Work alongside | 40 of 40 | 86.0 | 67.6 | 0 | 175 | win 2:35 |
-| Pushy | Keep clear | 40 of 40 | 86.0 | 67.6 | 0 | 155 | win 2:35 |
-| Hostile (defaults) | Work alongside | 16 of 40 | 80.2 | 77.0 | 33.4 | 320 | lose, 64 |
-| Hostile | Keep clear | 28 of 40 | 83.9 | 74.7 | 18.4 | 267 | win 2:51 |
+| Passive | Work alongside | 40 of 40 | 86.0 | 85.8 | 0 | 0 | win 2:35 |
+| Passive | Keep clear | 40 of 40 | 86.1 | 85.8 | 0 | 0 | win 2:39 |
+| Pushy | Work alongside | 40 of 40 | 86.0 | 86.4 | 0 | 21 | win 2:34 |
+| Pushy | Keep clear | 40 of 40 | 86.0 | 86.7 | 0 | 19 | win 2:35 |
+| Hostile (defaults) | Work alongside | 15 of 40 | 81.7 | 90.5 | 48.2 | 41 | lose, 78 |
+| Hostile | Keep clear | 36 of 40 | 85.8 | 92.1 | 23.9 | 20 | win 2:46 |
 
 What it shows:
 
-- **Keep clear of a hostile rival.** Raiders cost a hauler working alongside the rival about a third of the ore it mines. Keeping clear halves what is lost, and wins 28 runs in 40 against 16.
+- **Keep clear of a hostile rival.** Raiders knock about 48 loads a run out of haulers working alongside the rival. Keeping clear halves that, and wins 36 runs in 40 against 15.
 - **A rival that is not hostile is not worth avoiding.** Against a passive or pushy rival, keeping clear wins no more and is a second slower on the mission's own seed: ore the rival takes first is gone either way.
-- **The lesson check** (`studies/missions.study.ts`, the run report's own check, from the defaults against keeping clear) shows the claim in 23 of 40 pairs, goes against it in 5, and is too close to call in 12. On the mission's own seed it is shown: working alongside loses with 64 of 86, keeping clear wins at 2:51.
-- **Pushy rivals barely slow the player here.** Shoves add up to most of a second each, a few hundred times a run, yet the player's ore does not move. The player's haulers are not short of time on this map, so losing some of it costs nothing. A tighter quota, or a map where haulers queue, would show it.
+- **The lesson check** (`studies/missions.study.ts`, the run report's own check, from the defaults against keeping clear) shows the claim in 26 of 40 pairs, goes against it in 1, and is too close to call in 13. On the mission's own seed it is shown: working alongside loses with 78 of 86, keeping clear wins at 2:46.
+- **Pushy rivals barely slow the player here.** About 20 shoves a run, most of a second each, do not move the player's ore. A tighter quota, or a map where haulers queue, would show it.
+
+**A bug the first figures hid.** A rival harvester that reached a deposit just as it ran dry stayed in its mining state with nothing to mine, and stood there for the rest of the run. Those frozen harvesters jostled the player's agents hundreds of times a run and kept the rival's haul low (about 68 ore). With the bug fixed, the rival takes about 86, shoves fell to about 20, and raiders had to be made stronger (3 rather than 2, resting 4 s rather than 6) for hostility to cost the player anything.
 
 ## Classification (see [ontology.md](ontology.md))
 

@@ -6,6 +6,7 @@ import { MissionBar } from './components/MissionBar';
 import { Hud } from './components/Hud';
 import { MapCanvas } from './components/MapCanvas';
 import { ChatterLog } from './components/ChatterLog';
+import { AgentLegend } from './components/AgentLegend';
 import { RunReport } from './components/RunReport';
 import { Intro } from './components/Intro';
 import { introSeen, markIntroSeen } from './game/storage';
@@ -99,6 +100,7 @@ export default function App() {
             </button>
             <span className="hint">Rules can be changed while it runs. Click an agent to see what it is thinking. Scroll or pinch to zoom.</span>
           </div>
+          <AgentLegend sim={sim} />
           <ChatterLog sim={sim} />
         </section>
 
