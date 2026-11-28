@@ -11,6 +11,8 @@ import type { Camera } from '../render/camera';
 interface Props {
   simRef: MutableRefObject<Sim | null>;
   selectedId: number | null;
+  /** Whose sightings the map shows, on missions with several fleets: one fleet's, or null for all. */
+  viewFleet?: number | null;
   onSelect: (id: number | null) => void;
   children?: ReactNode;
 }
@@ -26,12 +28,14 @@ const FOLLOW_ZOOM = 2.5;
  * The field map. Draws every animation frame from the live sim, independent of React renders.
  * Wheel or pinch to zoom, drag to pan, click an agent to inspect it, click the minimap to jump.
  */
-export function MapCanvas({ simRef, selectedId, onSelect, children }: Props) {
+export function MapCanvas({ simRef, selectedId, viewFleet = null, onSelect, children }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sizeRef = useRef({ w: 800, h: 509 });
   const camRef = useRef<Camera>(fitCamera());
   const selRef = useRef(selectedId);
   selRef.current = selectedId;
+  const viewRef = useRef(viewFleet);
+  viewRef.current = viewFleet;
   const [follow, setFollow] = useState(false);
   const followRef = useRef(follow);
   followRef.current = follow;
@@ -92,7 +96,8 @@ export function MapCanvas({ simRef, selectedId, onSelect, children }: Props) {
       if (followRef.current && sel) {
         camRef.current = centerOn(camRef.current, sel.rx + 0.5, sel.ry + 0.5, w, h, s.grid);
       }
-      drawMap(ctx, s, toView(camRef.current, w, h, s.grid), selRef.current, palette, terrain);
+      const vf = viewRef.current != null && viewRef.current < s.fleets.length ? viewRef.current : null;
+      drawMap(ctx, s, toView(camRef.current, w, h, s.grid), selRef.current, palette, terrain, vf);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);

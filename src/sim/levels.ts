@@ -421,6 +421,50 @@ export const LEVELS: Level[] = [
       g.dep(33, 9, 1, 70); g.dep(33, 21, 1, 70); g.dep(33, 33, 1, 70);
     },
   },
+  {
+    id: 'two-fleets',
+    name: 'Two Fleets',
+    concept: 'Competing approaches',
+    complexity: {
+      rank: 5,
+      profile: {
+        environment: { level: 3, note: 'Ore that one fleet takes is gone for the other.' },
+        agents: { level: 3, note: 'Two fleets, each with its own crew and rules, which you set.' },
+        purpose: { level: 3, note: 'No quota: each fleet\'s share of everything delivered.' },
+        connectivity: { level: 3, note: 'Each fleet shares news its own way; the fleets only meet in the field.' },
+        time: { level: 3, note: 'Whoever reaches the middle first takes most of it.' },
+      },
+    },
+    goal: 'Two fleets on one field, mirror images of each other. Set each fleet\'s rules, and see which takes more of the ore.',
+    brief: 'You set both fleets: pick a fleet with the A and B tabs above the settings. Each shares news only with its own agents, and they meet only by bumping into each other and taking the same ore. The map is the same from either base, so the rules decide it. A preview of the competition missions to come.',
+    quota: 0,
+    time: 180,
+    budget: 14,
+    size: 'medium',
+    experiment: {
+      question: 'Which way of working takes more of a shared field?',
+      look: [
+        'Each fleet\'s ore and share, in the bar above the map.',
+        'Switch the view between both fleets and what each one has seen.',
+        'Swap the two fleets\' rules and run it again: the map is the same from either base, so a result that flips with the rules is the rules\' doing.',
+      ],
+    },
+    fleets: [{ name: 'Fleet B', base: [59, 21], defaults: { comm: 'radio', crew: { scout: 2 } } }],
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share' },
+    build(g) {
+      // Point-symmetric about the middle: every rock and deposit has a twin at (65 - x, 41 - y).
+      g.setBase(6, 20);
+      const twin = (f: (x: number, y: number) => void) => (x: number, y: number) => { f(x, y); f(65 - x, 41 - y); };
+      twin((x, y) => g.blob(x, y, 2))(12, 14);
+      twin((x, y) => g.blob(x, y, 2))(24, 18);
+      twin((x, y) => g.blob(x, y, 2))(10, 32);
+      twin((x, y) => g.blob(x, y, 1))(22, 4);
+      twin((x, y) => g.dep(x, y, 1, 15))(16, 10);
+      twin((x, y) => g.dep(x, y, 1, 15))(18, 30);
+      twin((x, y) => g.dep(x, y, 1, 20))(30, 8);
+      twin((x, y) => g.dep(x, y, 1, 20))(28, 26);
+    },
+  },
 ];
 
 /**

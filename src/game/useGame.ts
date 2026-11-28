@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LEVELS, TPS, applyConfig, createSim, levelSeed, runToEnd, settingsOf, starsFor, step, withDefaults, player } from '../sim';
-import type { Config, Settings, Sim } from '../sim';
-import { loadSettings, loadStars, saveSettings, saveStars } from './storage';
+import { LEVELS, TPS, applyConfig, createSim, fleetDefaults, levelSeed, runToEnd, settingsOf, starsFor, step, withDefaults } from '../sim';
+import type { Config, Level, Settings, Sim } from '../sim';
+import { loadFleetSettings, loadSettings, loadStars, saveFleetSettings, saveSettings, saveStars } from './storage';
 
 export type Speed = 1 | 2 | 4 | 8;
 /** Max sim steps per animation frame, so a slow frame cannot snowball. */
@@ -9,10 +9,22 @@ const MAX_STEPS_PER_FRAME = 12;
 /** How often the panels re-render while the sim runs. */
 const UI_REFRESH_MS = 120;
 
+/** Saved rules: the player's fleet (A) per mission, and the other fleets (B, C...) per mission. */
+interface Saved {
+  a: Record<string, Partial<Settings>>;
+  others: Record<string, Partial<Settings>[]>;
+}
+
+/** Every fleet's config for a mission, from what was saved (or each fleet's defaults the first time). */
+function configsFor(level: Level, saved: Saved): Config[] {
+  const others = (level.fleets ?? []).map((_, j) => withDefaults(level, { ...fleetDefaults(level, j + 1), ...saved.others[level.id]?.[j] }));
+  return [withDefaults(level, saved.a[level.id]), ...others];
+}
+
 /** A fresh run of a mission, on the rules last used there (or its defaults the first time). */
-function buildSim(levelIndex: number, seed: number, saved: Record<string, Partial<Settings>>): Sim {
+function buildSim(levelIndex: number, seed: number, saved: Saved): Sim {
   const level = LEVELS[levelIndex];
-  return createSim(level, withDefaults(level, saved[level.id]), seed);
+  return createSim(level, configsFor(level, saved), seed);
 }
 
 /** Random maps, and maps where the ground falls in, are different every run; the rest keep their own seed. */
@@ -23,8 +35,8 @@ const everyRunNew = (levelIndex: number) => {
 const seedFor = (levelIndex: number) => (everyRunNew(levelIndex) ? (Math.random() * 1e9) | 0 : levelSeed(levelIndex));
 
 export function useGame() {
-  const settingsRef = useRef<Record<string, Partial<Settings>> | null>(null);
-  settingsRef.current ??= loadSettings();
+  const settingsRef = useRef<Saved | null>(null);
+  settingsRef.current ??= { a: loadSettings(), others: loadFleetSettings() };
   const simRef = useRef<Sim | null>(null);
   if (simRef.current === null) simRef.current = buildSim(0, seedFor(0), settingsRef.current);
 
@@ -33,6 +45,9 @@ export function useGame() {
   const [speed, setSpeed] = useState<Speed>(1);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [debriefOpen, setDebriefOpen] = useState(false);
+  /** On missions with several fleets: which fleet the controls edit, and whose sightings the map shows (null: all). */
+  const [fleet, setFleet] = useState(0);
+  const [viewFleet, setViewFleet] = useState<number | null>(null);
   const [stars, setStars] = useState<Record<string, number>>(loadStars);
   const [, setVersion] = useState(0);
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
@@ -110,6 +125,8 @@ export function useGame() {
       setRunning(false);
       setSelectedId(null);
       setDebriefOpen(false);
+      setFleet(0);
+      setViewFleet(null);
       refresh();
     },
     [refresh],
@@ -131,36 +148,46 @@ export function useGame() {
     setRunning(true);
   }, [levelIndex, loadLevel]);
 
-  // Every change is remembered for this mission, so Try again and mission switches keep it.
-  const remember = useCallback((s: Sim, settings: Settings | null) => {
-    const all = { ...settingsRef.current! };
-    if (settings) all[s.level.id] = settings;
-    else delete all[s.level.id];
-    settingsRef.current = all;
-    saveSettings(all);
+  // Every change is remembered for this mission, fleet by fleet, so Try again and mission switches keep it.
+  const remember = useCallback((s: Sim, reset = false) => {
+    const { a, others } = settingsRef.current!;
+    const nextA = { ...a };
+    const nextOthers = { ...others };
+    if (reset) {
+      delete nextA[s.level.id];
+      delete nextOthers[s.level.id];
+    } else {
+      nextA[s.level.id] = settingsOf(s.fleets[0].cfg);
+      if (s.fleets.length > 1) nextOthers[s.level.id] = s.fleets.slice(1).map((f) => settingsOf(f.cfg));
+    }
+    settingsRef.current = { a: nextA, others: nextOthers };
+    saveSettings(nextA);
+    saveFleetSettings(nextOthers);
   }, []);
 
+  /** Change one fleet's rules (the player's own, A, unless another is given). */
   const configure = useCallback(
-    (patch: Partial<Config>) => {
+    (patch: Partial<Config>, fleetIndex = 0) => {
       const s = simRef.current!;
-      applyConfig(s, patch);
-      const settings = settingsOf(player(s).cfg);
-      remember(s, settings);
+      applyConfig(s, patch, fleetIndex);
+      remember(s);
       // Before the start, rebuild the run from its seed, so a replay of these rules (in the run
       // report) is exactly what the player is about to watch.
-      if (s.tick === 0 && !s.over) simRef.current = createSim(s.level, withDefaults(s.level, settings), s.seed);
+      if (s.tick === 0 && !s.over) simRef.current = createSim(s.level, configsFor(s.level, settingsRef.current!), s.seed);
       refresh();
     },
     [refresh, remember],
   );
 
-  /** Back to the mission's own rules. Applies at once, even mid-run. */
+  /** Back to the mission's own rules, for every fleet. Applies at once, even mid-run. */
   const resetSettings = useCallback(() => {
     const s = simRef.current!;
-    const d = s.level.defaults;
-    applyConfig(s, { ...d, crew: { ...d.crew } });
-    remember(s, null);
-    if (s.tick === 0 && !s.over) simRef.current = createSim(s.level, withDefaults(s.level), s.seed);
+    for (const f of s.fleets) {
+      const d = fleetDefaults(s.level, f.id);
+      applyConfig(s, { ...d, crew: { ...d.crew } }, f.id);
+    }
+    remember(s, true);
+    if (s.tick === 0 && !s.over) simRef.current = createSim(s.level, configsFor(s.level, settingsRef.current!), s.seed);
     refresh();
   }, [refresh, remember]);
 
@@ -188,6 +215,10 @@ export function useGame() {
     setSpeed,
     configure,
     resetSettings,
+    fleet,
+    setFleet: useCallback((k: number) => { setFleet(k); refresh(); }, [refresh]),
+    viewFleet,
+    setViewFleet: useCallback((k: number | null) => { setViewFleet(k); refresh(); }, [refresh]),
     select,
     closeDebrief: useCallback(() => setDebriefOpen(false), []),
     openDebrief: () => setDebriefOpen(true),

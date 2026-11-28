@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, createSim, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player } from './sim';
+import { TRACE_EVERY, createSim, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player, otherFleets } from './sim';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
 
 /** Ticks as m:ss. */
@@ -50,7 +50,7 @@ export function digShares(s: Sim): { key: DigActivity; share: number }[] {
 function digStory(s: Sim): string[] {
   const tr = s.trace;
   const out: string[] = [];
-  const diggers = s.agents.filter((a) => a.role === 'digger').length;
+  const diggers = s.agents.filter((a) => a.role === 'digger' && !a.fleet).length;
   if (!tr.moved) {
     out.push(
       diggers
@@ -112,7 +112,7 @@ export function fallResponses(s: Sim) {
 }
 
 function workStory(s: Sim): string[] {
-  const workers = s.agents.filter((a) => a.worker).length;
+  const workers = s.agents.filter((a) => a.worker && !a.fleet).length;
   const out: string[] = [];
   const sw = s.trace.switches;
   out.push(
@@ -159,7 +159,7 @@ function roadStory(s: Sim): string[] {
           : 'While it was closed, haulers took the long way round.'),
     );
   else out.push('It never closed: whatever fell was cleared before it cut the road.');
-  const haulers = s.level.switching ? 0 : s.agents.filter((a) => a.role === 'hauler').length;
+  const haulers = s.level.switching ? 0 : s.agents.filter((a) => a.role === 'hauler' && !a.fleet).length;
   if (haulers) out.push(`${haulers} haulers brought home ${(player(s).delivered / haulers).toFixed(1)} ore each.`);
   return out;
 }
@@ -169,7 +169,7 @@ function knownLeft(s: Sim) {
   let ore = 0;
   for (const d of s.deposits) {
     if (d.amt <= 0) continue;
-    if (s.agents.some((a) => a.role === 'hauler' && a.known.get(d)?.has)) ore += d.amt;
+    if (s.agents.some((a) => a.role === 'hauler' && !a.fleet && a.known.get(d)?.has)) ore += d.amt;
   }
   return ore;
 }
@@ -417,7 +417,7 @@ export function variantsFor(s: Sim): Variant[] {
 export function replay(s: Sim, v: Variant, seed = s.seed, mine = false): Replay {
   const level = s.level;
   const cfg = withDefaults(level, { ...player(s).startCfg, ...v.patch, crew: { ...player(s).startCfg.crew, ...v.patch.crew } });
-  const r = runToEnd(createSim(level, cfg, seed));
+  const r = runToEnd(createSim(level, [cfg, ...otherFleets(s)], seed));
   return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), mine, series: r.trace.delivered };
 }
 

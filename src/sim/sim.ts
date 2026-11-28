@@ -40,7 +40,17 @@ export const cfgOf = (s: Sim, a: Agent): Config => s.fleets[a.fleet].cfg;
 /** A roll of an agent's own fleet's dice. */
 const roll = (s: Sim, a: Agent) => s.fleets[a.fleet].rand();
 /** Workers that switch task keep one label, W for worker, whichever task they are on. */
-export const agentLabel = (a: Agent) => (a.worker ? 'W' : ROLES[a.role].letter) + a.n;
+export const agentLabel = (a: Agent) => (a.fleet ? `${fleetLetter(a.fleet)}·` : '') + (a.worker ? 'W' : ROLES[a.role].letter) + a.n;
+/** Fleets are lettered A, B, C... */
+export const fleetLetter = (k: number) => String.fromCharCode(65 + k);
+/** The other fleets' opening rules in a run, so a replay that changes the player's rules keeps theirs. */
+export const otherFleets = (s: Sim): Config[] => s.fleets.slice(1).map((f) => withDefaults(s.level, f.startCfg));
+/** The settings fleet k of a mission starts on: the mission's defaults, laid over by that fleet's own. */
+export function fleetDefaults(level: Level, k: number): Settings {
+  const d = level.defaults;
+  const own = k > 0 ? level.fleets?.[k - 1]?.defaults : undefined;
+  return { ...d, ...own, crew: { ...d.crew, ...own?.crew } };
+}
 /** Agent types this mission lets the player field. */
 export const rolesOf = (level: Level) => level.roles ?? BASIC_ROLES;
 /** Loaded haulers outrank empty haulers, which outrank scouts and beacons. */
@@ -70,7 +80,13 @@ export function fleetPlan(s: Sim, f: Fleet = s.fleets[0]): Record<Role, number> 
 
 // ---------------------------------------------------------------- setup
 
-export function createSim(level: Level, cfg: Config, seed: number): Sim {
+/**
+ * A run of a mission. `cfg` is the player's fleet's config, or one per fleet; a fleet given none starts
+ * on its defaults (fleetDefaults).
+ */
+export function createSim(level: Level, cfgIn: Config | Config[], seed: number): Sim {
+  const cfgs = Array.isArray(cfgIn) ? cfgIn : [cfgIn];
+  const cfg = cfgs[0];
   const rand = mulberry32(seed);
   const grid = Grid.of(level.size ?? 'small');
   const rock = new Uint8Array(grid.size);
@@ -107,6 +123,7 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     const [rx, ry] = level.rival.base;
     g.carve(rx - 2, ry - 2, rx + 2, ry + 2);
   }
+  for (const f of level.fleets ?? []) g.carve(f.base[0] - 2, f.base[1] - 2, f.base[0] + 2, f.base[1] + 2);
   for (const d of [...specs, ...(level.events ?? [])]) g.carve(d.x - d.r - 1, d.y - d.r - 1, d.x + d.r + 1, d.y + d.r + 1);
 
   // Carving (around the base and deposits) may have cut into rubble: only cells still marked 2 keep it.
@@ -129,9 +146,33 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
       pings: [],
       picture: level.board ? { rock: new Uint8Array(grid.size), at: new Int32Array(grid.size), known: new Map(), syncs: 0, staleness: 0 } : null,
       seen: new Uint8Array(grid.size),
+      seenCount: 0,
       rand,
+      counters: Object.fromEntries(ROLE_LIST.map((d) => [d.role, 0])) as Record<Role, number>,
+      series: [0],
     },
   ];
+  // Fleets besides the player's: their own base, rules and dice.
+  (level.fleets ?? []).forEach((spec, j) => {
+    const k = j + 1;
+    const c = cfgs[k] ?? withDefaults(level, fleetDefaults(level, k));
+    fleets.push({
+      id: k,
+      name: spec.name,
+      base: { x: spec.base[0], y: spec.base[1] },
+      cfg: { ...c, crew: { ...c.crew }, ...level.fixed },
+      startCfg: settingsOf({ ...c, ...level.fixed }),
+      delivered: 0,
+      ph: new Float32Array(grid.size),
+      pings: [],
+      picture: level.board ? { rock: new Uint8Array(grid.size), at: new Int32Array(grid.size), known: new Map(), syncs: 0, staleness: 0 } : null,
+      seen: new Uint8Array(grid.size),
+      seenCount: 0,
+      rand: mulberry32((seed ^ Math.imul(0x9e3779b9, k)) >>> 0),
+      counters: Object.fromEntries(ROLE_LIST.map((d) => [d.role, 0])) as Record<Role, number>,
+      series: [0],
+    });
+  });
   const s: Sim = {
     level,
     seed,
@@ -187,7 +228,6 @@ export function createSim(level: Level, cfg: Config, seed: number): Sim {
     limit: level.time * TPS,
     quota: 0,
     nextId: 1,
-    counters: Object.fromEntries(ROLE_LIST.map((d) => [d.role, 0])) as Record<Role, number>,
     events: (level.events ?? []).map((e) => ({ ...e })),
     distBase: grid.bfs(rock, g.base.x, g.base.y),
     over: null,
@@ -240,6 +280,7 @@ function sampleFlows(s: Sim, k: number) {
   const h: Record<Activity, number> = { search: 0, lead: 0, ore: 0, wait: 0 };
   const d: Record<DigActivity, number> = { search: 0, dig: 0, carry: 0, wait: 0 };
   for (const a of s.agents) {
+    if (a.fleet) continue; // the player's fleet
     if (a.role === 'hauler') h[activityOf(a)]++;
     else if (a.role === 'digger') d[digActivityOf(a)]++;
   }
@@ -355,17 +396,19 @@ export function withDefaults(level: Level, saved?: Partial<Settings>): Config {
 
 /** True when every setting matches the mission's defaults. */
 export function atDefaults(s: Sim): boolean {
-  const d = s.level.defaults;
-  const c = player(s).cfg;
-  const keys = Object.keys(d) as (keyof Settings)[];
-  return keys.every((k) =>
-    k === 'crew' ? ROLE_LIST.every((r) => (c.crew[r.role] ?? 0) === (d.crew[r.role] ?? 0) || r.role === FILLER) : c[k] === d[k],
-  );
+  return s.fleets.every((f) => {
+    const d = fleetDefaults(s.level, f.id);
+    const c = f.cfg;
+    const keys = Object.keys(d) as (keyof Settings)[];
+    return keys.every((k) =>
+      k === 'crew' ? ROLE_LIST.every((r) => (c.crew[r.role] ?? 0) === (d.crew[r.role] ?? 0) || r.role === FILLER) : c[k] === d[k],
+    );
+  });
 }
 
 /** Change rules mid-run. The fleet is rebuilt to match the new budget split. */
-export function applyConfig(s: Sim, patch: Partial<Config>) {
-  const f = s.fleets[0];
+export function applyConfig(s: Sim, patch: Partial<Config>, fleet = 0) {
+  const f = s.fleets[fleet];
   Object.assign(f.cfg, patch, s.level.fixed);
   if (patch.crew) f.cfg.crew = { ...patch.crew };
   if (patch.memory !== undefined) f.cfg.decay = decayOf(patch.memory);
@@ -381,7 +424,7 @@ function spawn(s: Sim, f: Fleet, role: Role): Agent {
   const x = f.base.x + ((f.rand() * 3) | 0) - 1;
   const y = f.base.y + ((f.rand() * 3) | 0) - 1;
   const a: Agent = {
-    id: s.nextId++, role, n: ++s.counters[role], x, y, rx: x, ry: y,
+    id: s.nextId++, role, n: ++f.counters[role], x, y, rx: x, ry: y,
     heading: (f.rand() * 8) | 0, state: START_STATE[role],
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     post: role === 'beacon' ? { ...f.base } : null, onTrail: false,
@@ -421,13 +464,17 @@ function removeAgent(s: Sim, a: Agent) {
 function reveal(s: Sim, a: Agent) {
   if (a.team) return; // The rival's sightings lift none of the player's fog.
   const { grid } = s;
-  const own = fleetOf(s, a).seen;
+  const f = fleetOf(s, a);
+  const own = f.seen;
   for (const [dx, dy] of visionOffsets(vision(a))) {
     const x = a.x + dx;
     const y = a.y + dy;
     if (!grid.inBounds(x, y)) continue;
     const i = grid.idx(x, y);
-    own[i] = 1;
+    if (!own[i]) {
+      own[i] = 1;
+      f.seenCount++;
+    }
     if (s.seen[i]) continue;
     s.seen[i] = 1;
     s.seenCount++;
@@ -573,7 +620,7 @@ function sendMap(s: Sim, a: Agent) {
   let whole: number[] | null = null;
   const fresh = [...m.fresh].filter((i) => mayPass(s, a, i));
   for (const b of s.agents) {
-    if (b === a || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
+    if (b === a || b.fleet !== a.fleet || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
     near.add(b.id);
     let cells = fresh;
     if (!m.met.has(b.id)) {
@@ -598,7 +645,7 @@ function tellMind(s: Sim, a: Agent, cells: Iterable<number>) {
   const r2 = cfgOf(s, a).range * cfgOf(s, a).range;
   let reached = 0;
   for (const b of s.agents) {
-    if (b === a || !b.mind || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
+    if (b === a || b.fleet !== a.fleet || !b.mind || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
     let learned = false;
     for (const i of cells) if (setCell(s, b.mind, i, m.knownRock[i], m.knownAt[i], 1)) learned = true;
     if (learned) reached++;
@@ -619,21 +666,21 @@ function senseSites(s: Sim, a: Agent) {
   for (const d of s.deposits) {
     if (Math.hypot(a.x - d.x, a.y - d.y) > vr + d.r) continue;
     const has = d.amt > 0;
-    if (!d.seen) {
-      d.seen = true;
+    if (!d.seen) d.seen = true;
+    if (!a.fleet && s.trace.deposits[d.id - 1].seen < 0) {
       const tr = s.trace.deposits[d.id - 1];
       tr.seen = s.tick;
       tr.seenBy = agentLabel(a);
       moment(s, 'found', `${agentLabel(a)} spotted ${d.amt0} ore at (${d.x},${d.y})`);
     }
-    if (has && a.role === 'hauler') markKnown(s, d, a.lead === 'trail' ? 'trail' : 'saw it');
+    if (has && a.role === 'hauler' && !a.fleet) markKnown(s, d, a.lead === 'trail' ? 'trail' : 'saw it');
     const before = a.known.get(d);
     const rep: Report = { has, t: s.tick, first: true, hop: 0, walked: before?.walked };
     a.known.set(d, rep);
     // Radio news goes out the moment an agent sees something new; repeats happen in step().
     if (cfgOf(s, a).comm === 'radio' && (!before || !before.first || before.has !== has)) {
       const heard = broadcast(s, a, d, rep, 0);
-      if (has && !d.announced) {
+      if (has && !d.announced && !a.fleet) {
         d.announced = true;
         if (!heard) s.unheard++;
         note(
@@ -673,12 +720,12 @@ function broadcast(s: Sim, a: Agent, d: Deposit, rep: Report, hop: number): numb
   const r2 = cfgOf(s, a).range * cfgOf(s, a).range;
   let reached = 0;
   for (const b of s.agents) {
-    if (b === a || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
+    if (b === a || b.fleet !== a.fleet || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
     const old = b.known.get(d);
     if (old && old.t >= rep.t) continue;
     if (!old || old.has !== rep.has) reached++;
     b.known.set(d, { has: rep.has, t: rep.t, first: false, hop, walked: old?.walked });
-    if (rep.has && b.role === 'hauler') markKnown(s, d, 'radio');
+    if (rep.has && b.role === 'hauler' && !b.fleet) markKnown(s, d, 'radio');
   }
   if (reached) fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick });
   return reached;
@@ -744,7 +791,7 @@ function syncBoard(s: Sim, a: Agent) {
     const old = a.known.get(d);
     if (old && old.t >= b.t) continue;
     a.known.set(d, { has: b.has, t: b.t, first: false, hop: 1, walked: old?.walked });
-    if (b.has && a.role === 'hauler') markKnown(s, d, 'board');
+    if (b.has && a.role === 'hauler' && !a.fleet) markKnown(s, d, 'board');
   }
 }
 
@@ -1864,7 +1911,7 @@ function warnRivals(s: Sim, a: Agent, id: number) {
   if (cfgOf(s, a).comm !== 'radio') return;
   const r2 = cfgOf(s, a).range * cfgOf(s, a).range;
   for (const b of s.agents)
-    if (b !== a && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2 && (b.rivals.get(id) ?? -Infinity) < s.tick) b.rivals.set(id, s.tick);
+    if (b !== a && b.fleet === a.fleet && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2 && (b.rivals.get(id) ?? -Infinity) < s.tick) b.rivals.set(id, s.tick);
   fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick });
 }
 
@@ -2162,7 +2209,7 @@ function actBeacon(s: Sim, a: Agent) {
   }
   const post = a.post ?? fleetOf(s, a).base;
   const far = Math.hypot(a.x - post.x, a.y - post.y) >= cfgOf(s, a).spacing;
-  const crowded = s.agents.some((b) => planted(b) && Math.hypot(b.x - a.x, b.y - a.y) <= vr);
+  const crowded = s.agents.some((b) => planted(b) && b.fleet === a.fleet && Math.hypot(b.x - a.x, b.y - a.y) <= vr);
   if ((far && !crowded) || a.idle >= BEACON_PATIENCE) {
     plant(s, a);
     return;
@@ -2280,7 +2327,7 @@ const MAX_CLAIMS = 5;
 function claimsHeard(s: Sim, a: Agent, d: Deposit) {
   const r2 = cfgOf(s, a).range * cfgOf(s, a).range;
   let n = 0;
-  for (const b of s.agents) if (b !== a && b.claim === d && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2) n++;
+  for (const b of s.agents) if (b !== a && b.fleet === a.fleet && b.claim === d && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2) n++;
   return n;
 }
 
@@ -2699,11 +2746,14 @@ export function step(s: Sim) {
       s.view = null;
       continue;
     }
-    s.agentTicks++;
-    if (a.blocked > 0) s.waitTicks++;
+    // Waiting time and what the haulers were doing are the player's fleet's, for the HUD and report.
+    if (!a.fleet) {
+      s.agentTicks++;
+      if (a.blocked > 0) s.waitTicks++;
+      if (a.role === 'hauler') s.trace.activity[activityOf(a)]++;
+      else if (a.role === 'digger') s.trace.digging[digActivityOf(a)]++;
+    }
     if (a.blocked >= 25) stuck++;
-    if (a.role === 'hauler') s.trace.activity[activityOf(a)]++;
-    else if (a.role === 'digger') s.trace.digging[digActivityOf(a)]++;
     if (--a.cd > 0) continue;
     // Time left over from a fractional wait carries into the next, so an agent's average speed is exact.
     const over = a.cd;
@@ -2731,6 +2781,7 @@ export function step(s: Sim) {
   if (s.tick % TRACE_EVERY === 0 || s.over) {
     const k = Math.ceil(s.tick / TRACE_EVERY);
     s.trace.delivered[k] = s.fleets[0].delivered;
+    for (const f of s.fleets) f.series[k] = f.delivered;
     if (s.rivals.length) s.trace.rival[k] = s.rivalDelivered;
     if (s.level.route) sampleRoute(s);
     sampleFlows(s, k);
@@ -2842,7 +2893,7 @@ export function debrief(s: Sim): string[] {
   if (s.over === 'lose' && offersBeacons && c.comm === 'radio' && c.hops === 0 && beacons === 0)
     tips.push('News from far away never made it back. Let agents pass on what they hear (relay hops), or plant beacons to carry it.');
   if (s.level.switching && s.over === 'lose') {
-    const workers = s.agents.filter((a) => a.worker).length;
+    const workers = s.agents.filter((a) => a.worker && !a.fleet).length;
     const peak = Math.max(0, ...s.trace.diggerSeries.map((d) => d.search + d.dig + d.carry + d.wait));
     if (c.comm !== 'radio')
       tips.push('Each worker found every blockage by walking up to it. On the radio, workers near one tell each other at once, and say so again when a way opens.');

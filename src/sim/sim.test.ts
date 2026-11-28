@@ -3,7 +3,7 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults,
+  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, fleetDefaults,
 } from './sim';
 import type { Config, Sim } from './types';
 import { fallResponses, replay, replayMine, story, variantsFor } from './report';
@@ -572,11 +572,12 @@ describe('Stigmergy', () => {
     expect(ignored.reduce((n, s) => n + s.trace.onPath, 0)).toBeGreaterThan(0);
   }, 60_000);
 
-  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers or is an experiment', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only it and Two Fleets are experiments', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
       expect(s.hasRubble).toBe(level.id === 'all-hands');
-      expect(level.experiment).toBeUndefined();
+      // Two Fleets has no quota until competition missions score by share (see docs/competing-fleets-plan.md).
+      if (level.id !== 'two-fleets') expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
@@ -777,7 +778,7 @@ describe('lessons', () => {
         if (total(a) === top) expect(total(b), `${a.id} <= ${b.id}`).toBe(top);
         else expect(total(a), `${a.id} < ${b.id}`).toBeLessThan(total(b));
       }
-    for (const l of LEVELS.filter((l) => l.complexity.rank === 5)) expect(!!l.switching || !!l.rival, l.id).toBe(true);
+    for (const l of LEVELS.filter((l) => l.complexity.rank === 5)) expect(!!l.switching || !!l.rival || !!l.fleets, l.id).toBe(true);
   });
 
   it('only Shifting Ground talks about stigmergy', () => {
@@ -825,7 +826,7 @@ describe('lessons', () => {
   });
 
   it('makes no claim it cannot check on the open-ended maps', () => {
-    for (const id of ['free-play', 'sandbox']) expect(LESSONS[id].other).toBeUndefined();
+    for (const id of ['free-play', 'sandbox', 'two-fleets']) expect(LESSONS[id].other).toBeUndefined();
   });
 });
 
@@ -941,5 +942,66 @@ describe('Contested Ground', () => {
       avoid += player(run({ rival: 'hostile', contest: 'avoid' }, seed)).delivered;
     }
     expect(avoid).toBeGreaterThan(share);
+  }, 60_000);
+});
+
+describe('Fleets', () => {
+  const i = at('two-fleets');
+  const level = LEVELS[i];
+  const two = (a: Partial<Config>, b: Partial<Config>, seed = levelSeed(i)) =>
+    createSim(level, [withDefaults(level, { ...fleetDefaults(level, 0), ...a }), withDefaults(level, { ...fleetDefaults(level, 1), ...b })], seed);
+
+  it('fields each fleet by its own rules, from its own base', () => {
+    const s = two({ comm: 'trails' }, { comm: 'radio' });
+    const count = (k: number) => s.agents.filter((a) => a.fleet === k).length;
+    expect(s.fleets.map((f) => f.cfg.comm)).toEqual(['trails', 'radio']);
+    expect(count(0)).toBe(level.budget);
+    expect(count(1)).toBe(level.budget - 3); // radio takes 3 slots
+    for (const a of s.agents) {
+      const b = s.fleets[a.fleet].base;
+      expect(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)), agentLabel(a)).toBeLessThanOrEqual(1);
+    }
+    expect(s.agents.filter((a) => a.fleet === 1).every((a) => agentLabel(a).startsWith('B·'))).toBe(true);
+  });
+
+  it('keeps each fleet\'s signals to itself', () => {
+    // Fleet A is silent: nothing its agents know of a deposit can have been heard, however much fleet B radios.
+    const s = two({ comm: 'silent' }, { comm: 'radio', crew: { scout: 3 } });
+    let heard = 0;
+    while (!s.over) {
+      step(s);
+      for (const a of s.agents) if (!a.fleet) for (const rep of a.known.values()) if (!rep.first) heard++;
+    }
+    expect(heard).toBe(0);
+    // And fleet A's agents never follow fleet B's trails.
+    const t = runToEnd(two({ comm: 'silent' }, { comm: 'trails', crew: { scout: 3 } }));
+    expect(t.fleets[1].ph.some((v) => v > 0) || t.fleets[1].delivered > 0).toBe(true);
+    expect(t.fleets[0].ph.every((v) => v === 0)).toBe(true);
+  });
+
+  it('changes only the fleet whose rules are set', () => {
+    const s = two({}, {});
+    applyConfig(s, { comm: 'silent', crew: { scout: 4 } }, 1);
+    expect(s.fleets[1].cfg.comm).toBe('silent');
+    expect(s.fleets[0].cfg.comm).toBe(fleetDefaults(level, 0).comm);
+    expect(s.agents.filter((a) => a.fleet === 1 && a.role === 'scout').length).toBe(4);
+    expect(s.agents.filter((a) => a.fleet === 0 && a.role === 'scout').length).toBe(fleetDefaults(level, 0).crew.scout);
+  });
+
+  it('replays a run with the other fleets on the rules they started with', () => {
+    const s = runToEnd(two({ comm: 'trails' }, { comm: 'silent', crew: { scout: 4 } }));
+    const r = replayMine(s);
+    expect([r.over, r.delivered, r.tick, r.series]).toEqual([s.over, player(s).delivered, s.tick, s.trace.delivered]);
+  });
+
+  it('is fair: on the same rules, neither base has the better of the map', () => {
+    let a = 0;
+    let b = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const s = runToEnd(two({ comm: 'radio' }, { comm: 'radio' }, seed));
+      a += s.fleets[0].delivered;
+      b += s.fleets[1].delivered;
+    }
+    expect(Math.abs(a - b) / (a + b)).toBeLessThan(0.05);
   }, 60_000);
 });

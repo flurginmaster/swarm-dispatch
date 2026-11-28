@@ -33,3 +33,12 @@ export const markIntroSeen = () => save(INTRO_KEY, true);
 /** The rules last used on each mission, so they survive Try again, mission switches and reloads. */
 export const loadSettings = () => load<Record<string, Partial<Settings>>>(SETTINGS_KEY, {});
 export const saveSettings = (all: Record<string, Partial<Settings>>) => save(SETTINGS_KEY, all);
+
+/**
+ * The rules last used for the other fleets (B, C...) on missions with several, per mission: index 0 is
+ * fleet B. The player's own fleet (A) stays under SETTINGS_KEY, so settings saved before fleets existed
+ * load as fleet A unchanged.
+ */
+const FLEET_SETTINGS_KEY = 'swarm-dispatch-fleet-settings';
+export const loadFleetSettings = () => load<Record<string, Partial<Settings>[]>>(FLEET_SETTINGS_KEY, {});
+export const saveFleetSettings = (all: Record<string, Partial<Settings>[]>) => save(FLEET_SETTINGS_KEY, all);

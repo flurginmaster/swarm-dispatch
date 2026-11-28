@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LEVELS, atDefaults } from './sim';
+import { LEVELS, atDefaults, fleetLetter } from './sim';
 import { useGame } from './game/useGame';
 import type { Speed } from './game/useGame';
 import { MissionBar } from './components/MissionBar';
@@ -11,12 +11,17 @@ import { RunReport } from './components/RunReport';
 import { Intro } from './components/Intro';
 import { introSeen, markIntroSeen } from './game/storage';
 import { BriefPanel, CommsPanel, DigPanel, FleetPanel, Inspector, PolicyPanel, RivalPanel, WorkPanel } from './components/Panels';
+import { Segmented } from './components/Segmented';
 
 const SPEEDS: Speed[] = [1, 2, 4, 8];
 
 export default function App() {
   const g = useGame();
   const { sim } = g;
+  // On missions with several fleets, the controls edit the fleet picked in the tabs.
+  const multi = sim.fleets.length > 1;
+  const fleet = multi ? Math.min(g.fleet, sim.fleets.length - 1) : 0;
+  const configure = useCallback((patch: Parameters<typeof g.configure>[0]) => g.configure(patch, fleet), [g, fleet]);
   // The introduction opens by itself on a first visit, and from its button any time after.
   const [introOpen, setIntroOpen] = useState(() => !introSeen());
   const closeIntro = useCallback(() => {
@@ -62,7 +67,21 @@ export default function App() {
       <div className="stage">
         <section className="field" aria-label="Field map">
           <Hud sim={sim} />
-          <MapCanvas simRef={g.simRef} selectedId={g.selectedId} onSelect={g.select}>
+          {multi && (
+            <div className="viewbar">
+              <span>Map shows</span>
+              <Segmented<string>
+                label="Whose sightings the map shows"
+                value={g.viewFleet == null ? 'all' : String(g.viewFleet)}
+                onChange={(v) => g.setViewFleet(v === 'all' ? null : Number(v))}
+                options={[
+                  { value: 'all', label: 'Both fleets' },
+                  ...sim.fleets.map((f) => ({ value: String(f.id), label: `What ${fleetLetter(f.id)} has seen` })),
+                ]}
+              />
+            </div>
+          )}
+          <MapCanvas simRef={g.simRef} selectedId={g.selectedId} viewFleet={g.viewFleet} onSelect={g.select}>
             {g.debriefOpen && sim.over && (
               <RunReport
                 sim={sim}
@@ -106,12 +125,24 @@ export default function App() {
 
         <aside className="side">
           <BriefPanel level={sim.level} />
-          <FleetPanel sim={sim} configure={g.configure} />
-          <CommsPanel sim={sim} configure={g.configure} />
-          <PolicyPanel sim={sim} configure={g.configure} />
+          {multi && (
+            <div className={`fleet-tabs fleet-${fleet ? 'b' : 'a'}`} role="tablist" aria-label="Which fleet's rules to set">
+              {sim.fleets.map((f) => (
+                <button
+                  key={f.id} type="button" role="tab" aria-selected={f.id === fleet}
+                  className={f.id ? 'tab-b' : 'tab-a'} onClick={() => g.setFleet(f.id)}
+                >
+                  <b>{fleetLetter(f.id)}</b> {f.name}
+                </button>
+              ))}
+            </div>
+          )}
+          <FleetPanel sim={sim} fleet={fleet} configure={configure} />
+          <CommsPanel sim={sim} fleet={fleet} configure={configure} />
+          <PolicyPanel sim={sim} fleet={fleet} configure={configure} />
           {sim.level.rival && <RivalPanel sim={sim} configure={g.configure} />}
-          {sim.level.switching && <WorkPanel sim={sim} configure={g.configure} />}
-          {sim.hasRubble && <DigPanel sim={sim} configure={g.configure} />}
+          {sim.level.switching && <WorkPanel sim={sim} fleet={fleet} configure={configure} />}
+          {sim.hasRubble && <DigPanel sim={sim} fleet={fleet} configure={configure} />}
           <Inspector sim={sim} selectedId={g.selectedId} />
         </aside>
       </div>
