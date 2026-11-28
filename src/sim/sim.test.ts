@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DIMENSIONS, LEVELS, levelSeed } from './levels';
-import { MAP_SIZES } from './grid';
+import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, VARY, agentLabel, applyConfig, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, step, withDefaults,
+  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, step, withDefaults,
 } from './sim';
 import type { Config, Sim } from './types';
 import { fallResponses, replay, replayMine, story, variantsFor } from './report';
@@ -230,11 +230,67 @@ describe('what agents know', () => {
     }
   });
 
-  it('plans routes only around rock the fleet has seen', () => {
-    watch('the-gap', { policy: 2 }, (s) => {
+  it('plans routes only around rock it has seen itself, or heard of on the radio', () => {
+    for (const comm of ['silent', 'trails', 'radio'] as const) {
+      let differ = 0;
+      let heardOnly = 0;
+      watch('the-gap', { policy: 2, comm }, (s) => {
+        if (s.tick % 50) return;
+        for (const a of s.agents)
+          for (let i = 0; i < s.grid.size; i++) {
+            if (!a.mind.knownRock[i]) continue;
+            expect(s.rock[i]).toBeTruthy();
+            if (comm !== 'radio') expect(a.mind.seen[i]).toBe(1);
+            else if (!a.mind.seen[i]) {
+              expect(a.mind.heard[i]).toBeGreaterThan(0);
+              heardOnly++;
+            }
+          }
+        // No map is shared: two agents that have walked different ground know different rock.
+        const [p, q] = s.agents;
+        if (p.mind.knownRock.some((v, i) => v !== q.mind.knownRock[i])) differ++;
+      });
+      expect(differ, comm).toBeGreaterThan(0);
+      // On the radio, maps pass from agent to agent.
+      if (comm === 'radio') expect(heardOnly).toBeGreaterThan(0);
+    }
+  });
+
+  it('passes on only what it saw itself, unless relays are allowed', () => {
+    for (const hops of [0, 1]) {
+      let most = 0;
+      watch('echo-canyon', { comm: 'radio', hops, crew: { beacon: 0 } }, (s) => {
+        if (s.tick % 50) return;
+        for (const a of s.agents) for (let i = 0; i < s.grid.size; i++) most = Math.max(most, a.mind.heard[i]);
+      });
+      expect(most, `hops ${hops}`).toBe(hops + 1);
+    }
+  }, 30_000);
+
+  it('doubts rubble it has had no word of for a while', () => {
+    let doubted = 0;
+    watch('shifting-ground', {}, (s) => {
       if (s.tick % 50) return;
-      for (let i = 0; i < s.grid.size; i++) if (s.knownRock[i]) expect(s.seen[i] && s.rock[i]).toBeTruthy();
+      for (const a of s.agents)
+        for (const [i, t] of a.mind.rubble) {
+          expect(s.tick - t, `${agentLabel(a)} cell ${i}`).toBeLessThanOrEqual(KNOW.rubbleAge + 2 * TPS);
+          expect(a.mind.knownRock[i]).toBe(2);
+        }
+      for (const a of s.agents) for (let i = 0; i < s.grid.size; i++) if (a.mind.seen[i] && s.rock[i] === 2 && !a.mind.knownRock[i]) doubted++;
+    }, 4000);
+    expect(doubted).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('searches ground it has not seen itself, not ground nobody has seen', () => {
+    // Scouts know only their own sightings, so between them they look at some ground twice.
+    let twice = 0;
+    watch('first-light', { comm: 'silent', crew: { scout: 3 } }, (s) => {
+      if (s.tick % 50) return;
+      const scouts = s.agents.filter((a) => a.role === 'scout');
+      for (let i = 0; i < s.grid.size; i++) if (scouts.filter((a) => a.mind.seen[i]).length > 1) twice++;
+      for (const a of s.agents) for (let i = 0; i < s.grid.size; i++) if (a.mind.seen[i]) expect(s.seen[i]).toBe(1);
     });
+    expect(twice).toBeGreaterThan(0);
   });
 });
 
@@ -485,7 +541,8 @@ describe('Stigmergy', () => {
         // Clear out may pile spoil higher, on open ground only.
         expect(s.rubble[c]).toBeLessThanOrEqual(DIG.cellCap * (s.cfg.drop === 'clear' ? DIG.spoilHeap : 1));
         expect(s.handled[c]).toBeLessThanOrEqual(s.rubble[c]);
-        if (s.knownRock[c]) expect(s.seen[c]).toBe(1);
+        // Silent and surveyed: an agent knows of rubble only where it has looked itself.
+        for (const a of s.agents) if (a.mind.knownRock[c] && s.rock[c] !== 1) expect(a.mind.seen[c]).toBe(1);
       }
     });
   }, 60_000);
@@ -546,12 +603,52 @@ describe('Stigmergy', () => {
 describe('Task switching', () => {
   const i = at('all-hands');
   const SEEDS = Array.from({ length: 10 }, (_, k) => 1000 + k * 7919);
-  // The first rockfall leaves a gap; the second closes the road.
+  // The most workers digging after a fall that closed an open road, and after one that left it open.
   const peaks = (patch: Partial<Config>) => {
-    const runs = SEEDS.map((seed) => fallResponses(play(i, { ...patch }, seed)));
-    const mean = (k: number) => runs.reduce((n, r) => n + (r[k]?.peak ?? 0), 0) / runs.length;
-    return { gap: mean(0), closed: mean(1) };
+    const gap: number[] = [];
+    const closed: number[] = [];
+    for (const seed of SEEDS) {
+      const s = play(i, { ...patch }, seed);
+      const open = s.level.route!.open;
+      for (const f of fallResponses(s)) {
+        if (s.trace.route[Math.floor(f.t / TRACE_EVERY)] > open) continue;
+        (f.closed ? closed : gap).push(f.peak);
+      }
+    }
+    const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
+    return { gap: mean(gap), closed: mean(closed) };
   };
+
+  it('rockfalls differ from run to run; the first most often closes the road inside the first minute, and more follow', () => {
+    const runs = SEEDS.map((seed) => createSim(LEVELS[i], withDefaults(LEVELS[i]), seed).falls);
+    expect(new Set(runs.map((f) => f.map((x) => `${x.t}:${x.x0}`).join())).size).toBe(runs.length);
+    const early = runs.filter((f) => f[0].closes && f[0].t <= 60 * TPS).length;
+    expect(early).toBeGreaterThanOrEqual(runs.length * 0.6);
+    for (const f of runs) expect(f.length).toBeGreaterThanOrEqual(4);
+    // Later falls close the road too, most runs more than once.
+    const later = runs.map((f) => f.slice(1).filter((x) => x.closes).length);
+    expect(later.filter((n) => n >= 2).length).toBeGreaterThanOrEqual(runs.length * 0.7);
+  });
+
+  it('a rockfall that closes the road leaves no way through, and one that does not leaves a gap', () => {
+    const level = LEVELS[i];
+    let closes = 0;
+    let gaps = 0;
+    for (const seed of SEEDS)
+      for (const f of createSim(level, withDefaults(level), seed).falls) {
+        // Each fall on its own, at once, on an open canyon.
+        const s = createSim(level, withDefaults(level, { comm: 'silent' }), seed);
+        s.falls = [{ ...f, t: 1 }];
+        while (s.tick < TRACE_EVERY + 1) step(s);
+        const len = s.trace.route[s.trace.route.length - 1];
+        if (f.closes) closes++;
+        else gaps++;
+        if (f.closes) expect(len, `seed ${seed}, fall at x ${f.x0}`).toBeGreaterThan(level.route!.open);
+        else expect(len, `seed ${seed}, fall at x ${f.x0}`).toBeLessThanOrEqual(level.route!.open);
+      }
+    expect(closes).toBeGreaterThan(0);
+    expect(gaps).toBeGreaterThan(0);
+  }, 30_000);
 
   it('only All Hands has workers that switch task', () => {
     for (const level of LEVELS) {
@@ -584,22 +681,52 @@ describe('Task switching', () => {
     expect(p.closed).toBeGreaterThan(p.gap + 3);
   }, 60_000);
 
-  it('on one shared radio call, nearly every worker answers even a fall that leaves a gap', () => {
-    const silent = peaks({ comm: 'silent' });
-    const radio = peaks({ comm: 'radio' });
-    const workers = LEVELS[i].budget - 3;
-    expect(radio.gap).toBeGreaterThanOrEqual(workers - 1);
-    expect(radio.gap).toBeGreaterThan(silent.gap + 3);
+  it('a worker learns of a blockage only by coming to it, or on the radio', () => {
+    // 5 s after the first fall that closes the road: who believes it is cut off, and how far are they from it?
+    const after = (comm: Config['comm']) => {
+      let cut = 0;
+      let crew = 0;
+      for (const seed of SEEDS.slice(0, 6)) {
+        const s = createSim(LEVELS[i], withDefaults(LEVELS[i], { comm }), seed);
+        const fall = s.falls.find((f) => f.closes)!;
+        while (s.tick < fall.t + 5 * TPS) step(s);
+        crew += s.agents.length;
+        for (const a of s.agents) {
+          expect(a.mind).not.toBeNull();
+          if (!a.cut) continue;
+          cut++;
+          // Silent, the only way to know is to have been there: nobody far from the fall knows yet.
+          // A fall reaches a cell past its core columns on either side.
+          const far = Math.max(fall.x0 - 1 - a.x, a.x - fall.x1 - 1, 0);
+          if (comm === 'silent') expect(far, `W${a.n} at ${a.x},${a.y}`).toBeLessThanOrEqual(12);
+        }
+      }
+      return cut / crew;
+    };
+    const silent = after('silent');
+    const radio = after('radio');
+    expect(silent).toBeGreaterThan(0);
+    expect(radio).toBeGreaterThan(silent);
   }, 60_000);
+
+  it('the radio rings when a worker tells someone something new', () => {
+    const s = createSim(LEVELS[i], withDefaults(LEVELS[i], { comm: 'radio' }), 1);
+    let rang = false;
+    while (s.tick < s.falls.find((f) => f.closes)!.t + 60 * TPS && !rang) {
+      step(s);
+      rang = s.pings.length > 0;
+    }
+    expect(rang).toBe(true);
+  }, 30_000);
 
   it('the report tells how the crew answered each rockfall, and offers switching changes', () => {
     const s = play(i, { comm: 'silent' });
     const text = story(s).join(' ');
     expect(text).toMatch(/Workers changed task \d+ times/);
-    expect(text).toMatch(/rockfall at \d:\d\d left a gap; at most \d+ of 18 workers dug/);
+    expect(text).toMatch(/rockfall at \d:\d\d (closed the road|left a gap); at most \d+ of 18 workers dug/);
     expect(text).not.toMatch(/long way round/);
     const labels = variantsFor(s).map((v) => v.label);
-    expect(labels).toEqual(expect.arrayContaining(['Threshold 80', 'Threshold 20', 'All thresholds alike', 'No gap before going back']));
+    expect(labels).toEqual(expect.arrayContaining(['Threshold 160', 'Threshold 40', 'All thresholds alike', 'No gap before going back']));
     expect(labels.some((l) => /digger|Drop rule|Pile limit/.test(l))).toBe(false);
   }, 30_000);
 });
@@ -679,7 +806,7 @@ describe('lessons', () => {
         expect(shown, level.id).toBeGreaterThan(against * 2);
       }
     }
-  }, 120_000);
+  }, 400_000); // it took 165 s on a GitHub runner with ten missions
 
   it('says plainly when a run goes against the lesson', () => {
     const li = at('shifting-ground');
@@ -699,5 +826,51 @@ describe('lessons', () => {
 
   it('makes no claim it cannot check on the open-ended maps', () => {
     for (const id of ['free-play', 'sandbox']) expect(LESSONS[id].other).toBeUndefined();
+  });
+});
+
+describe('Common Picture', () => {
+  const i = at('common-picture');
+  const level = LEVELS[i];
+  const near = (s: Sim, x: number, y: number, r: number) => (x - s.base.x) ** 2 + (y - s.base.y) ** 2 <= r * r;
+
+  it('agents reach the board only at base, or within the live link\'s reach', () => {
+    for (const board of ['base', 'live'] as const) {
+      const s = createSim(level, withDefaults(level, { board, comm: 'silent' }), levelSeed(i));
+      let syncs = 0;
+      // An agent syncs before it moves, and another may swap places with it, so by the end of the tick it may
+      // be two steps further out.
+      const reach = (board === 'live' ? level.board!.reach : Math.SQRT2) + 2 * Math.SQRT2;
+      while (!s.over) {
+        step(s);
+        for (const a of s.agents)
+          if (a.synced === s.tick) {
+            syncs++;
+            expect(near(s, a.x, a.y, reach), `${board} sync at (${a.x},${a.y})`).toBe(true);
+          }
+      }
+      expect(syncs).toBeGreaterThan(50);
+    }
+  });
+
+  it('with no board, nothing is ever put on it', () => {
+    const s = play(i, { board: 'none' });
+    expect(s.picture!.known.size).toBe(0);
+    expect(s.picture!.at.some((t) => t > 0)).toBe(false);
+    expect(s.agents.every((a) => a.synced === -1)).toBe(true);
+  });
+
+  it('the board carries finds to haulers who never saw them, and a live link costs fleet slots', () => {
+    const s = play(i, { board: 'base', comm: 'silent' });
+    expect(s.trace.deposits.some((d) => d.knownHow === 'board')).toBe(true);
+    const live = createSim(level, withDefaults(level, { board: 'live', comm: 'silent' }), 1);
+    const base = createSim(level, withDefaults(level, { board: 'base', comm: 'silent' }), 1);
+    expect(base.agents.length - live.agents.length).toBe(level.board!.cost);
+  });
+
+  it('a board read at base does better than silent agents with no board', () => {
+    const seeds = [3, 5, 8, 13, 21, 34];
+    const ore = (patch: Partial<Config>) => seeds.reduce((n, seed) => n + play(i, { ...patch }, seed).delivered, 0);
+    expect(ore({ board: 'base', comm: 'silent' })).toBeGreaterThan(ore({ board: 'none', comm: 'silent' }) * 1.1);
   });
 });

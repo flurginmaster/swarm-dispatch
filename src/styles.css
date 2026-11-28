@@ -312,6 +312,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pip-beacon { background: var(--beacon); }
 .pip-digger { background: var(--digger); }
 .pip-radio { background: repeating-linear-gradient(135deg, var(--line) 0 3px, var(--mute) 3px 5px); }
+.pip-link { background: repeating-linear-gradient(45deg, var(--line) 0 3px, var(--mute) 3px 5px); }
 .budget { display: flex; gap: 2px; height: 14px; }
 .budget i { display: block; flex-basis: 0; border-radius: 2px; min-width: 4px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 400 11px var(--font-mono); color: var(--mute); }

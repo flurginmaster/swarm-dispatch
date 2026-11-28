@@ -28,8 +28,8 @@ export const DIMENSIONS: { id: Dimension; name: string; asks: string; levels: [s
   {
     id: 'connectivity',
     name: 'Connectivity',
-    asks: 'How agents affect each other: signals, shared space, or work left in the ground.',
-    levels: ['One way, used or not', 'Two ways to compare, with a cost', 'Chains of agents, or work that steers work'],
+    asks: 'How agents affect each other: signals, shared space, work left in the ground, or a shared picture.',
+    levels: ['One way, used or not', 'Two ways to compare, with a cost', 'Chains of agents, work that steers work, or one picture for all'],
   },
   {
     id: 'time',
@@ -74,7 +74,7 @@ export const LEVELS: Level[] = [
     quota: 38,
     time: 100,
     budget: 12,
-    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
+    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
     build(g) {
       g.setBase(5, 14);
       g.blob(14, 6, 2); g.blob(15, 22, 3); g.blob(24, 18, 2); g.blob(26, 8, 2); g.blob(36, 20, 3); g.blob(38, 6, 2);
@@ -100,7 +100,7 @@ export const LEVELS: Level[] = [
     quota: 42,
     time: 105,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
     build(g) {
       g.setBase(4, 14);
       g.blob(12, 8, 3); g.blob(14, 20, 3); g.blob(24, 10, 2); g.blob(28, 20, 3); g.blob(34, 12, 2); g.blob(20, 14, 2);
@@ -126,7 +126,7 @@ export const LEVELS: Level[] = [
     quota: 40,
     time: 170,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
     build(g) {
       g.setBase(5, 14);
       g.rect(20, 0, 23, 27); g.carve(20, 14, 23, 14);
@@ -153,7 +153,7 @@ export const LEVELS: Level[] = [
     quota: 76,
     time: 130,
     budget: 16,
-    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
+    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
     events: [
       { t: 500, x: 6, y: 4, r: 2, amt: 26 },
       { t: 850, x: 40, y: 24, r: 2, amt: 26 },
@@ -184,7 +184,7 @@ export const LEVELS: Level[] = [
     time: 170,
     budget: 20,
     size: 'medium',
-    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
+    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -235,7 +235,7 @@ export const LEVELS: Level[] = [
       ],
     },
     fixed: { comm: 'silent', range: 16, hops: 0, memory: 60, curiosity: 0.1 },
-    defaults: { comm: 'silent', crew: { digger: 6 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 3, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5 },
+    defaults: { comm: 'silent', crew: { digger: 6 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 3, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -270,7 +270,7 @@ export const LEVELS: Level[] = [
     quota: 0,
     time: 140,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
     build: randomMap,
   },
   {
@@ -295,7 +295,7 @@ export const LEVELS: Level[] = [
     time: 260,
     budget: 52,
     roles: ['scout', 'hauler', 'beacon'],
-    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5 },
+    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
     build: randomMap,
   },
   {
@@ -305,34 +305,36 @@ export const LEVELS: Level[] = [
     complexity: {
       rank: 5,
       profile: {
-        environment: { level: 3, note: 'Rockfalls close the only road, three times.' },
+        environment: { level: 3, note: 'Rockfalls close the only road early and again and again, never the same way twice.' },
         agents: { level: 3, note: 'Every worker hauls or digs, and switches by its own threshold.' },
         purpose: { level: 3, note: 'Ore home, but only while enough hands keep the road clear.' },
-        connectivity: { level: 3, note: 'Each worker judges the rubble it meets, or all hear one radio call.' },
+        connectivity: { level: 3, note: 'Each worker knows only what it has seen, or what those near it say on the radio.' },
         time: { level: 3, note: 'The urge to dig builds and fades, so the crew lags the road.' },
       },
     },
-    goal: 'Deliver 160 ore through a canyon where rockfalls come down three times. Every worker hauls ore and can also dig.',
-    brief: 'Nobody assigns jobs. A worker that meets rubble in the way, or finds the road cut, grows an urge to dig; once the urge passes that worker\'s own threshold it digs, and once it fades it hauls again. Two of the rockfalls leave a gap; one closes the road. Watch how many answer each one.',
-    quota: 160,
+    goal: 'Deliver 125 ore through a canyon where rockfalls keep coming down. Every worker hauls ore and can also dig.',
+    brief: 'Nobody assigns jobs, and digging is a last resort. A worker that finds itself cut off grows an urge to dig, the longer the stronger; once it passes that worker\'s own threshold it digs, and once a way opens it hauls again. Each knows only what it has seen, or heard on the radio from those near it. The first rockfall most likely closes the road inside the first minute, and more follow every minute or two, most of them closing it again. Where and when they fall is different every run.',
+    // 125, not 160: rockfalls close the road far more often now. See docs/task-switching.md.
+    quota: 125,
     time: 480,
     budget: 18,
     size: 'medium',
     roles: ['hauler'],
     switching: true,
     surveyed: true,
+    // Radio here is workers talking to whoever is near, not a network to pay for.
+    radioCost: 0,
     faults: [[21, 18, 42, 24]],
     caveIn: 30,
     route: { x: 57, y: 21, open: 60 },
-    falls: [
-      // A partial fall leaves a gap two cells wide; the middle one closes the road.
-      { t: 600, x0: 36, y0: 18, x1: 38, y1: 22, units: 15 },
-      { t: 2000, x0: 24, y0: 18, x1: 25, y1: 24, units: 15 },
-      { t: 3400, x0: 40, y0: 20, x1: 42, y1: 24, units: 15 },
-    ],
+    // Each run draws its own rockfalls: the first inside the first minute, most likely closing the road,
+    // then one every minute or two, more often closing it than not. None lands across the necks of the
+    // spoil chambers (x 29 to 33), where a way round would be left. See docs/task-switching.md.
+    rockfalls: { spans: [[23, 28], [34, 41]], rows: [18, 24], first: [15, 50], every: [55, 100], closeFirst: 0.85, close: 0.6, units: 10 },
     fixed: { hops: 0, memory: 60, curiosity: 0.1, drop: 'clear', avoidPaths: true },
-    // Radio by default: telling everyone feels like the obvious help. See docs/task-switching.md.
-    defaults: { comm: 'radio', crew: {}, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 1, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5 },
+    // Digging is a last resort: a high threshold, and a small gap so a way opening sends workers back
+    // to hauling soon. Radio reaches only those nearby. See docs/task-switching.md.
+    defaults: { comm: 'radio', crew: {}, curiosity: 0.1, memory: 60, policy: 2, range: 8, hops: 0, spacing: 10, pileLimit: 40, collapse: 1, avoidPaths: true, drop: 'clear', threshold: 80, spread: 0.5, gap: 0.3, board: 'none' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -344,6 +346,47 @@ export const LEVELS: Level[] = [
       g.carve(22, 28, 41, 39); g.carve(29, 25, 33, 27);
       g.blob(10, 14, 1); g.blob(12, 28, 1); g.blob(50, 9, 1); g.blob(50, 33, 1);
       g.dep(54, 12, 2, 200); g.dep(58, 21, 2, 200); g.dep(54, 30, 2, 200);
+    },
+  },
+  {
+    id: 'common-picture',
+    name: 'Common Picture',
+    concept: 'Shared situational awareness',
+    complexity: {
+      rank: 4,
+      profile: {
+        environment: { level: 3, note: 'Ore runs out, and new ore surfaces all over a broken map.' },
+        agents: { level: 2, note: 'Scouts carry finds to the board; haulers come back to read it.' },
+        purpose: { level: 2, note: 'A quota spread over deposits that come and go.' },
+        connectivity: { level: 3, note: 'One picture for the whole fleet, through a board at base, or news between peers.' },
+        time: { level: 3, note: 'The picture is only as fresh as its last upload.' },
+      },
+    },
+    goal: 'Deliver 118 ore. The deposits near base are small, and new ones surface far out across the map as the run goes on.',
+    brief: 'Your agents radio what they find, and what they know of the ground, to whoever is near, as on other missions. A board at base can hold one picture for the whole fleet instead: every agent that reaches it uploads what it knows and reads what everyone else uploaded. That is a human and machine idea, with no counterpart in a natural swarm. Read only at base it is free, and scouts walk each find home; a live link reaches agents up to 18 cells out, for 3 fleet slots.',
+    // 118: a board read at base wins about 3 runs in 4, radio between peers about 1 in 4. See docs/common-picture.md.
+    quota: 118,
+    time: 180,
+    budget: 18,
+    size: 'medium',
+    board: { reach: 18, cost: 3 },
+    defaults: { comm: 'radio', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
+    events: [
+      { t: 300, x: 8, y: 8, r: 2, amt: 22 },
+      { t: 600, x: 58, y: 34, r: 2, amt: 22 },
+      { t: 900, x: 57, y: 7, r: 2, amt: 22 },
+      { t: 1200, x: 9, y: 34, r: 2, amt: 22 },
+    ],
+    build(g) {
+      g.setBase(33, 21);
+      // Broken ridges around the middle, with gaps, so the way out matters as much as where.
+      g.rect(18, 9, 30, 10); g.rect(36, 9, 48, 10);
+      g.rect(18, 32, 28, 33); g.rect(34, 32, 48, 33);
+      g.rect(16, 12, 17, 18); g.rect(16, 24, 17, 30);
+      g.rect(49, 12, 50, 20); g.rect(49, 25, 50, 30);
+      g.blob(8, 20, 2); g.blob(58, 21, 2); g.blob(33, 4, 2); g.blob(33, 38, 2);
+      g.blob(22, 4, 2); g.blob(45, 38, 2); g.blob(10, 27, 1); g.blob(56, 14, 1);
+      g.dep(40, 16, 1, 10); g.dep(26, 26, 1, 10); g.dep(27, 15, 1, 10); g.dep(40, 27, 1, 10);
     },
   },
 ];

@@ -25,7 +25,7 @@ Both are the same lesson. Randomness matters most where it passes through someth
 
 Each cell is the mission's own seed plus 40 more (41 runs), with Echo Canyon at its current quota (64 ore in 170 s). "Both ±20%, per agent" is the default. Missions with a quota show the share of runs won; Shifting Ground, an experiment, shows how often the road was open.
 
-The Shifting Ground figures on this page are from its earlier form: 4-minute runs, 4 diggers heaping rubble, and no spoil chambers. It is now a 12-minute run with 6 diggers clearing rubble out; see [digger-balance.md](digger-balance.md) for its current numbers.
+Every figure on this page predates per-agent maps (see [world-models.md](world-models.md)): agents then planned routes on a map shared by the fleet, and Echo Canyon ran 170 s (it is now 190 s). Rerun the study before relying on the numbers. The Shifting Ground figures on this page are also from its earlier form: 4-minute runs, 4 diggers heaping rubble, and no spoil chambers. It is now a 12-minute run with 6 diggers clearing rubble out; see [digger-balance.md](digger-balance.md) for its current numbers.
 
 | Mission | All alike | Speed ±20%, per agent | Speed ±40%, per agent | Speed ±40%, per action | Both ±20%, per agent | Capacity only (noise check) |
 | --- | --- | --- | --- | --- | --- | --- |

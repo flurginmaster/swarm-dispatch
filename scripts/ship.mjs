@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+// Ship the current branch: run the tests and build, push, open a pull request
+// if the branch has none, and label it `automerge` so CI merges it once tests
+// and build pass on GitHub.
+//
+//   npm run ship                 test, build, push, open or update the PR, automerge
+//   npm run ship -- --no-merge   the same, but leave the PR for a manual merge
+//   npm run ship -- --skip-checks  skip the local tests and build
+//   npm run ship -- --watch      wait for CI and report the result
+//
+// Commit your work first: the script refuses to ship uncommitted changes.
+import { execFileSync, spawnSync } from 'node:child_process';
+
+const args = new Set(process.argv.slice(2));
+const merge = !args.has('--no-merge');
+const LABEL = 'automerge';
+
+const run = (cmd, argv, opts = {}) =>
+  execFileSync(cmd, argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
+const tryRun = (cmd, argv) => {
+  try { return run(cmd, argv); } catch { return null; }
+};
+const fail = (msg) => { console.error(`ship: ${msg}`); process.exit(1); };
+const step = (msg) => console.log(`\n> ${msg}`);
+
+for (const tool of ['git', 'gh']) {
+  if (tryRun(tool, ['--version']) === null) fail(`${tool} is not installed or not on PATH.`);
+}
+if (tryRun('gh', ['auth', 'status']) === null) fail('gh is not signed in. Run: gh auth login');
+
+const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
+const base = (tryRun('gh', ['repo', 'view', '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']) || 'main');
+if (branch === 'HEAD') fail('not on a branch (detached HEAD).');
+if (branch === base) fail(`you are on ${base}. Make a branch first: git switch -c <name>`);
+if (run('git', ['status', '--porcelain'])) fail('there are uncommitted changes. Commit them first.');
+
+run('git', ['fetch', 'origin', base]);
+const ahead = Number(run('git', ['rev-list', '--count', `origin/${base}..HEAD`]));
+if (!ahead) fail(`${branch} has no commits that are not on ${base}.`);
+
+if (!args.has('--skip-checks')) {
+  for (const script of ['test', 'build']) {
+    step(`npm run ${script}`);
+    const r = spawnSync('npm', ['run', script], { stdio: 'inherit', shell: process.platform === 'win32' });
+    if (r.status !== 0) fail(`npm run ${script} failed; nothing was pushed.`);
+  }
+}
+
+step(`push ${branch}`);
+const push = spawnSync('git', ['push', '-u', 'origin', branch], { stdio: 'inherit' });
+if (push.status !== 0) fail('push failed.');
+
+let pr = tryRun('gh', ['pr', 'view', branch, '--json', 'number,url,state', '--jq', '[.number,.url,.state]|@tsv']);
+let [number, url, state] = pr ? pr.split('\t') : [];
+if (!pr || state !== 'OPEN') {
+  step('open a pull request');
+  const title = run('git', ['log', '-1', '--format=%s']);
+  const commits = run('git', ['log', '--reverse', '--format=- %s', `origin/${base}..HEAD`]);
+  const body = `${ahead === 1 ? run('git', ['log', '-1', '--format=%b']).replace(/^Co-Authored-By:.*$/gim, '').trim() : commits}
+
+## Checks
+
+CI runs \`npm test\` and \`npm run build\`.${merge ? ' The `automerge` label makes CI squash-merge this PR once they pass.' : ''}`;
+  url = run('gh', ['pr', 'create', '--base', base, '--head', branch, '--title', title, '--body', body]);
+  number = url.split('/').pop();
+} else {
+  step(`PR #${number} is already open; the push updated it`);
+}
+
+if (merge) {
+  // Make sure the label exists, then add it. Adding it triggers CI, which merges on success.
+  tryRun('gh', ['label', 'create', LABEL, '--color', '0E8A16', '--description', 'CI merges this PR once tests and build pass']);
+  run('gh', ['pr', 'edit', number, '--add-label', LABEL]);
+}
+
+console.log(`\nship: ${url}`);
+console.log(merge
+  ? 'CI will run the tests and build, then squash-merge and delete the branch if they pass.'
+  : 'CI will run the tests and build. Merge by hand when ready (or add the automerge label).');
+
+if (args.has('--watch')) {
+  step('wait for CI');
+  // Give GitHub a moment to register the run before watching it.
+  spawnSync(process.execPath, ['-e', 'setTimeout(()=>{}, 10000)']);
+  const w = spawnSync('gh', ['pr', 'checks', number, '--watch', '--fail-fast'], { stdio: 'inherit' });
+  if (w.status !== 0) fail('CI failed. See the PR for details.');
+  console.log('\nship: CI passed.');
+}

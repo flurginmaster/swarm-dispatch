@@ -97,16 +97,17 @@ export const diggingAt = (s: Sim, k: number) => {
 export function fallResponses(s: Sim) {
   const open = s.level.route?.open ?? Infinity;
   const win = (90 * TPS) / TRACE_EVERY;
-  return (s.level.falls ?? [])
+  return s.falls
     .filter((f) => f.t <= s.tick)
     .map((f) => {
-      const k0 = f.t / TRACE_EVERY;
+      // The first trace sample at or after the fall.
+      const k0 = Math.ceil(f.t / TRACE_EVERY);
       let peak = 0;
       for (let k = k0; k <= k0 + win && k < s.trace.diggerSeries.length; k++) peak = Math.max(peak, diggingAt(s, k));
       const closed = s.trace.route[k0 + 1] > open;
       let reopen = -1;
       if (closed) for (let k = k0 + 1; k < s.trace.route.length; k++) if (s.trace.route[k] <= open) { reopen = ((k - k0) * TRACE_EVERY) / TPS; break; }
-      return { t: f.t, peak, closed, reopen };
+      return { t: f.t, closes: f.closes, peak, closed, reopen };
     });
 }
 
@@ -219,7 +220,7 @@ export function story(s: Sim): string[] {
   const lags = told.map((d) => ({ d, lag: d.known - d.seen })).sort((p, q) => q.lag - p.lag);
   const unheard = deps.filter((d) => d.seen >= 0 && d.known < 0 && d.amt0 > 0);
   const slow = lags.find((l) => l.lag >= 10 * TPS);
-  const HOW = { radio: ', and arrived by radio', trail: ', and arrived along a trail', 'saw it': ', and only when a hauler stumbled on it', survey: ' from the survey', '': '' };
+  const HOW = { radio: ', and arrived by radio', trail: ', and arrived along a trail', 'saw it': ', and only when a hauler stumbled on it', survey: ' from the survey', board: ', and arrived by the board', '': '' };
   if (slow) {
     const { d, lag } = slow;
     out.push(
@@ -248,12 +249,12 @@ export function story(s: Sim): string[] {
   const share = Object.fromEntries(activityShares(s).map((a) => [a.key, a.share])) as Record<Activity, number>;
   const p = (v: number) => `${Math.round(v * 100)}%`;
   out.push(
-    `Haulers spent ${p(share.search)} of their time searching with no lead, ${p(share.lead)} heading to known ore, ` +
+    `${s.level.switching ? 'Workers, while hauling,' : 'Haulers'} spent ${p(share.search)} of their time searching with no lead, ${p(share.lead)} heading to known ore, ` +
       `${p(share.ore)} loading and carrying, and ${p(share.wait)} waiting on each other.`,
   );
   if (share.wait >= 0.15) out.push('That much waiting means traffic was a real limit: agents queued in narrow places.');
   else if (share.search >= 0.4) out.push('Most of the fleet spent the run with nothing to go on. Getting news to haulers sooner is the lever here.');
-  else if (share.ore >= 0.55) out.push('Haulers were busy most of the run, so faster news would not help much. Distance and the number of haulers set the pace.');
+  else if (share.ore >= 0.55 && !s.level.switching) out.push('Haulers were busy most of the run, so faster news would not help much. Distance and the number of haulers set the pace.');
 
   if (s.over === 'lose') {
     const left = knownLeft(s);
@@ -345,6 +346,12 @@ export function variantsFor(s: Sim): Variant[] {
   if (fixed.comm === undefined)
     for (const comm of ['silent', 'trails', 'radio'] as Comm[])
       if (comm !== c.comm) out.push({ label: `${COMM_NAME[comm]} instead of ${COMM_NAME[c.comm]}`, patch: { comm } });
+  if (s.level.board) {
+    const BOARD_NAME = { none: 'No board', base: 'A board read at base', live: 'A live link to the board' } as const;
+    for (const board of ['none', 'base', 'live'] as const)
+      if (board !== c.board) out.push({ label: BOARD_NAME[board], patch: { board } });
+    if (c.comm === 'radio') out.push({ label: 'A board read at base, and no radio', patch: { board: 'base', comm: 'silent' } });
+  }
   if (roles.includes('digger')) {
     const n = c.crew.digger ?? 0;
     out.push({ label: 'Two more diggers', patch: { crew: { ...c.crew, digger: n + 2 } } });

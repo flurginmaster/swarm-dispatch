@@ -16,17 +16,18 @@ The report never hides a run that went against the lesson.
 
 ## The claims, and the evidence for them
 
-Each row is 40 pairs on new dice, starting from the mission's defaults; the last column is the mission's own seed. A test (`each claim holds over many dice`) checks every claim on the same 40 pairs, from both sides of the comparison. It asks that a claim be shown in at least 40% of pairs and more than twice as often as it goes against. Echo Canyon is the closest: on 16 pairs it once came out 8 shown, 4 against, which is why the test now uses 40.
+Each row is 40 pairs on new dice, starting from the mission's defaults; the last column is the mission's own seed. A test (`each claim holds over many dice`) checks every claim on the same 40 pairs, from both sides of the comparison. It asks that a claim be shown in at least 40% of pairs and more than twice as often as it goes against. The figures are from `studies/missions.study.ts`, last rerun when Common Picture was added, after radio began to carry maps and agents to doubt old rubble ([world-models.md](world-models.md)); every other mission came out as before. See [common-picture.md](common-picture.md) for Common Picture. All Hands was the closest, with most of its pairs too close to call, until its rockfalls were drawn afresh each run and began closing the road from the first minute on ([task-switching.md](task-switching.md)). Echo Canyon once came out 8 shown, 4 against on 16 pairs, which is why the test uses 40.
 
 | Mission | Claim | Measure (tolerance) | Shown | Against | Even | Own seed |
 | --- | --- | --- | --- | --- | --- | --- |
-| First Light | Scouts that can tell haulers what they found beat haulers alone | How the run ended (5% of quota) | 38 | 0 | 2 | Shown |
-| Needle Field | Radio gets news of a find to a hauler sooner than a trail | Time from spotted to a hauler knowing (2 s) | 37 | 0 | 3 | Shown |
+| First Light | Scouts that can tell haulers what they found beat haulers alone | How the run ended (5% of quota) | 40 | 0 | 0 | Shown |
+| Needle Field | Radio gets news of a find to a hauler sooner than a trail | Time from spotted to a hauler knowing (2 s) | 36 | 1 | 3 | Shown |
 | The Gap | Stubborn agents wait more than agents with a rule for who goes first | Agent time spent waiting (3 points) | 40 | 0 | 0 | Shown |
-| Running Dry | Radio gets the fleet onto the new deposits and does better than trails | How the run ended (5% of quota) | 32 | 1 | 7 | Shown |
-| Echo Canyon | With relay hops, news of far finds spreads and the fleet does better | How the run ended (5% of quota) | 28 | 6 | 6 | Shown |
-| Shifting Ground | By the end of the run, diggers have kept the short way open, where with no diggers it has closed | Share of the last third of the run open (5 points) | 39 | 1 | 0 | Shown (100% vs 0%) |
-| All Hands | Workers that each judge the rubble for themselves bring home more ore than workers that all answer the same radio call | How the run ended (5% of quota) | 39 | 0 | 1 | Shown (lost with 114 vs won at 7:02) |
+| Running Dry | Radio gets the fleet onto the new deposits and does better than trails | How the run ended (5% of quota) | 35 | 0 | 5 | Shown |
+| Echo Canyon | With relay hops, news of far finds spreads and the fleet does better | How the run ended (5% of quota) | 28 | 3 | 9 | Shown |
+| Shifting Ground | By the end of the run, diggers have kept the short way open, where with no diggers it has closed | Share of the last third of the run open (5 points) | 39 | 0 | 1 | Shown (100% vs 0%) |
+| All Hands | Workers that tell those nearby what they have just seen bring the ore home sooner than workers who each find out by walking up to it | How the run ended (5% of quota) | 35 | 2 | 3 | Shown (lost with 101 of 125 vs 84 of 125) |
+| Common Picture | One picture for the whole fleet, even one read only at base, does better than radio news passed between peers | How the run ended (5% of quota) | 27 | 3 | 10 | Shown (lost with 110 of 118 vs won at 2:45) |
 
 Free Play and Sandbox teach emergence on random maps. Their reports explain the idea but make no claim, since no single comparison stands for it.
 

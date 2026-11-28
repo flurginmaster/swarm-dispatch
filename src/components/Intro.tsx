@@ -31,8 +31,8 @@ const PATTERNS: { name: string; kind: string; what: string; where: string }[] = 
   {
     name: 'Late news',
     kind: 'Delay',
-    what: 'Agents act on what they last saw or heard. When news arrives late, haulers keep heading for ore that is gone and miss ore that has just surfaced.',
-    where: 'Needle Field, Running Dry, Echo Canyon',
+    what: 'Agents act on what they last saw or heard. When news arrives late, haulers keep heading for ore that is gone and miss ore that has just surfaced. A hauler that found the road blocked keeps going the long way round until it sees the road open again.',
+    where: 'Needle Field, Running Dry, Echo Canyon, Shifting Ground, Common Picture',
   },
   {
     name: 'Herding',
@@ -55,8 +55,8 @@ const PATTERNS: { name: string; kind: string; what: string; where: string }[] = 
   {
     name: 'All at once',
     kind: 'Synchrony',
-    what: 'Agents that react to the same signal by the same rule act together. On one shared radio call, every worker drops its load for every rockfall. When each judges what it meets for itself, the response grows with the job.',
-    where: 'All Hands, radio against silent',
+    what: 'Agents that react to the same condition by the same rule act together. When the road closes, every worker that reaches the face is cut off, and given long enough every one of them digs, crowding a face only a few can work. Thresholds that differ spread them out in time.',
+    where: 'All Hands, a closed road',
   },
   {
     name: 'Gridlock',
@@ -126,6 +126,39 @@ export function Intro({ current, onPlay, onClose }: Props) {
         </section>
 
         <section>
+          <h3>What an agent knows</h3>
+          <p className="section-lead">
+            Each agent keeps its own picture of the world, and acts on that alone. Nothing tells the whole fleet
+            anything at once: what one agent learns reaches another only through a signal.
+          </p>
+          <div className="ways">
+            <div>
+              <b>Before the run</b>
+              <p>
+                Where base is, and on some missions a survey of the rock and the ore. The mission says so when it
+                gives one.
+              </p>
+            </div>
+            <div>
+              <b>Its own eyes</b>
+              <p>
+                What it has seen itself: walls, ore, rubble, a road open or closed. This is how its picture mostly
+                changes. Ground it has not seen, and was not told of, looks open until it looks. Rubble comes and goes,
+                so rubble it has not seen for a while it stops counting on.
+              </p>
+            </div>
+            <div>
+              <b>Second-hand</b>
+              <p>
+                What another agent passed on, by a trail or the radio, including its map, or on Common Picture by the board. It is a snapshot of someone
+                else's past: it can be out of date by the time it arrives, so an agent's own eyes win over news of the
+                same age, and it doubts rubble it only heard of sooner than rubble it saw.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section>
           <h3>What shapes what a swarm does</h3>
           <p className="section-lead">
             What the group does comes from three things together: the environment, how the agents are built, and what
@@ -157,7 +190,8 @@ export function Intro({ current, onPlay, onClose }: Props) {
               <b>Signals</b>
               <p>
                 Something made to inform another agent: a scent trail on the ground, a radio call, a beacon relaying it.
-                A trail persists and radio is instant, but both exist only to carry news.
+                A trail persists and radio is instant, but both exist only to carry news, and the news is always
+                second-hand.
               </p>
             </div>
             <div>
@@ -172,6 +206,14 @@ export function Intro({ current, onPlay, onClose }: Props) {
               <p>
                 One agent's work changes the ground, and the changed ground prompts the next agent's work. No message is
                 sent: rubble left where the rock closes in is simply the next job.
+              </p>
+            </div>
+            <div>
+              <b>A shared picture</b>
+              <p>
+                A central store every agent writes to and reads from whenever it can reach it, like a board at base.
+                Everyone reads the same picture, but only as fresh as its last upload. Found in human and machine
+                systems, not in nature. Only in Common Picture.
               </p>
             </div>
           </div>

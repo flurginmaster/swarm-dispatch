@@ -12,7 +12,8 @@ The mission teaches stigmergy, so nothing in it is a signal:
 - **Diggers react only to rubble in sight, and to the lie of the land.** Under the default drop rule, **Clear out**, a digger takes rubble only where the hard rock closes in, carries it to the nearest open ground it knows of, and drops it there. It judges "closes in" and "open" from the hard rock within 4 cells, which it knows from the survey. Rubble does not count, so whether a spot is open never changes.
 - **Diggers keep off worn paths.** A hauler on its way somewhere wears the ground it walks a little, and the wear fades (half-life about 40 s). With "keep off worn paths" on, diggers will not drop rubble on worn ground. Nobody lays the path to inform anyone: it is a by-product of hauling. A hauler wandering with no route wears nothing, since it follows no way.
 - **Each hauler picks a deposit for itself.** With nothing to tell it where the others are going, it picks at random, nearer deposits more likely (`HAUL.pull`). On the way, ore it can see beats the deposit it picked (`HAUL.sight`). See [variation.md](variation.md).
-- **The fleet shares one map of rock and rubble, updated by what anyone sees.** Haulers plan around rubble they know of and take the long way when the canyon is cut. This is the same simplification as on every other mission.
+- **Each agent plans on its own map.** It starts with the hard rock from the survey and adds the rubble it sees itself, never what another agent has seen. A digger drops rubble only on ground it has seen itself. A hauler takes the long way only after walking into the canyon and finding it blocked, and keeps doing so until it sees the rubble gone. Until this change the fleet shared one map, as every mission then did, so the first agent to see a cave-in rerouted every hauler at once: a message nobody sent. On 11 runs (the mission's seed and 10 more) haulers took the long way 144 times on the shared map, all while the canyon was really cut; on their own maps they took it 651 times, each after seeing the rubble themselves, but only 68 of those while the canyon was really cut. The rest were on maps still showing rubble that diggers had since cleared. Road upkeep hardly changed; ore home fell about 8% at the defaults (238 to 220).
+- **Agents come to doubt rubble they have not seen for a while.** Rubble comes and goes, so an agent that has not seen a blocked cell for 90 s treats it as open again (`KNOW` in `src/sim/sim.ts`; see [world-models.md](world-models.md)). This is the agent's own judgment, not news: nothing is sent, and the mission stays free of signals. A hauler that took the long way round therefore comes back to look at the canyon now and then, instead of going the long way for the rest of the run. That won back what the own maps cost at the defaults (220 to 231 ore), and with 4 diggers (236 to 247). With no diggers, where the road really stays shut, the checks are wasted walks: 255 to 230.
 
 Where the stigmergy is: a digger works the thinnest cell of a pile, which is where other diggers have already dug; it heads for open ground with the least rubble in sight, so spoil heaps spread out instead of piling on one spot; and the haulers' worn path, made by work, steers where rubble may go. Cave-ins themselves are not anyone's work, so reacting to fresh cave-in rubble alone is not stigmergy.
 
@@ -59,51 +60,51 @@ The study changes one thing at a time. Each row is the mission's own seed plus 2
 
 | Change | Own seed: open, end | Open | End | Ore | Fell | Moved | Churn | Carry | Canyon: units / cells | Digger time: search / dig / carry / wait |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Defaults (6 diggers, Clear out)** | **100%, 100%** | **94%** | **96%** | **237.3** | **1204** | **1082** | **2%** | **9.5** | **140 / 16** | **63 / 8 / 28 / 2** |
-| 0 diggers | 14%, 0% | 42% | 8% | 258.8 | 866 | 0 | — | — | 800 / 80 | — |
-| 2 diggers | 56%, 29% | 64% | 34% | 264.9 | 999 | 515 | 1% | 9.6 | 461 / 48 | 48 / 11 / 40 / 1 |
-| 4 diggers | 68%, 28% | 84% | 72% | 260.0 | 1116 | 866 | 1% | 9.5 | 248 / 27 | 57 / 9 / 33 / 1 |
-| 8 diggers | 100%, 100% | 98% | 95% | 203.9 | 1244 | 1176 | 2% | 9.4 | 92 / 11 | 70 / 6 / 23 / 1 |
-| 10 diggers | 100%, 100% | 99% | 100% | 164.4 | 1263 | 1206 | 1% | 9.4 | 72 / 8 | 75 / 5 / 19 / 1 |
-| No cave-ins | 100%, 100% | 100% | 100% | 249.0 | 0 | 0 | — | — | 0 / 0 | — |
-| 2 cave-ins a minute | 100%, 100% | 100% | 99% | 247.4 | 817 | 748 | 0% | 9.7 | 71 / 8 | 74 / 5 / 20 / 1 |
-| 4 cave-ins a minute | 84%, 52% | 80% | 70% | 217.9 | 1472 | 1270 | 3% | 9.4 | 228 / 25 | 57 / 9 / 32 / 2 |
-| 6 cave-ins a minute | 24%, 0% | 43% | 16% | 171.9 | 1949 | 1502 | 4% | 9.5 | 470 / 50 | 49 / 10 / 38 / 3 |
-| 4 cave-ins a minute, 10 diggers | 100%, 100% | 98% | 97% | 161.8 | 1620 | 1555 | 3% | 9.4 | 106 / 12 | 67 / 6 / 24 / 2 |
-| Drop rule Heap | 92%, 85% | 82% | 65% | 218.5 | 869 | 1776 | 67% | 3.7 | 586 / 51 | 46 / 11 / 37 / 6 |
-| Drop rule Spread | 65%, 73% | 85% | 73% | 221.0 | 958 | 1753 | 59% | 4.2 | 455 / 43 | 54 / 11 / 32 / 3 |
-| Drop rule Carry off | 63%, 29% | 74% | 47% | 208.2 | 938 | 894 | 38% | 5.8 | 512 / 53 | 63 / 6 / 30 / 2 |
-| Diggers ignore worn paths | 100%, 100% | 93% | 90% | 235.0 | 1217 | 1086 | 0% | 9.5 | 131 / 15 | 63 / 8 / 28 / 2 |
-| Open means at most 2 rock cells around (`openRock: 2`) | 96%, 97% | 96% | 96% | 240.2 | 1237 | 1142 | 2% | 10.4 | 120 / 14 | 58 / 8 / 33 / 2 |
-| Open means at most 8 rock cells around (`openRock: 8`) | 98%, 100% | 99% | 99% | 244.3 | 1140 | 1023 | 1% | 8.0 | 265 / 20 | 69 / 7 / 22 / 2 |
-| Spoil no higher than any cell (`spoilHeap: 1`) | 100%, 100% | 89% | 81% | 230.7 | 1190 | 1132 | 15% | 9.0 | 226 / 25 | 60 / 8 / 30 / 2 |
-| Spoil up to 5 cells' worth (`spoilHeap: 5`) | 100%, 100% | 94% | 91% | 237.0 | 1204 | 1093 | 0% | 9.5 | 113 / 13 | 63 / 8 / 28 / 1 |
-| Vision 2 | 100%, 100% | 95% | 88% | 237.6 | 1201 | 1070 | 2% | 9.4 | 140 / 15 | 65 / 7 / 27 / 1 |
-| Vision 6 | 100%, 100% | 97% | 96% | 240.7 | 1193 | 1072 | 1% | 10.0 | 124 / 15 | 60 / 8 / 30 / 2 |
-| Capacity 2 | 100%, 100% | 81% | 69% | 218.7 | 1079 | 829 | 0% | 9.4 | 244 / 27 | 55 / 4 / 39 / 2 |
-| Capacity 8 | 100%, 100% | 96% | 96% | 241.8 | 1260 | 1202 | 2% | 9.6 | 74 / 9 | 72 / 10 / 17 / 1 |
-| Speed 3/4 ticks (hauler speed) | 93%, 80% | 96% | 95% | 242.1 | 1243 | 1163 | 2% | 9.4 | 105 / 12 | 69 / 6 / 24 / 1 |
-| Speed 6/8 ticks | 69%, 28% | 79% | 63% | 216.6 | 1112 | 871 | 1% | 9.6 | 243 / 27 | 54 / 9 / 35 / 2 |
-| Take the nearest cell (`pick: 'near'`) | 100%, 100% | 94% | 96% | 238.4 | 1218 | 1125 | 1% | 9.5 | 101 / 13 | 62 / 8 / 29 / 1 |
-| No memory of where it dug (`remember` off) | 100%, 100% | 58% | 26% | 191.8 | 1049 | 535 | 0% | 9.2 | 497 / 52 | 83 / 4 / 13 / 0 |
-| Heap, pile limit 20 | 73%, 47% | 82% | 61% | 217.6 | 859 | 1393 | 62% | 3.8 | 535 / 53 | 40 / 8 / 45 / 7 |
-| Heap, pile limit 80 | 95%, 100% | 83% | 68% | 218.9 | 892 | 1841 | 68% | 3.6 | 628 / 52 | 51 / 11 / 33 / 5 |
-| Spread, take any rubble (`pickDense: 0`) | 98%, 100% | 88% | 76% | 224.8 | 930 | 1923 | 64% | 4.1 | 439 / 43 | 48 / 12 / 37 / 3 |
-| Spread, take only thicker rubble (`pickDense: 24`) | 98%, 94% | 89% | 83% | 225.2 | 950 | 1396 | 49% | 4.3 | 466 / 43 | 64 / 9 / 24 / 3 |
-| Carry off, up to 60 steps | 55%, 29% | 75% | 53% | 208.4 | 916 | 849 | 39% | 5.8 | 520 / 53 | 58 / 6 / 34 / 2 |
+| **Defaults (6 diggers, Clear out)** | **100%, 100%** | **95%** | **97%** | **230.6** | **1221** | **1107** | **2%** | **9.5** | **135 / 15** | **62 / 8 / 28 / 2** |
+| 0 diggers | 47%, 0% | 42% | 4% | 230.3 | 845 | 0 | — | — | 792 / 79 | — |
+| 2 diggers | 43%, 0% | 59% | 15% | 229.7 | 981 | 481 | 0% | 9.6 | 473 / 49 | 52 / 10 / 37 / 1 |
+| 4 diggers | 43%, 0% | 83% | 67% | 247.0 | 1123 | 913 | 2% | 9.6 | 220 / 24 | 53 / 9 / 36 / 2 |
+| 8 diggers | 100%, 100% | 97% | 98% | 195.9 | 1239 | 1176 | 2% | 9.4 | 90 / 11 | 69 / 6 / 23 / 1 |
+| 10 diggers | 100%, 100% | 98% | 100% | 161.0 | 1289 | 1239 | 2% | 9.4 | 73 / 9 | 74 / 5 / 20 / 1 |
+| No cave-ins | 100%, 100% | 100% | 100% | 250.0 | 0 | 0 | — | — | 0 / 0 | — |
+| 2 cave-ins a minute | 100%, 100% | 99% | 98% | 243.1 | 831 | 768 | 1% | 9.5 | 69 / 8 | 74 / 5 / 20 / 1 |
+| 4 cave-ins a minute | 100%, 100% | 83% | 77% | 209.8 | 1473 | 1267 | 3% | 9.4 | 243 / 27 | 57 / 9 / 32 / 2 |
+| 6 cave-ins a minute | 36%, 0% | 51% | 25% | 156.9 | 1928 | 1483 | 4% | 9.4 | 475 / 50 | 50 / 10 / 38 / 2 |
+| 4 cave-ins a minute, 10 diggers | 100%, 100% | 98% | 99% | 155.3 | 1615 | 1565 | 3% | 9.3 | 99 / 12 | 67 / 7 / 25 / 2 |
+| Drop rule Heap | 95%, 84% | 81% | 71% | 201.0 | 903 | 1926 | 68% | 3.6 | 579 / 50 | 44 / 12 / 37 / 6 |
+| Drop rule Spread | 100%, 100% | 82% | 67% | 202.9 | 950 | 1708 | 58% | 4.2 | 458 / 43 | 55 / 11 / 31 / 3 |
+| Drop rule Carry off | 83%, 100% | 75% | 52% | 191.2 | 959 | 970 | 41% | 5.7 | 508 / 52 | 59 / 6 / 33 / 2 |
+| Diggers ignore worn paths | 100%, 100% | 96% | 94% | 230.4 | 1221 | 1110 | 1% | 9.5 | 114 / 13 | 62 / 8 / 28 / 2 |
+| Open means at most 2 rock cells around (`openRock: 2`) | 96%, 100% | 98% | 98% | 232.6 | 1220 | 1133 | 3% | 10.4 | 115 / 14 | 58 / 8 / 33 / 2 |
+| Open means at most 8 rock cells around (`openRock: 8`) | 100%, 100% | 99% | 99% | 235.7 | 1147 | 1021 | 1% | 7.9 | 283 / 20 | 69 / 7 / 22 / 2 |
+| Spoil no higher than any cell (`spoilHeap: 1`) | 100%, 100% | 93% | 82% | 223.8 | 1187 | 1144 | 15% | 9.0 | 208 / 23 | 59 / 8 / 31 / 2 |
+| Spoil up to 5 cells' worth (`spoilHeap: 5`) | 100%, 100% | 91% | 84% | 225.0 | 1224 | 1084 | 1% | 9.6 | 142 / 16 | 63 / 8 / 28 / 2 |
+| Vision 2 | 90%, 78% | 90% | 80% | 223.2 | 1174 | 1035 | 2% | 9.3 | 154 / 17 | 67 / 7 / 26 / 1 |
+| Vision 6 | 100%, 100% | 97% | 94% | 234.0 | 1190 | 1046 | 0% | 10.0 | 141 / 17 | 61 / 7 / 30 / 2 |
+| Capacity 2 | 79%, 100% | 82% | 70% | 205.0 | 1085 | 818 | 1% | 9.5 | 264 / 29 | 54 / 4 / 40 / 2 |
+| Capacity 8 | 100%, 100% | 100% | 99% | 241.7 | 1268 | 1221 | 3% | 9.6 | 80 / 9 | 72 / 10 / 17 / 1 |
+| Speed 3/4 ticks (hauler speed) | 100%, 100% | 94% | 90% | 232.1 | 1229 | 1131 | 2% | 9.4 | 118 / 13 | 70 / 6 / 23 / 1 |
+| Speed 6/8 ticks | 44%, 0% | 79% | 65% | 203.3 | 1086 | 839 | 1% | 9.6 | 247 / 27 | 55 / 9 / 35 / 2 |
+| Take the nearest cell (`pick: 'near'`) | 100%, 100% | 96% | 91% | 234.6 | 1204 | 1079 | 1% | 9.5 | 136 / 17 | 64 / 7 / 27 / 1 |
+| No memory of where it dug (`remember` off) | 30%, 46% | 51% | 23% | 164.0 | 1009 | 516 | 1% | 9.2 | 484 / 51 | 84 / 4 / 12 / 0 |
+| Heap, pile limit 20 | 20%, 0% | 78% | 57% | 195.9 | 880 | 1541 | 64% | 3.8 | 539 / 53 | 38 / 9 / 47 / 6 |
+| Heap, pile limit 80 | 96%, 87% | 87% | 78% | 208.8 | 893 | 1937 | 69% | 3.6 | 646 / 52 | 49 / 12 / 32 / 6 |
+| Spread, take any rubble (`pickDense: 0`) | 100%, 100% | 91% | 84% | 218.7 | 924 | 2006 | 66% | 4.1 | 427 / 41 | 47 / 12 / 38 / 3 |
+| Spread, take only thicker rubble (`pickDense: 24`) | 100%, 100% | 81% | 63% | 198.3 | 969 | 1463 | 51% | 4.3 | 487 / 45 | 63 / 10 / 25 / 2 |
+| Carry off, up to 60 steps | 96%, 89% | 73% | 57% | 187.3 | 951 | 893 | 38% | 5.8 | 517 / 53 | 57 / 6 / 35 / 2 |
 
 `clearMax` at 30 or 120 steps changes nothing: a Clear-out digger always reaches the open ground it heads for well within 30 steps.
 
-Read differences under about 5 points as noise. One run on one seed varies far more: with 4 diggers the mission's own seed has the road open 28% of the last third, against 72% on average.
+Read differences under about 5 points as noise. The table was last rerun when agents began to doubt rubble they had not seen for 90 s (above). Against the run before it: the defaults end 97% open (was 94%) and bring home 231 ore (220); 2 diggers end 15% open (26%) and 4 diggers 67% (77%), within the noise of those rows; no diggers bring home 230 (255). Before that, it was rerun after each agent got its own map (`ownMaps`, see above), so a hauler learns of rubble only by seeing it. Against the shared map, keeping the road open moved little: the defaults end 94% open (was 97%), 2 diggers 26% (34%), 4 diggers 77% (72%), and the swings run both ways. Ore fell in every row with diggers and cave-ins, by 10 to 41 units (most by 15 to 25), because haulers keep taking the long way round on maps that still show rubble diggers have cleared: the defaults bring home 220 (was 238), 8 diggers 186 (204), 10 diggers 153 (164). With no diggers, when the canyon stays closed and a stale map is seldom wrong, ore barely moved (255, was 259). It was rerun once more when diggers stopped dropping on ground only another agent had seen (every mission now plans on per-agent maps; see [world-models.md](world-models.md)). Every Clear-out row came out exactly the same, since a Clear-out digger drops only on open ground it has walked to. The older drop rules, which drop 2 to 4 cells away, moved by up to 11 points either way (Spread now ends 79% open, was 68%; Carry off up to 60 steps 39%, was 49%), which is about their usual noise. One run on one seed varies far more than any of this: with 2 diggers the mission's own seed has the road open 0% of the last third, against 15% on average.
 
 ## What it shows
 
-1. **Left alone, the canyon closes for good; a big enough crew holds it open indefinitely.** With no diggers the short way is open 8% of the last 4 minutes. Six diggers hold it open 96% of that time. In an earlier 32-minute test (2 cave-ins a minute, before the deposits were enlarged), six Clear-out diggers still held the road about 90% open in the last 4 minutes, while six heaping diggers had fallen to 9%: heaping only slowed the canyon filling.
-2. **There is a crew size below which the road fails slowly, and a cave-in rate above which it fails fast.** At 3 cave-ins a minute, 2 diggers keep the road open 34% of the last third and 4 diggers 72%. At 6 cave-ins a minute even 6 diggers fall behind (16%). Ten diggers hold 4 cave-ins a minute.
-3. **Keeping the road open and delivering ore are different goals.** Each digger takes a hauler's place, and the long way round still works. No diggers bring home 259 ore, the defaults 237, 4 diggers 260, 10 diggers 164. The colony is not starved by a closed road, only slowed. Stigmergy buys upkeep, not throughput.
-4. **Carrying rubble out wins by not moving it twice.** Clear out moves less rubble than Heap (1082 units against 1776) but only 2% of it twice, against 67%, and leaves a quarter as much in the canyon. Heaping is quicker work, but rubble heaped beside the road is still in the canyon.
-5. **Memory and load matter most.** A digger that forgets where it dug cannot find its way back from the spoil chambers: the road ends 26% open. Capacity 2 (69%) and slow diggers (63%) hurt; vision and openness thresholds barely matter.
-6. **Spoil needs room.** If spoil may pile no higher than any cell, the chambers' open middles fill and the road ends 81% open, with churn up to 15% as overflow lands in tight ground and is moved again.
+1. **Left alone, the canyon closes for good; a big enough crew holds it open indefinitely.** With no diggers the short way is open 4% of the last 4 minutes. Six diggers hold it open 97% of that time. In an earlier 32-minute test (2 cave-ins a minute, before the deposits were enlarged), six Clear-out diggers still held the road about 90% open in the last 4 minutes, while six heaping diggers had fallen to 9%: heaping only slowed the canyon filling.
+2. **There is a crew size below which the road fails slowly, and a cave-in rate above which it fails fast.** At 3 cave-ins a minute, 2 diggers keep the road open 15% of the last third and 4 diggers 67%. At 6 cave-ins a minute even 6 diggers fall behind (25%). Ten diggers hold 4 cave-ins a minute.
+3. **Keeping the road open and delivering ore are different goals.** Each digger takes a hauler's place, and the long way round still works. No diggers bring home 230 ore, the defaults 231, 4 diggers 247, 10 diggers 161. The colony is not starved by a closed road, only slowed. And a road reopened does a hauler no good until it finds out: one that found the canyon blocked goes the long way until it comes to doubt the rubble and looks again. Stigmergy buys upkeep, not throughput.
+4. **Carrying rubble out wins by not moving it twice.** Clear out moves less rubble than Heap (1107 units against 1926) but only 2% of it twice, against 68%, and leaves under a quarter as much in the canyon. Heaping is quicker work, but rubble heaped beside the road is still in the canyon.
+5. **Memory and load matter most.** A digger that forgets where it dug cannot find its way back from the spoil chambers: the road ends 23% open. Capacity 2 (70%) and slow diggers (65%) hurt; vision and openness thresholds barely matter.
+6. **Spoil needs room.** If spoil may pile no higher than any cell, the chambers' open middles fill and the road ends 82% open, with churn up to 15% as overflow lands in tight ground and is moved again.
 
 ## The canyon as a stock and flows
 
@@ -117,15 +118,15 @@ So the report measures the crew's **clearing capacity** as the average outflow o
 
 | Crew, cave-ins | Capacity | Inflow | Capacity ÷ inflow | Road open, last third |
 | --- | --- | --- | --- | --- |
-| 2 diggers, 3/min | 42/min | 78/min | 0.54 | 54% |
-| 4 diggers, 3/min | 79/min | 89/min | 0.90 | 69% |
-| **6 diggers, 3/min (defaults)** | **95/min** | **92/min** | **1.04** | **96%** |
-| 8 diggers, 3/min | 115/min | 95/min | 1.18 | 100% |
-| 6 diggers, 4/min | 107/min | 119/min | 0.91 | 63% |
-| 6 diggers, 6/min | 117/min | 154/min | 0.77 | 10% |
-| 10 diggers, 4/min | 151/min | 126/min | 1.20 | 90% |
+| 2 diggers, 3/min | 42/min | 75/min | 0.56 | 33% |
+| 4 diggers, 3/min | 78/min | 87/min | 0.91 | 76% |
+| **6 diggers, 3/min (defaults)** | **102/min** | **93/min** | **1.10** | **97%** |
+| 8 diggers, 3/min | 113/min | 95/min | 1.18 | 100% |
+| 6 diggers, 4/min | 114/min | 118/min | 0.97 | 82% |
+| 6 diggers, 6/min | 113/min | 150/min | 0.76 | 10% |
+| 10 diggers, 4/min | 155/min | 131/min | 1.19 | 93% |
 
-A ratio of 1.0 or more held the road open 90% of the last third or better; around 0.9 held it about two-thirds of the time; well below 1 lost it. Each digger clears about 15 to 20 units a minute. The 2-digger row is noisy at 12 seeds (the main study, at 21 seeds, has it at 34%).
+A ratio of 1.1 or more held the road open 93% of the last third or better; around 0.9 to 1.0 held it most of the time, but not all; well below 1 lost it. Each digger clears about 15 to 20 units a minute. The 2- and 4-digger rows are noisy at 12 seeds (the main study, at 21 seeds, has them at 15% and 67%). These figures were last rerun when agents began to doubt rubble they had not seen for 90 s. Just before that, the 2- and 4-digger rows read 18% and 89%; before each agent got its own map, 54% and 69%. The main study moved far less over the same change (34% to 26%, and 72% to 77%), so most of that swing is the small sample.
 
 ## Back and forth between two piles
 

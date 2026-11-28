@@ -8,5 +8,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // The simulation tests run whole missions; GitHub's runners are several times slower than a desktop.
+    testTimeout: 30_000,
   },
 });

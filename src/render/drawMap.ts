@@ -195,6 +195,19 @@ export function drawMap(
     cx.fillText('BASE', (b.x + 0.5) * c, (b.y + 0.5) * c + c * 0.15);
   }
 
+  // The board's live link (Common Picture): how far from base an agent can reach the board.
+  if (s.level.board && s.cfg.board === 'live') {
+    cx.strokeStyle = P.radio;
+    cx.globalAlpha = 0.4;
+    cx.lineWidth = 1;
+    cx.setLineDash([4, 4]);
+    cx.beginPath();
+    cx.arc((b.x + 0.5) * c, (b.y + 0.5) * c, s.level.board.reach * c, 0, TAU);
+    cx.stroke();
+    cx.setLineDash([]);
+    cx.globalAlpha = 1;
+  }
+
   // Deposits the fleet has seen.
   for (const d of s.deposits) {
     if (!d.seen) continue;
