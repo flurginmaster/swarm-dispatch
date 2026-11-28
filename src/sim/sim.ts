@@ -150,6 +150,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       rand,
       counters: Object.fromEntries(ROLE_LIST.map((d) => [d.role, 0])) as Record<Role, number>,
       series: [0],
+      announced: new Set(),
+      warned: new Map(),
     },
   ];
   // Fleets besides the player's: their own base, rules and dice.
@@ -171,6 +173,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       rand: mulberry32((seed ^ Math.imul(0x9e3779b9, k)) >>> 0),
       counters: Object.fromEntries(ROLE_LIST.map((d) => [d.role, 0])) as Record<Role, number>,
       series: [0],
+      announced: new Set(),
+      warned: new Map(),
     });
   });
   const s: Sim = {
@@ -220,6 +224,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     rivalSeenCount: 0,
     shown: new Uint8Array(grid.size),
     shownCount: 0,
+    raidNoted: -Infinity,
     rivalBase: level.rival ? { x: level.rival.base[0], y: level.rival.base[1] } : null,
     rivalDelivered: 0,
     spilled: 0,
@@ -361,8 +366,8 @@ function digActivityOf(a: Agent): DigActivity {
   return 'search';
 }
 
-function note(s: Sim, who: string, text: string, kind: LogKind) {
-  s.log.push({ t: s.tick, who, text, kind });
+function note(s: Sim, who: string, text: string, kind: LogKind, fleet = 0) {
+  s.log.push({ t: s.tick, who, text, kind, fleet });
   if (s.log.length > 80) s.log.shift();
   s.logV++;
 }
@@ -690,15 +695,22 @@ function senseSites(s: Sim, a: Agent) {
     // Radio news goes out the moment an agent sees something new; repeats happen in step().
     if (cfgOf(s, a).comm === 'radio' && (!before || !before.first || before.has !== has)) {
       const heard = broadcast(s, a, d, rep, 0);
-      if (has && !d.announced && !a.fleet) {
-        d.announced = true;
-        if (!heard) s.unheard++;
+      // Each fleet's first report of each deposit goes in the log. The player's fleet's also counts
+      // finds nobody heard, for the debrief.
+      const first = a.fleet ? !fleetOf(s, a).announced.has(d.id) : !d.announced;
+      if (has && first) {
+        if (a.fleet) fleetOf(s, a).announced.add(d.id);
+        else {
+          d.announced = true;
+          if (!heard) s.unheard++;
+        }
         note(
           s, agentLabel(a),
           heard
             ? `radioed ${d.amt} ore at (${d.x},${d.y}). ${heard} in range heard it`
             : `found ${d.amt} ore at (${d.x},${d.y}), but nobody was in radio range`,
           a.role === 'hauler' ? 'h' : a.role === 'beacon' ? 'b' : 's',
+          a.fleet,
         );
       }
     }
@@ -709,7 +721,7 @@ function senseSites(s: Sim, a: Agent) {
     ) {
       a.state = 'recruit';
       rep.walked = s.tick;
-      note(s, agentLabel(a), `found ${d.amt} ore at (${d.x},${d.y}), taking it to the board`, 's');
+      note(s, agentLabel(a), `found ${d.amt} ore at (${d.x},${d.y}), taking it to the board`, 's', a.fleet);
     }
     // On trails, a scout that spots ore goes to it first, so the trail it lays starts at the ore.
     if (
@@ -1920,10 +1932,24 @@ export const RIVAL = {
 function warnRivals(s: Sim, a: Agent, id: number) {
   if (cfgOf(s, a).comm !== 'radio') return;
   const r2 = cfgOf(s, a).range * cfgOf(s, a).range;
+  let heard = 0;
   for (const b of s.agents)
-    if (b !== a && b.fleet === a.fleet && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2 && (b.rivals.get(id) ?? -Infinity) < s.tick) b.rivals.set(id, s.tick);
-  fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick });
+    if (b !== a && b.fleet === a.fleet && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2) {
+      heard++;
+      if ((b.rivals.get(id) ?? -Infinity) < s.tick) b.rivals.set(id, s.tick);
+    }
+  const f = fleetOf(s, a);
+  f.pings.push({ x: a.x, y: a.y, t: s.tick });
+  // The log keeps one warning per deposit every so often, not every repeat.
+  if (s.tick - (f.warned.get(id) ?? -Infinity) >= WARN_LOG_TICKS) {
+    f.warned.set(id, s.tick);
+    const d = s.deposits.find((e) => e.id === id);
+    if (d) note(s, agentLabel(a), `radioed: rivals at (${d.x},${d.y}). ${heard} in range heard it`, 'w', a.fleet);
+  }
 }
+
+/** How often the chatter log repeats a fleet's warning of rivals at one deposit. */
+const WARN_LOG_TICKS = 20 * TPS;
 
 /**
  * One rival agent, at its own base. The rival surveyed the field before the run, so it starts out
@@ -2016,6 +2042,7 @@ function actRival(s: Sim, a: Agent) {
       if (!d.amt) {
         s.trace.deposits[d.id - 1].emptied = s.tick;
         moment(s, 'emptied', `The deposit at (${d.x},${d.y}) ran out`);
+        note(s, 'RIVAL', `took the last ore at (${d.x},${d.y})`, 'r');
       }
       a.state = 'return';
     } else {
@@ -2079,6 +2106,11 @@ function actRaider(s: Sim, a: Agent) {
     s.spilled += prey.carry;
     s.raids++;
     if (s.raids === 1) moment(s, 'raid', `A rival raider knocked the load out of ${agentLabel(prey)}`);
+    // The log keeps one raid every so often, with the running total, not every one.
+    if (s.tick - s.raidNoted >= WARN_LOG_TICKS / 2) {
+      s.raidNoted = s.tick;
+      note(s, 'RIVAL', `a raider knocked ${prey.carry} ore out of ${agentLabel(prey)} (${s.raids} raid${s.raids === 1 ? '' : 's'} so far, ${s.spilled} ore lost)`, 'r');
+    }
     // The hauler knows where it lost its load: near the deposit it was carrying from.
     if (prey.mem) {
       prey.rivals.set(prey.mem.id, s.tick);
@@ -2166,7 +2198,7 @@ function actScout(s: Sim, a: Agent) {
     a.state = 'recruit';
     lay(s, a, a.x, a.y, 2.5);
     moment(s, 'trail', `${agentLabel(a)} started a trail home from (${d.x},${d.y})`);
-    note(s, agentLabel(a), `reached ${d.amt} ore at (${d.x},${d.y}), walking it home as a trail`, 's');
+    note(s, agentLabel(a), `reached ${d.amt} ore at (${d.x},${d.y}), walking it home as a trail`, 's', a.fleet);
     return;
   }
   wander(s, a, outlook(s, a));
@@ -2273,7 +2305,7 @@ function plant(s: Sim, a: Agent) {
   a.cd = RADIO_REPEAT;
   const i = s.grid.idx(a.x, a.y);
   if (s.occ[i] === a.id) s.occ[i] = 0;
-  note(s, agentLabel(a), `planted at (${a.x},${a.y})`, 'b');
+  note(s, agentLabel(a), `planted at (${a.x},${a.y})`, 'b', a.fleet);
   moment(s, 'planted', `${agentLabel(a)} planted at (${a.x},${a.y})`);
 }
 
