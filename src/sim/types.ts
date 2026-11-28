@@ -19,7 +19,8 @@ export type Policy = 0 | 1 | 2;
 export type AgentState = 'explore' | 'verify' | 'recruit' | 'seek' | 'mining' | 'return' | 'deploy' | 'planted' | 'forage' | 'dig' | 'dump';
 /** 'done' ends an experiment: it runs until the storm, with nothing to win or lose. */
 export type Outcome = 'win' | 'lose' | 'done' | null;
-export type LogKind = 's' | 'h' | 'w' | 'g' | 'b' | 'd';
+/** Who a log line is from: scout, hauler, beacon, digger, a warning, good news, or the rival fleet. */
+export type LogKind = 's' | 'h' | 'w' | 'g' | 'b' | 'd' | 'r';
 
 /** How many of each non-filler agent type to field. The filler type (haulers) takes the rest of the budget. */
 export type Crew = Partial<Record<Role, number>>;
@@ -300,6 +301,9 @@ export interface Fleet {
   counters: Record<Role, number>;
   /** Ore delivered, sampled every TRACE_EVERY ticks, for the report. */
   series: number[];
+  /** For the chatter log only: deposits its radio has announced, and when it last logged a warning of rivals at each. */
+  announced: Set<number>;
+  warned: Map<number, number>;
 }
 
 /** A fleet beyond the player's on a mission with several: its name, base and the rules it starts on. */
@@ -315,6 +319,8 @@ export interface LogEntry {
   who: string;
   text: string;
   kind: LogKind;
+  /** The fleet whose agent sent it (0, the player's, for system lines). */
+  fleet: number;
 }
 
 export interface Point {
@@ -590,6 +596,8 @@ export interface Sim {
   /** Ore knocked out of the player's haulers by raiders and lost, how many times, and how often a rival shoved past. */
   spilled: number;
   raids: number;
+  /** When the chatter log last noted a raid, so it notes one every so often. Log only. */
+  raidNoted: number;
   shoves: number;
   /** The base of the agent acting now, which its routes home lead to. */
   home: Point;

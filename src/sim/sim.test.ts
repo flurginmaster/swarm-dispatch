@@ -906,10 +906,32 @@ describe('Shuffle right of way', () => {
   }, 60_000);
 });
 
+/** Every line a run logs, past the log's own limit. */
+function allLog(s: Sim) {
+  const out: Sim['log'] = [];
+  let seen = 0;
+  while (!s.over) {
+    step(s);
+    if (s.logV !== seen) {
+      out.push(...s.log.slice(-(s.logV - seen)));
+      seen = s.logV;
+    }
+  }
+  return out;
+}
+
 describe('Contested Ground', () => {
   const i = at('contested-ground');
   const level = LEVELS[i];
   const run = (patch: Partial<Config>, seed = levelSeed(i)) => runToEnd(createSim(level, withDefaults(level, patch), seed));
+
+  it("logs what the rival does, and the player's radio warnings of it", () => {
+    const s = createSim(level, withDefaults(level, { rival: 'hostile', comm: 'radio' }), levelSeed(i));
+    const log = allLog(s);
+    expect(log.some((e) => e.who === 'RIVAL' && e.kind === 'r' && /knocked \d+ ore out of H\d+ \(\d+ raids? so far, \d+ ore lost\)/.test(e.text))).toBe(true);
+    expect(log.some((e) => e.who === 'RIVAL' && /took the last ore/.test(e.text))).toBe(true);
+    expect(log.some((e) => /radioed: rivals at/.test(e.text) && e.fleet === 0)).toBe(true);
+  });
 
   it('fields raiders only against a hostile rival, and only a hostile rival raids or a passive one shoves no one', () => {
     for (const rival of ['passive', 'pushy', 'hostile'] as const) {
@@ -957,6 +979,12 @@ describe('Fleets', () => {
   const level = LEVELS[i];
   const two = (a: Partial<Config>, b: Partial<Config>, seed = levelSeed(i)) =>
     createSim(level, [withDefaults(level, { ...fleetDefaults(level, 0), ...a }), withDefaults(level, { ...fleetDefaults(level, 1), ...b })], seed);
+
+  it("logs every fleet's chatter, each under its own agents' labels", () => {
+    const log = allLog(two({ comm: 'trails' }, { comm: 'radio' }));
+    expect(log.some((e) => e.fleet === 0 && /walking it home as a trail/.test(e.text) && !e.who.includes('·'))).toBe(true);
+    expect(log.some((e) => e.fleet === 1 && /radioed \d+ ore/.test(e.text) && e.who.startsWith('B·'))).toBe(true);
+  });
 
   it('fields each fleet by its own rules, from its own base', () => {
     const s = two({ comm: 'trails' }, { comm: 'radio' });

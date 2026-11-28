@@ -340,7 +340,7 @@ input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 
 /* Log */
 .logbox ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font: 400 12.5px/1.5 var(--font-mono); max-height: 176px; overflow-y: auto; }
-.logbox li { display: grid; grid-template-columns: 42px 34px 1fr; gap: 6px; }
+.logbox li { display: grid; grid-template-columns: 42px 48px 1fr; gap: 6px; }
 .logbox time { color: var(--mute); }
 .logbox .s { color: var(--scout); font-weight: 500; }
 .logbox .h { color: var(--hauler); font-weight: 500; }
@@ -388,3 +388,6 @@ input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 .fleet-stat.fleet-b .stat-label { color: var(--fleet-b); }
 .chart .fleet-series { fill: none; stroke: var(--fleet-b); stroke-width: 2; }
 .legend-row .fleet-key { width: 16px; height: 0 !important; border-radius: 0; border-top: 2px solid var(--fleet-b); vertical-align: 3px !important; }
+.logbox .r { color: var(--danger); font-weight: 600; }
+.logbox .fb { color: var(--fleet-b); font-weight: 500; }
+.logbox li.rival span { color: var(--danger); }
