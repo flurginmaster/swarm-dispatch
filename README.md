@@ -85,6 +85,19 @@ npx vitest run --config studies/vitest.config.ts studies/picture.study.ts  # Com
 npm run study:switching  # All Hands: threshold, spread, gap and radio across seeds (GRID=spread,gap,threshold,radio,both,fair)
 ```
 
+## Shipping changes
+
+Work on a branch, commit, then:
+
+```
+npm run ship                  # test and build locally, push, open a PR (or update it), label it automerge
+npm run ship -- --watch       # the same, then wait for CI and report
+npm run ship -- --no-merge    # open the PR but leave the merge to you
+npm run ship -- --skip-checks # skip the local test and build
+```
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm test` and `npm run build` on every pull request and every push to main. When a pull request carries the `automerge` label and both pass, CI squash-merges it and deletes the branch. To stop a merge, remove the label before CI finishes. The repository is private on GitHub's free plan, so GitHub's own auto-merge and branch protection are not available; nothing stops a direct push to main or a manual merge of a failing PR.
+
 ## Project layout
 
 ```
