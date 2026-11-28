@@ -259,7 +259,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
   const quota = sim.quota > 0;
   const otherMax = Math.max(0, ...others.map((r) => r.delivered));
   const rival = sim.rivalBase ? sim.trace.rival : null;
-  const yMax = Math.max(sim.quota, player(sim).delivered, otherMax, sim.rivalDelivered, 1) * 1.08;
+  const yMax = Math.max(sim.quota, ...sim.fleets.map((f) => f.delivered), otherMax, sim.rivalDelivered, 1) * 1.08;
   const x = (t: number) => PAD.l + (t / sim.limit) * (CW - PAD.l - PAD.r);
   const y = (v: number) => CH - PAD.b - (v / yMax) * (CH - PAD.t - PAD.b);
   const line = (vals: number[], end: number) =>
@@ -312,6 +312,9 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
           <polyline key={k} className="ghost" points={line(r.series, r.tick)} />
         ))}
         {rival && <polyline className="rival-series" points={line(rival, sim.tick)} />}
+        {sim.fleets.slice(1).map((f) => (
+          <polyline key={f.id} className="fleet-series" points={line(f.series, sim.tick)} />
+        ))}
         <polyline className="series" points={pts} />
         <circle className="series-end" cx={x(sim.tick)} cy={y(player(sim).delivered)} r={4} />
         {/* Key moments, as ticks on a lane under the axis. */}
@@ -327,6 +330,9 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
       <ul className="legend-row">
         <li><i className="s1" /> this run</li>
         {rival && <li><i className="rival-key" /> the rival fleet's ore</li>}
+        {sim.fleets.slice(1).map((f) => (
+          <li key={f.id}><i className="fleet-key" /> {f.name}'s ore</li>
+        ))}
         <li><i className="ghost-key" /> your rules on new dice{sim.level.random ? ' and new maps' : ''}{others.length ? ` (${others.length})` : ', running…'}</li>
       </ul>
       {others.length > 0 && (

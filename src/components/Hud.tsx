@@ -1,4 +1,4 @@
-import { TPS, routeOpen, stats, player } from '../sim';
+import { TPS, fleetLetter, routeOpen, stats, player } from '../sim';
 import type { Sim } from '../sim';
 import { formatTicks, pct } from '../game/format';
 
@@ -9,8 +9,22 @@ export function Hud({ sim }: { sim: Sim }) {
   const deadlocked = sim.stuck >= 2;
   const route = sim.level.route;
   const last = sim.trace.route[sim.trace.route.length - 1];
+  const total = sim.fleets.reduce((n, f) => n + f.delivered, 0);
   return (
     <div className="hud">
+      {sim.fleets.length > 1 &&
+        sim.fleets.map((f) => (
+          <div key={f.id} className={`stat fleet-stat${f.id ? ' fleet-b' : ''}`}>
+            <span className="stat-label">{fleetLetter(f.id)}: {f.name}</span>
+            <output>
+              {f.delivered} <small>{total ? Math.round((f.delivered / total) * 100) : 0}% of all ore</small>
+            </output>
+            <div className="bar" aria-hidden="true">
+              <i style={{ width: `${total ? (f.delivered / total) * 100 : 0}%` }} />
+            </div>
+          </div>
+        ))}
+      {sim.fleets.length === 1 && (
       <div className="stat">
         <span className="stat-label">Ore delivered</span>
         {sim.quota > 0 ? (
@@ -26,6 +40,7 @@ export function Hud({ sim }: { sim: Sim }) {
           <output>{player(sim).delivered}</output>
         )}
       </div>
+      )}
       {route && last !== undefined && (
         <div className={`stat${last > route.open ? ' warn' : ''}`}>
           <span className="stat-label">Short way</span>

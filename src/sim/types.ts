@@ -289,10 +289,23 @@ export interface Fleet {
   pings: Ping[];
   /** Its board, on missions that offer one. */
   picture: Picture | null;
-  /** Ground its agents have seen, for drawing only. */
+  /** Ground its agents have seen, and how many cells, for drawing only. */
   seen: Uint8Array;
+  seenCount: number;
   /** Its dice. Fleet 0 shares the world's stream, so a mission with one fleet plays as it always has. */
   rand: () => number;
+  /** How many of each type it has fielded, for labels such as H3. */
+  counters: Record<Role, number>;
+  /** Ore delivered, sampled every TRACE_EVERY ticks, for the report. */
+  series: number[];
+}
+
+/** A fleet beyond the player's on a mission with several: its name, base and the rules it starts on. */
+export interface FleetSpec {
+  name: string;
+  base: [number, number];
+  /** Laid over the mission's defaults. */
+  defaults?: Partial<Settings>;
 }
 
 export interface LogEntry {
@@ -411,6 +424,11 @@ export interface Level {
   radioCost?: number;
   /** Rockfalls: groups of cells across the road that come down at once, drawn afresh for each run. */
   rockfalls?: Rockfalls;
+  /**
+   * Fleets besides the player's, each with its own base and rules the player can set (fleet B, C...). The
+   * player's fleet (A) works from the base the map sets. See docs/competing-fleets-plan.md.
+   */
+  fleets?: FleetSpec[];
   /** A rival fleet (Contested Ground): its base, how many harvesters it fields, and how many raiders when hostile. */
   rival?: { base: [number, number]; harvesters: number; raiders: number };
   /** A board at base (Common Picture): how far a live link reaches from base, in cells, and the fleet slots it costs. */
@@ -570,7 +588,6 @@ export interface Sim {
   limit: number;
   quota: number;
   nextId: number;
-  counters: Record<Role, number>;
   events: DepositEvent[];
   /** True distance from base. Map building and tests only; agents never read it. */
   distBase: Int16Array;

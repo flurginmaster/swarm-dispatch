@@ -110,6 +110,23 @@ export function AgentLegend({ sim }: { sim: Sim }) {
   if (sim.level.board)
     map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeDasharray="3 2" /></Icon>, label: 'Live link reach (Common Picture)' });
 
+  const fleets: Item[] =
+    sim.fleets.length > 1
+      ? sim.fleets.map((f) => ({
+          icon: f.id ? (
+            <Icon>
+              <circle cx="8" cy="8" r="4" fill="var(--hauler)" />
+              <circle cx="8" cy="8" r="7" fill="none" stroke="var(--fleet-b)" strokeWidth="1.5" />
+            </Icon>
+          ) : (
+            <Icon>{dot('var(--hauler)')}</Icon>
+          ),
+          label: f.id
+            ? `${f.name}: the same marks, ringed in green; its base, trails and radio rings are green`
+            : `${f.name} (A): the marks above, as on every mission`,
+        }))
+      : [];
+
   const group = (title: string, items: Item[]) =>
     items.length > 0 && (
       <div className="legend-group">
@@ -133,6 +150,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       <div className="legend-groups">
         {group('Your fleet', yours)}
         {group('The rival fleet', rivals)}
+        {group('The fleets', fleets)}
         {group('The map', map)}
       </div>
       <p className="note">Zoomed far out, every agent is a small square in its color. A red square is a rival, or one of yours blocked for a while.</p>

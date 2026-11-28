@@ -30,7 +30,7 @@ function hash(nums: number[]): string {
 function fingerprint(s: Sim): string {
   const agents = [...s.agents, ...s.rivals].flatMap((a) => [a.id, a.x, a.y, a.carry, a.load, a.blocked, a.cd]);
   const deposits = s.deposits.flatMap((d) => [d.id, d.amt]);
-  const totals = [s.tick, player(s).delivered, s.rivalDelivered, s.spilled, s.raids, s.shoves, s.detours, s.waitTicks, s.agentTicks, s.peakStuck];
+  const totals = [s.tick, player(s).delivered, s.rivalDelivered, s.spilled, s.raids, s.shoves, s.detours, s.waitTicks, s.agentTicks, s.peakStuck, ...s.fleets.slice(1).map((f) => f.delivered)];
   return `${s.over}:${s.tick}:${player(s).delivered}:${hash(totals)}:${hash(agents)}:${hash(deposits)}:${hash(s.trace.delivered)}`;
 }
 

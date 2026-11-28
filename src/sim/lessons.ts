@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { createSim, routeOpen, runToEnd, stats, withDefaults, player } from './sim';
+import { createSim, routeOpen, runToEnd, stats, withDefaults, player, otherFleets } from './sim';
 import type { Settings, Sim } from './types';
 
 /**
@@ -154,6 +154,13 @@ export const LESSONS: Record<string, Lesson> = {
       'No agent has a plan or sees the whole map. What the fleet does, where it searches, which deposits it works, where traffic builds, comes from simple rules each agent follows on its own. That is emergence.',
     claim: '',
   },
+  'two-fleets': {
+    concept: 'Competing approaches',
+    idea:
+      'Two fleets that work the same field compete whether they mean to or not: ore one takes, the other cannot. Each shares news only with its own agents, so how a fleet works, not only how big it is, decides how much of the field it takes. On a field that is the same from either side, the rules decide it.',
+    // No claim yet: the competition missions will make one, checked with the fleets swapped side to side.
+    claim: '',
+  },
   sandbox: {
     concept: 'Emergence at scale',
     idea:
@@ -260,7 +267,7 @@ export function checkText(lesson: Lesson, side: Side, here: PairResult, more: Pa
 /** Runs a mission with the run's opening rules plus a patch, on a seed. */
 export function runWith(s: Sim, patch: Partial<Settings>, seed: number): Sim {
   const c = player(s).startCfg;
-  return runToEnd(createSim(s.level, withDefaults(s.level, { ...c, ...patch, crew: { ...c.crew, ...patch.crew } }), seed));
+  return runToEnd(createSim(s.level, [withDefaults(s.level, { ...c, ...patch, crew: { ...c.crew, ...patch.crew } }), ...otherFleets(s)], seed));
 }
 
 /** The lesson for a run's mission, with the side to compare against, or null if it makes no testable claim. */

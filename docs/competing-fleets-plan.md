@@ -1,6 +1,6 @@
 # Plan: competing fleets, then an evolving swarm
 
-**Status:** phase 1 is built: fleets as objects, with every mission playing out exactly as before (the fingerprint test). The open questions are decided: see section 8. It covers four requests:
+**Status:** phases 1 and 2 are built: fleets as objects, with every mission playing out exactly as before (the fingerprint test), and a first two-fleet mission with per-fleet settings and a shared view. The open questions are decided: see section 8. It covers four requests:
 
 - a view of the map that lifts as *any* fleet discovers ground;
 - options that are set per fleet;
@@ -167,7 +167,7 @@ Built on fleets with growth. Each **agent carries a genome**: the dispositions t
 | Phase | Delivers | Done when |
 | --- | --- | --- |
 | 1. Fleets, no behaviour change (done) | `Fleet`, `cfg(s)`, per-fleet trails/radio/board/dice, fingerprint test | Every mission's fingerprint matches exactly; tests and lesson checks unchanged |
-| 2. Shared view and fleet UI | Union view and view control, fleet colours, fleet tabs, per-fleet saved settings with migration, two-fleet HUD | A two-fleet test map is playable with different comm per fleet; old saved settings load as Fleet A |
+| 2. Shared view and fleet UI (done) | Union view and view control, fleet colours, fleet tabs, per-fleet saved settings with migration, two-fleet HUD | A two-fleet test map is playable with different comm per fleet; old saved settings load as Fleet A |
 | 3. Contested Ground on fleets | Rival as a fleet; `prior`, `aggression`, raider role; `actRival` retired | Its study and lesson check rerun and the doc updated; the claim still holds |
 | 4. Eavesdropping and growth | Read rival trails, overhear rival radio; reproduction, attrition, population chart; tests for each | Tests cover eavesdropping only when switched on, births, deaths and caps; the ontology and world-models rows are written |
 | 5. Competition missions | Tournament study (with growth and eavesdropping), `objective: 'share'`, two-fleet lesson check with side swap, share and population charts; Head to Head, Two Niches, and an eavesdropping mission if the study supports one | Each claim shown in ≥ 40% of 40 seed pairs (both sides), more than twice as often as against, and on the mission's own seed |
@@ -197,4 +197,15 @@ Each phase ships as its own PR through the automated pipeline. Phases 1, 2 and 4
 - **The UI reads the player's fleet** through `player(s)`. The Sim no longer has `cfg`, `base`, `delivered`, `ph`, `pings` or `picture` of its own. (Forwarding them with getters made the whole simulation about half again slower, because V8 then looks up every property of the Sim the slow way; explicit reads cost nothing.)
 - **World dice** (turn order, the map, cave-ins) stay on the Sim. Fleet 0 shares the world's stream, so a one-fleet mission rolls exactly the same numbers as before.
 - **Fingerprint test** (`src/sim/fingerprint.test.ts`): 308 runs, every mission at its defaults and under 12 other rule sets (silent, trails, radio with relay, each right-of-way rule, both board links, each rival stance, beacons), compared down to every agent's position, cargo and cooldown at the end. It matched exactly after the refactor. Tests (73) and the build pass, and the game runs with no errors in the browser, rules changed mid-run included.
+
+## Phase 2: what was done
+
+- **Several fleets per mission.** `Level.fleets` lists the fleets past the player's (name, base, defaults over the mission's). `createSim` takes one config per fleet; a fleet given none starts on `fleetDefaults`. Fleets past the first roll their own dice, seeded from the run seed and the fleet's number, so changing fleet B never reshuffles fleet A.
+- **Signals stay inside a fleet.** Radio reports, map snapshots, rival warnings and crowding (claims heard) reach only the sender's fleet; a fleet's beacons space themselves only from its own; each fleet lays and follows its own scent. Tests show a silent fleet A never holds a report it heard while fleet B radios, and never carries scent while fleet B lays trails.
+- **The report and HUD follow the player's fleet** for everything that was already there (first sightings, when news reached a hauler, chatter, activity, waiting); every fleet's ore is sampled (`Fleet.series`). Agents past fleet A are labelled with their letter (B·H3). Replays and lesson checks rebuild the other fleets on the rules they started with (`otherFleets`).
+- **The view.** The fog lifts where any fleet has looked; **Map shows** switches to one fleet's sightings (`Fleet.seen`). Fleet B's agents are ringed in green, and its base, trails, radio rings and live-link reach are green too. The legend explains it.
+- **Per-fleet settings.** Tabs above the settings choose the fleet the panels edit (`configure(patch, fleet)`); the inspector reads the selected agent's own fleet. The player's fleet keeps the old saved-settings key, so nothing needed migrating; other fleets are saved under `swarm-dispatch-fleet-settings`. Reset settings resets every fleet.
+- **HUD and report.** One ore counter per fleet, with its share of all ore; the report's ore chart draws every fleet's line.
+- **Two Fleets** (mission 12, rank 5): a point-symmetric medium map, fleet A on trails against fleet B on radio by default, no quota (it runs to the storm, as an experiment does), and no checked claim yet. With the same rules on both sides the two fleets take within 5% of each other's ore over 12 seeds (a test); with these defaults the field is mined out and they split it about evenly, so balance is left for the competition missions (phase 5).
+- **Checks.** All 308 earlier fingerprints match exactly (28 added for Two Fleets). Tests (78) and the build pass. In the browser: tabs, per-fleet settings, the view control, the HUD, the legend and the report work with no errors.
 

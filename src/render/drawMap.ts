@@ -1,4 +1,4 @@
-import { DIG, DIRS, PING_TICKS, vision, player } from '../sim';
+import { DIG, DIRS, PING_TICKS, fleetLetter, vision, player } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -21,6 +21,8 @@ export interface Palette {
   lead: string;
   radio: string;
   bg: string;
+  /** Fleets after the first (B, C...): the outline on their agents, their base, trails and radio rings. */
+  fleetB: string;
 }
 
 /** Read the canvas palette from the CSS custom properties, so the page and the map share one set of tokens. */
@@ -30,7 +32,7 @@ export function readPalette(el: Element): Palette {
   return {
     ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
-    lead: v('--lead'), radio: v('--radio'), bg: v('--bg'),
+    lead: v('--lead'), radio: v('--radio'), bg: v('--bg'), fleetB: v('--fleet-b'),
   };
 }
 
@@ -60,8 +62,9 @@ export class TerrainLayer {
     return this.canvas;
   }
 
-  update(s: Sim, P: Palette) {
-    const key = `${s.seenCount}:${s.terrainV}:${P.fog}${P.rock}${P.ground}${P.rubble}`;
+  /** `seen` is the fog mask to draw (every fleet's sightings, or one fleet's), `seenKey` changes whenever it does. */
+  update(s: Sim, P: Palette, seen: Uint8Array = s.seen, seenKey = String(s.seenCount)) {
+    const key = `${seenKey}:${s.terrainV}:${P.fog}${P.rock}${P.ground}${P.rubble}`;
     if (s === this.sim && key === this.key) return;
     this.sim = s;
     this.key = key;
@@ -77,7 +80,7 @@ export class TerrainLayer {
     const rubble = rgb(P.rubble);
     for (let i = 0; i < size; i++) {
       // Rubble that has been dug into is redrawn by the main view, shrunk to what is left of it.
-      const c = !s.seen[i] ? fog : s.rock[i] === 2 ? rubble : s.rock[i] ? rock : ground;
+      const c = !seen[i] ? fog : s.rock[i] === 2 ? rubble : s.rock[i] ? rock : ground;
       const o = i * 4;
       img.data[o] = c[0];
       img.data[o + 1] = c[1];
@@ -103,7 +106,10 @@ function rgb(hex: string): [number, number, number] {
 const agentColor = (a: Agent, P: Palette) =>
   a.carry ? P.ore : a.role !== 'hauler' ? P[a.role] : a.lead ? P.lead : P.hauler;
 
-/** Draw one frame. Also eases each agent's render position toward its cell. */
+/**
+ * Draw one frame. Also eases each agent's render position toward its cell. `viewFleet` shows the map
+ * as one fleet has seen it; null shows what any fleet has seen.
+ */
 export function drawMap(
   cx: CanvasRenderingContext2D,
   s: Sim,
@@ -111,8 +117,12 @@ export function drawMap(
   selectedId: number | null,
   P: Palette,
   terrain: TerrainLayer,
+  viewFleet: number | null = null,
 ) {
   const { w: gw, h: gh } = s.grid;
+  const seen = viewFleet == null ? s.seen : s.fleets[viewFleet].seen;
+  const seenKey = viewFleet == null ? `all:${s.seenCount}` : `${viewFleet}:${s.fleets[viewFleet].seenCount}`;
+  const hue = (fleet: number, own: string) => (fleet ? P.fleetB : own);
   const c = view.cell;
   const detailed = c >= DETAIL_CELL;
 
@@ -123,7 +133,7 @@ export function drawMap(
   cx.translate(-view.x * c, -view.y * c);
 
   // Terrain from the cached layer.
-  terrain.update(s, P);
+  terrain.update(s, P, seen, seenKey);
   cx.imageSmoothingEnabled = false;
   cx.drawImage(terrain.image, 0, 0, gw * c, gh * c);
 
@@ -133,17 +143,21 @@ export function drawMap(
   const x1 = Math.min(gw, Math.ceil(view.x + view.width / c));
   const y1 = Math.min(gh, Math.ceil(view.y + view.height / c));
 
-  cx.fillStyle = P.trail;
+  // Each fleet's scent, in its own color.
   const inset = detailed ? 1 : 0;
-  for (let y = y0; y < y1; y++)
-    for (let x = x0; x < x1; x++) {
-      const i = y * gw + x;
-      const p = player(s).ph[i];
-      if (p > 0.05 && s.seen[i] && !s.rock[i]) {
-        cx.globalAlpha = Math.min(0.75, 0.12 + p / 4);
-        cx.fillRect(x * c + inset, y * c + inset, c - inset * 2, c - inset * 2);
+  for (const f of s.fleets) {
+    if (viewFleet != null && f.id !== viewFleet) continue;
+    cx.fillStyle = hue(f.id, P.trail);
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const i = y * gw + x;
+        const p = f.ph[i];
+        if (p > 0.05 && seen[i] && !s.rock[i]) {
+          cx.globalAlpha = Math.min(0.75, 0.12 + p / 4);
+          cx.fillRect(x * c + inset, y * c + inset, c - inset * 2, c - inset * 2);
+        }
       }
-    }
+  }
   cx.globalAlpha = 1;
 
   // Ground worn by haulers' feet: a faint lightening, so the path diggers keep off is visible.
@@ -167,7 +181,7 @@ export function drawMap(
       for (let x = x0; x < x1; x++) {
         const i = y * gw + x;
         const left = s.rubble[i];
-        if (s.rock[i] !== 2 || left >= DIG.cellCap || !s.seen[i]) continue;
+        if (s.rock[i] !== 2 || left >= DIG.cellCap || !seen[i]) continue;
         cx.fillStyle = P.ground;
         cx.fillRect(x * c, y * c, c, c);
         const k = Math.max(0.25, Math.sqrt(left / DIG.cellCap)) * (c - gap * 2);
@@ -183,21 +197,24 @@ export function drawMap(
       for (let x = x0 - (x0 % 4); x < x1; x += 4) cx.fillRect(x * c - 0.5, y * c - 0.5, 1, 1);
   }
 
-  // Base.
-  const b = player(s).base;
-  cx.strokeStyle = P.ink;
-  cx.lineWidth = 1.5;
-  cx.strokeRect((b.x - 1) * c + 0.5, (b.y - 1) * c + 0.5, c * 3 - 1, c * 3 - 1);
+  // Bases: one per fleet, lettered when there is more than one.
   cx.textAlign = 'center';
-  if (c >= 10) {
-    cx.fillStyle = P.ink;
-    cx.font = `500 ${Math.max(8, c * 0.42)}px "IBM Plex Mono", monospace`;
-    cx.fillText('BASE', (b.x + 0.5) * c, (b.y + 0.5) * c + c * 0.15);
+  for (const f of s.fleets) {
+    const b = f.base;
+    if (f.id && !seen[s.grid.idx(b.x, b.y)]) continue;
+    cx.strokeStyle = hue(f.id, P.ink);
+    cx.lineWidth = 1.5;
+    cx.strokeRect((b.x - 1) * c + 0.5, (b.y - 1) * c + 0.5, c * 3 - 1, c * 3 - 1);
+    if (c >= 10) {
+      cx.fillStyle = hue(f.id, P.ink);
+      cx.font = `500 ${Math.max(8, c * 0.42)}px "IBM Plex Mono", monospace`;
+      cx.fillText(s.fleets.length > 1 ? `BASE ${fleetLetter(f.id)}` : 'BASE', (b.x + 0.5) * c, (b.y + 0.5) * c + c * 0.15);
+    }
   }
 
   // The rival fleet's base (Contested Ground), once the fleet has seen it.
   const rb = s.rivalBase;
-  if (rb && s.seen[s.grid.idx(rb.x, rb.y)]) {
+  if (rb && seen[s.grid.idx(rb.x, rb.y)]) {
     cx.strokeStyle = P.danger;
     cx.lineWidth = 1.5;
     cx.setLineDash([4, 3]);
@@ -211,21 +228,22 @@ export function drawMap(
   }
 
   // The board's live link (Common Picture): how far from base an agent can reach the board.
-  if (s.level.board && player(s).cfg.board === 'live') {
-    cx.strokeStyle = P.radio;
+  for (const f of s.fleets) {
+    if (!s.level.board || f.cfg.board !== 'live' || (viewFleet != null && f.id !== viewFleet)) continue;
+    cx.strokeStyle = hue(f.id, P.radio);
     cx.globalAlpha = 0.4;
     cx.lineWidth = 1;
     cx.setLineDash([4, 4]);
     cx.beginPath();
-    cx.arc((b.x + 0.5) * c, (b.y + 0.5) * c, s.level.board.reach * c, 0, TAU);
+    cx.arc((f.base.x + 0.5) * c, (f.base.y + 0.5) * c, s.level.board.reach * c, 0, TAU);
     cx.stroke();
     cx.setLineDash([]);
     cx.globalAlpha = 1;
   }
 
-  // Deposits the fleet has seen.
+  // Deposits the fleet (or the fleet in view) has seen.
   for (const d of s.deposits) {
-    if (!d.seen) continue;
+    if (!d.seen || (viewFleet != null && !seen[s.grid.idx(d.x, d.y)])) continue;
     const px = (d.x + 0.5) * c;
     const py = (d.y + 0.5) * c;
     cx.strokeStyle = P.ore;
@@ -252,9 +270,10 @@ export function drawMap(
   }
 
   // Radio broadcasts that reached someone new: a ring out to the radio range, fading.
-  for (const p of player(s).pings) {
+  for (const f of s.fleets)
+    for (const p of viewFleet != null && f.id !== viewFleet ? [] : f.pings) {
     const age = (s.tick - p.t) / PING_TICKS;
-    cx.strokeStyle = P.radio;
+    cx.strokeStyle = hue(f.id, P.radio);
     cx.globalAlpha = 0.55 * (1 - age);
     cx.lineWidth = 1.5;
     cx.beginPath();
@@ -284,18 +303,26 @@ export function drawMap(
     cx.globalAlpha = 1;
   }
 
-  // Agents.
+  // Agents. Another fleet's show where the fleet in view has seen, ringed in their fleet's color.
   for (const a of s.agents) {
     a.rx += (a.x - a.rx) * 0.3;
     a.ry += (a.y - a.ry) * 0.3;
+    if (viewFleet != null && a.fleet !== viewFleet && !seen[s.grid.idx(a.x, a.y)]) continue;
     const px = (a.rx + 0.5) * c;
     const py = (a.ry + 0.5) * c;
     if (!detailed) {
-      // Zoomed out: one dot per agent, colored by what it is doing.
+      // Zoomed out: one dot per agent, colored by what it is doing (another fleet's, by its fleet).
       const r = Math.max(2.5, c * 0.8);
-      cx.fillStyle = a.blocked >= 8 ? P.danger : agentColor(a, P);
+      cx.fillStyle = a.blocked >= 8 ? P.danger : a.fleet ? P.fleetB : agentColor(a, P);
       cx.fillRect(px - r / 2, py - r / 2, r, r);
       continue;
+    }
+    if (a.fleet) {
+      cx.strokeStyle = P.fleetB;
+      cx.lineWidth = 1.5;
+      cx.beginPath();
+      cx.arc(px, py, c * 0.55, 0, TAU);
+      cx.stroke();
     }
     if (a.blocked >= 8) {
       cx.strokeStyle = P.danger;
@@ -361,7 +388,7 @@ export function drawMap(
   for (const a of s.rivals) {
     a.rx += (a.x - a.rx) * 0.3;
     a.ry += (a.y - a.ry) * 0.3;
-    if (!s.seen[s.grid.idx(a.x, a.y)]) continue;
+    if (!seen[s.grid.idx(a.x, a.y)]) continue;
     const px = (a.rx + 0.5) * c;
     const py = (a.ry + 0.5) * c;
     cx.fillStyle = P.danger;
@@ -451,7 +478,7 @@ function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palett
     cx.fillRect(m.x + d.x * k - 1.5, m.y + d.y * k - 1.5, 3, 3);
   }
   for (const a of s.agents) {
-    cx.fillStyle = agentColor(a, P);
+    cx.fillStyle = a.fleet ? P.fleetB : agentColor(a, P);
     cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
   }
   cx.fillStyle = P.danger;
