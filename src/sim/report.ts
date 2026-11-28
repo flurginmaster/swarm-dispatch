@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, createSim, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player, otherFleets } from './sim';
+import { TRACE_EVERY, createSim, fleetLetter, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player, otherFleets } from './sim';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
 
 /** Ticks as m:ss. */
@@ -183,7 +183,11 @@ export function story(s: Sim): string[] {
   } else if (s.over === 'lose') {
     out.push(`The storm hit with ${player(s).delivered} of ${s.quota} ore home: ${s.quota - player(s).delivered} short.`);
   } else if (s.over === 'done') {
-    out.push(`The storm ended the experiment at ${clock(s.tick)}, with ${player(s).delivered} ore home.`);
+    out.push(
+      s.fleets.length > 1
+        ? `The storm ended the experiment at ${clock(s.tick)}, with ${s.fleets.map((f, i) => `${f.delivered}${i ? '' : ' ore home'} for fleet ${fleetLetter(f.id)}`).join(' and ')}.`
+        : `The storm ended the experiment at ${clock(s.tick)}, with ${player(s).delivered} ore home.`,
+    );
   }
   if (s.level.route) out.push(...roadStory(s));
 
@@ -282,6 +286,8 @@ export interface Replay extends Variant {
   stars: number;
   /** Share of the run the short way was open, on missions that track a route. */
   open: number;
+  /** The player's fleet's share of all the ore every fleet delivered (1 with one fleet, 0 when nobody delivered). */
+  share: number;
   /** The player's own opening rules, replayed. */
   mine: boolean;
   /** Ore delivered over the run, sampled as in the trace. */
@@ -418,7 +424,13 @@ export function replay(s: Sim, v: Variant, seed = s.seed, mine = false): Replay 
   const level = s.level;
   const cfg = withDefaults(level, { ...player(s).startCfg, ...v.patch, crew: { ...player(s).startCfg.crew, ...v.patch.crew } });
   const r = runToEnd(createSim(level, [cfg, ...otherFleets(s)], seed));
-  return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), mine, series: r.trace.delivered };
+  return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), share: shareOf(r), mine, series: r.trace.delivered };
+}
+
+/** The player's fleet's share of all the ore delivered, by every fleet. */
+export function shareOf(s: Sim): number {
+  const total = s.fleets.reduce((n, f) => n + f.delivered, 0);
+  return total ? player(s).delivered / total : 0;
 }
 
 /** The player's own opening rules, replayed: matches the run exactly unless rules changed mid-run. */
