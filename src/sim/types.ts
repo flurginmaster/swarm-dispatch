@@ -193,6 +193,8 @@ export interface Agent {
   headway: { route: Int16Array | null; best: number; at: number; seen: number };
   /** A way around a jam it gave up on: the route it replaces, the route around, the cells it avoids, and until when. */
   detour: Detour | null;
+  /** The cell it last stepped aside from when its way on was blocked, so it does not step straight back (-1 for none). */
+  aside: number;
   /** 0 for the player's fleet, 1 for the rival fleet (Contested Ground). */
   team: 0 | 1;
   /** Rival fleet only: a raider, which hunts loaded haulers, rather than a harvester. */
