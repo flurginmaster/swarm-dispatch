@@ -43,8 +43,8 @@ export const DIMENSIONS: { id: Dimension; name: string; asks: string; levels: [s
  * How complex a mission is, from one idea to many interacting ones. A mission's rank follows its
  * profile on the five DIMENSIONS: missions further along them, taken together, rank higher (a test
  * keeps the two in order). Each dimension tops out at 3, so the top missions can tie on the profile;
- * rank 5 is for agents that switch role as the situation calls for it (All Hands), and for rival
- * fleets, still to come.
+ * rank 5 is for agents that switch role as the situation calls for it (All Hands), and for a rival
+ * fleet (Contested Ground).
  */
 export const COMPLEXITY: Record<ComplexityRank, { name: string; means: string }> = {
   1: { name: 'Simple', means: 'One idea: a rule to turn on or off, and one effect to watch.' },
@@ -74,7 +74,7 @@ export const LEVELS: Level[] = [
     quota: 38,
     time: 100,
     budget: 12,
-    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
+    defaults: { comm: 'silent', crew: { scout: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share' },
     build(g) {
       g.setBase(5, 14);
       g.blob(14, 6, 2); g.blob(15, 22, 3); g.blob(24, 18, 2); g.blob(26, 8, 2); g.blob(36, 20, 3); g.blob(38, 6, 2);
@@ -100,7 +100,7 @@ export const LEVELS: Level[] = [
     quota: 42,
     time: 105,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share' },
     build(g) {
       g.setBase(4, 14);
       g.blob(12, 8, 3); g.blob(14, 20, 3); g.blob(24, 10, 2); g.blob(28, 20, 3); g.blob(34, 12, 2); g.blob(20, 14, 2);
@@ -126,7 +126,7 @@ export const LEVELS: Level[] = [
     quota: 40,
     time: 170,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share' },
     build(g) {
       g.setBase(5, 14);
       g.rect(20, 0, 23, 27); g.carve(20, 14, 23, 14);
@@ -153,7 +153,7 @@ export const LEVELS: Level[] = [
     quota: 76,
     time: 130,
     budget: 16,
-    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
+    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share' },
     events: [
       { t: 500, x: 6, y: 4, r: 2, amt: 26 },
       { t: 850, x: 40, y: 24, r: 2, amt: 26 },
@@ -184,7 +184,7 @@ export const LEVELS: Level[] = [
     time: 170,
     budget: 20,
     size: 'medium',
-    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
+    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -235,7 +235,7 @@ export const LEVELS: Level[] = [
       ],
     },
     fixed: { comm: 'silent', range: 16, hops: 0, memory: 60, curiosity: 0.1 },
-    defaults: { comm: 'silent', crew: { digger: 6 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 3, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
+    defaults: { comm: 'silent', crew: { digger: 6 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 3, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -270,7 +270,7 @@ export const LEVELS: Level[] = [
     quota: 0,
     time: 140,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share' },
     build: randomMap,
   },
   {
@@ -295,7 +295,7 @@ export const LEVELS: Level[] = [
     time: 260,
     budget: 52,
     roles: ['scout', 'hauler', 'beacon'],
-    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
+    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share' },
     build: randomMap,
   },
   {
@@ -334,7 +334,7 @@ export const LEVELS: Level[] = [
     fixed: { hops: 0, memory: 60, curiosity: 0.1, drop: 'clear', avoidPaths: true },
     // Digging is a last resort: a high threshold, and a small gap so a way opening sends workers back
     // to hauling soon. Radio reaches only those nearby. See docs/task-switching.md.
-    defaults: { comm: 'radio', crew: {}, curiosity: 0.1, memory: 60, policy: 2, range: 8, hops: 0, spacing: 10, pileLimit: 40, collapse: 1, avoidPaths: true, drop: 'clear', threshold: 80, spread: 0.5, gap: 0.3, board: 'none' },
+    defaults: { comm: 'radio', crew: {}, curiosity: 0.1, memory: 60, policy: 2, range: 8, hops: 0, spacing: 10, pileLimit: 40, collapse: 1, avoidPaths: true, drop: 'clear', threshold: 80, spread: 0.5, gap: 0.3, board: 'none', rival: 'passive', contest: 'share' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -370,7 +370,7 @@ export const LEVELS: Level[] = [
     budget: 18,
     size: 'medium',
     board: { reach: 18, cost: 3 },
-    defaults: { comm: 'radio', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none' },
+    defaults: { comm: 'radio', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share' },
     events: [
       { t: 300, x: 8, y: 8, r: 2, amt: 22 },
       { t: 600, x: 58, y: 34, r: 2, amt: 22 },
@@ -387,6 +387,38 @@ export const LEVELS: Level[] = [
       g.blob(8, 20, 2); g.blob(58, 21, 2); g.blob(33, 4, 2); g.blob(33, 38, 2);
       g.blob(22, 4, 2); g.blob(45, 38, 2); g.blob(10, 27, 1); g.blob(56, 14, 1);
       g.dep(40, 16, 1, 10); g.dep(26, 26, 1, 10); g.dep(27, 15, 1, 10); g.dep(40, 27, 1, 10);
+    },
+  },
+  {
+    id: 'contested-ground',
+    name: 'Contested Ground',
+    concept: 'Competition between swarms',
+    complexity: {
+      rank: 5,
+      profile: {
+        environment: { level: 3, note: 'A rival fleet takes ore from the same field as the run goes on.' },
+        agents: { level: 3, note: 'Two fleets, one you do not control, with raiders when it is hostile.' },
+        purpose: { level: 3, note: 'Your goal and the rival\'s pull against each other: ore it takes, you cannot.' },
+        connectivity: { level: 3, note: 'Competition for ore, shoving, and sabotage, on top of your own signals.' },
+        time: { level: 3, note: 'The rival works outward from its base, toward yours, over minutes.' },
+      },
+    },
+    goal: 'Deliver 86 ore. A rival fleet mines the same field from its base on the far side.',
+    brief: 'The rival surveyed the field before you arrived, so it knows where the ore was; it learns the rest by its own eyes, and it works the deposits nearest its base first. Choose how hostile it is, from passive (it only takes ore first) through pushy (it shoves past your agents) to hostile (raiders knock the load out of your haulers). Then choose whether your haulers work alongside it or keep clear of deposits where they have seen it.',
+    quota: 86,
+    time: 180,
+    budget: 16,
+    size: 'medium',
+    rival: { base: [59, 21], harvesters: 10, raiders: 2 },
+    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'hostile', contest: 'share' },
+    build(g) {
+      g.setBase(6, 21);
+      g.blob(12, 14, 2); g.blob(12, 28, 2); g.blob(22, 9, 2); g.blob(22, 33, 2);
+      g.blob(44, 9, 2); g.blob(44, 33, 2); g.blob(54, 14, 2); g.blob(54, 28, 2);
+      g.blob(26, 21, 1); g.blob(40, 21, 1); g.blob(33, 3, 1); g.blob(33, 39, 1);
+      // A small deposit by each base, and the rich ore on the centre line between them, where both fleets end up.
+      g.dep(16, 21, 1, 12); g.dep(50, 21, 1, 12);
+      g.dep(33, 9, 1, 70); g.dep(33, 21, 1, 70); g.dep(33, 33, 1, 70);
     },
   },
 ];

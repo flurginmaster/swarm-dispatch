@@ -246,7 +246,7 @@ function Lesson({ sim }: { sim: Sim }) {
 // ---------------------------------------------------------------- ore over time
 
 const MOMENT_SHOWN: Moment['kind'][] = [
-  'found', 'known', 'first-ore', 'emptied', 'surfaced', 'deadlock', 'planted', 'dug', 'opened', 'closed', 'cave-in',
+  'found', 'known', 'first-ore', 'emptied', 'surfaced', 'deadlock', 'planted', 'dug', 'opened', 'closed', 'cave-in', 'raid',
 ];
 const CW = 640;
 const CH = 210;
@@ -258,7 +258,8 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
   const moments = sim.trace.moments.filter((m) => MOMENT_SHOWN.includes(m.kind));
   const quota = sim.quota > 0;
   const otherMax = Math.max(0, ...others.map((r) => r.delivered));
-  const yMax = Math.max(sim.quota, sim.delivered, otherMax, 1) * 1.08;
+  const rival = sim.rivalBase ? sim.trace.rival : null;
+  const yMax = Math.max(sim.quota, sim.delivered, otherMax, sim.rivalDelivered, 1) * 1.08;
   const x = (t: number) => PAD.l + (t / sim.limit) * (CW - PAD.l - PAD.r);
   const y = (v: number) => CH - PAD.b - (v / yMax) * (CH - PAD.t - PAD.b);
   const line = (vals: number[], end: number) =>
@@ -310,6 +311,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
         {others.map((r, k) => (
           <polyline key={k} className="ghost" points={line(r.series, r.tick)} />
         ))}
+        {rival && <polyline className="rival-series" points={line(rival, sim.tick)} />}
         <polyline className="series" points={pts} />
         <circle className="series-end" cx={x(sim.tick)} cy={y(sim.delivered)} r={4} />
         {/* Key moments, as ticks on a lane under the axis. */}
@@ -324,6 +326,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
       {sim.level.route && <RoadStrip sim={sim} x={x} />}
       <ul className="legend-row">
         <li><i className="s1" /> this run</li>
+        {rival && <li><i className="rival-key" /> the rival fleet's ore</li>}
         <li><i className="ghost-key" /> your rules on new dice{sim.level.random ? ' and new maps' : ''}{others.length ? ` (${others.length})` : ', running…'}</li>
       </ul>
       {others.length > 0 && (

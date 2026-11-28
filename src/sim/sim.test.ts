@@ -768,7 +768,7 @@ describe('lessons', () => {
   it('ranks missions in the order of their profiles', () => {
     // A mission of a higher rank never goes less far along the five dimensions, taken together, than one of a
     // lower rank, and below the top of the scale it goes further. Each dimension tops out at 3, so missions at
-    // the top can tie; rank 5 is then earned by agents that change role, which the profile cannot show.
+    // the top can tie; rank 5 is then earned by agents that change role, or by a rival fleet, which the profile cannot show.
     const total = (l: (typeof LEVELS)[number]) => DIMENSIONS.reduce((n, d) => n + l.complexity.profile[d.id].level, 0);
     const top = DIMENSIONS.length * 3;
     for (const a of LEVELS)
@@ -777,7 +777,7 @@ describe('lessons', () => {
         if (total(a) === top) expect(total(b), `${a.id} <= ${b.id}`).toBe(top);
         else expect(total(a), `${a.id} < ${b.id}`).toBeLessThan(total(b));
       }
-    for (const l of LEVELS.filter((l) => l.complexity.rank === 5)) expect(l.switching, l.id).toBe(true);
+    for (const l of LEVELS.filter((l) => l.complexity.rank === 5)) expect(!!l.switching || !!l.rival, l.id).toBe(true);
   });
 
   it('only Shifting Ground talks about stigmergy', () => {
@@ -902,5 +902,44 @@ describe('Shuffle right of way', () => {
     expect(shuffleOnly.detours).toBe(0);
     expect(goRound.detours).toBeGreaterThan(0);
     expect(goRound.ore).toBeGreaterThan(shuffleOnly.ore);
+  }, 60_000);
+});
+
+describe('Contested Ground', () => {
+  const i = at('contested-ground');
+  const level = LEVELS[i];
+  const run = (patch: Partial<Config>, seed = levelSeed(i)) => runToEnd(createSim(level, withDefaults(level, patch), seed));
+
+  it('fields raiders only against a hostile rival, and only a hostile rival raids or a passive one shoves no one', () => {
+    for (const rival of ['passive', 'pushy', 'hostile'] as const) {
+      const s = createSim(level, withDefaults(level, { rival }), levelSeed(i));
+      expect(s.rivals.filter((a) => a.raider).length).toBe(rival === 'hostile' ? level.rival!.raiders : 0);
+      expect(s.rivals.filter((a) => !a.raider).length).toBe(level.rival!.harvesters);
+      runToEnd(s);
+      expect(s.rivalDelivered).toBeGreaterThan(0);
+      if (rival !== 'hostile') expect(s.spilled).toBe(0);
+      if (rival === 'passive') expect(s.shoves).toBe(0);
+    }
+    expect(run({ rival: 'hostile' }).raids).toBeGreaterThan(0);
+  });
+
+  it('rivals lift none of the fog, and never join the player\'s fleet', () => {
+    const s = createSim(level, withDefaults(level, { crew: { scout: 0 }, comm: 'silent' }), levelSeed(i));
+    const rb = s.rivalBase!;
+    for (let t = 0; t < 30 * TPS; t++) step(s);
+    // No agent of the player's has been near the rival's base this early, so it is still in fog.
+    expect(s.seen[s.grid.idx(rb.x, rb.y)]).toBe(0);
+    expect(s.agents.every((a) => a.team === 0)).toBe(true);
+    expect(s.rivals.every((a) => a.team === 1)).toBe(true);
+  });
+
+  it('against a hostile rival, haulers that keep clear deliver more than haulers that work alongside it', () => {
+    let share = 0;
+    let avoid = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      share += run({ rival: 'hostile', contest: 'share' }, seed).delivered;
+      avoid += run({ rival: 'hostile', contest: 'avoid' }, seed).delivered;
+    }
+    expect(avoid).toBeGreaterThan(share);
   }, 60_000);
 });

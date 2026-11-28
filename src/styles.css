@@ -357,3 +357,7 @@ input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* Contested Ground: the rival fleet's ore on the run report's chart. */
+.chart .rival-series { fill: none; stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.legend-row .rival-key { width: 16px; height: 0 !important; border-radius: 0; border-top: 2px dashed var(--danger); vertical-align: 3px !important; }

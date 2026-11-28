@@ -42,6 +42,14 @@ export function Hud({ sim }: { sim: Sim }) {
         <span className="stat-label">Ore / min</span>
         <output>{sim.tick ? (sim.delivered / minutes).toFixed(1) : '0.0'}</output>
       </div>
+      {sim.rivalBase && (
+        <div className={`stat${sim.spilled ? ' warn' : ''}`}>
+          <span className="stat-label">Rival's ore</span>
+          <output>
+            {sim.rivalDelivered} {sim.spilled > 0 && <small>{sim.spilled} of yours lost</small>}
+          </output>
+        </div>
+      )}
       {!route && (
         <div className="stat">
           <span className="stat-label">Mapped</span>

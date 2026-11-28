@@ -9,7 +9,7 @@ import { ChatterLog } from './components/ChatterLog';
 import { RunReport } from './components/RunReport';
 import { Intro } from './components/Intro';
 import { introSeen, markIntroSeen } from './game/storage';
-import { BriefPanel, CommsPanel, DigPanel, FleetPanel, Inspector, PolicyPanel, WorkPanel } from './components/Panels';
+import { BriefPanel, CommsPanel, DigPanel, FleetPanel, Inspector, PolicyPanel, RivalPanel, WorkPanel } from './components/Panels';
 
 const SPEEDS: Speed[] = [1, 2, 4, 8];
 
@@ -107,6 +107,7 @@ export default function App() {
           <FleetPanel sim={sim} configure={g.configure} />
           <CommsPanel sim={sim} configure={g.configure} />
           <PolicyPanel sim={sim} configure={g.configure} />
+          {sim.level.rival && <RivalPanel sim={sim} configure={g.configure} />}
           {sim.level.switching && <WorkPanel sim={sim} configure={g.configure} />}
           {sim.hasRubble && <DigPanel sim={sim} configure={g.configure} />}
           <Inspector sim={sim} selectedId={g.selectedId} />

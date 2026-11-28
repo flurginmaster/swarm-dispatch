@@ -9,12 +9,13 @@ The game keeps a strict distinction between signaling and stigmergy. Read `docs/
 - Shifting Ground is an experiment: no quota, no radio, no scouts, ore known from a survey. Keep anything that informs agents out of it.
 - Digger balance: rerun `npm run study:diggers` after changing digger stats, `DIG` tunables or the Shifting Ground map, and update `docs/digger-balance.md`.
 - Never describe trails, markers, beacons or radio as stigmergic, even though some literature does.
+- Contested Ground's rival fleet competes through deposit depletion (stigmergy, between fleets); its shoving and raiding are neither signal nor stigmergy; radio warnings of rivals are signals. See `docs/rival-fleets.md`.
 
 ## What agents know
 
 Read `docs/world-models.md` before changing what any agent senses, remembers or decides on.
 
-- Each agent has its own world model: what it knew before the run (stated openly, such as a survey), what it has seen itself, and what reached it by a signal the mission offers (trails, radio). No agent may learn from another any other way.
+- Each agent has its own world model: what it knew before the run (stated openly, such as a survey), what it has seen itself, and what reached it by a signal the mission offers (trails, radio). No agent may learn from another any other way. That includes the rival fleet on Contested Ground: a stated survey before the run, then its own eyes, and nothing from the player's fleet (its sightings lift none of the player's fog).
 - Agent decisions read only the acting agent's own map (`mind(s)` in `src/sim/sim.ts`) and its own reports (`Agent.known`). The fleet's `s.seen` is for drawing the player's view only.
 - A world model shared by the whole fleet is taught only on its own mission, never as a hidden assumption: Common Picture's board at base (`Sim.picture`), which an agent reads or writes only by syncing with it while linked (at base, or within a live link's reach). It is a signal through a central store. See `docs/common-picture.md`.
 

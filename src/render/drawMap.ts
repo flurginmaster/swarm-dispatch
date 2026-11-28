@@ -195,6 +195,21 @@ export function drawMap(
     cx.fillText('BASE', (b.x + 0.5) * c, (b.y + 0.5) * c + c * 0.15);
   }
 
+  // The rival fleet's base (Contested Ground), once the fleet has seen it.
+  const rb = s.rivalBase;
+  if (rb && s.seen[s.grid.idx(rb.x, rb.y)]) {
+    cx.strokeStyle = P.danger;
+    cx.lineWidth = 1.5;
+    cx.setLineDash([4, 3]);
+    cx.strokeRect((rb.x - 1) * c + 0.5, (rb.y - 1) * c + 0.5, c * 3 - 1, c * 3 - 1);
+    cx.setLineDash([]);
+    if (c >= 10) {
+      cx.fillStyle = P.danger;
+      cx.font = `500 ${Math.max(8, c * 0.42)}px "IBM Plex Mono", monospace`;
+      cx.fillText('RIVAL', (rb.x + 0.5) * c, (rb.y + 0.5) * c + c * 0.15);
+    }
+  }
+
   // The board's live link (Common Picture): how far from base an agent can reach the board.
   if (s.level.board && s.cfg.board === 'live') {
     cx.strokeStyle = P.radio;
@@ -341,6 +356,45 @@ export function drawMap(
     }
   }
 
+  // Rival agents, where the fleet has seen the ground: harvesters as hollow rings (a core while loaded),
+  // raiders as solid triangles.
+  for (const a of s.rivals) {
+    a.rx += (a.x - a.rx) * 0.3;
+    a.ry += (a.y - a.ry) * 0.3;
+    if (!s.seen[s.grid.idx(a.x, a.y)]) continue;
+    const px = (a.rx + 0.5) * c;
+    const py = (a.ry + 0.5) * c;
+    cx.fillStyle = P.danger;
+    cx.strokeStyle = P.danger;
+    if (!detailed) {
+      const r = Math.max(2.5, c * 0.8);
+      cx.fillRect(px - r / 2, py - r / 2, r, r);
+      continue;
+    }
+    if (a.raider) {
+      const [dx, dy] = DIRS[a.heading];
+      cx.save();
+      cx.translate(px, py);
+      cx.rotate(Math.atan2(dy, dx));
+      cx.beginPath();
+      cx.moveTo(c * 0.5, 0);
+      cx.lineTo(-c * 0.38, c * 0.36);
+      cx.lineTo(-c * 0.38, -c * 0.36);
+      cx.closePath();
+      cx.fill();
+      cx.restore();
+    } else {
+      cx.lineWidth = 2;
+      cx.beginPath();
+      cx.arc(px, py, c * 0.3, 0, TAU);
+      cx.stroke();
+      if (a.carry) {
+        cx.fillStyle = P.ore;
+        cx.fillRect(px - c * 0.15, py - c * 0.15, c * 0.3, c * 0.3);
+      }
+    }
+  }
+
   // Selected agent: ring, vision radius and a line to its target.
   const sel = selectedId != null ? s.byId.get(selectedId) : undefined;
   if (sel) {
@@ -400,6 +454,8 @@ function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palett
     cx.fillStyle = agentColor(a, P);
     cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
   }
+  cx.fillStyle = P.danger;
+  for (const a of s.rivals) if (s.seen[s.grid.idx(a.x, a.y)]) cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
   // The part of the map the main view shows.
   cx.strokeStyle = P.ink;
   cx.lineWidth = 1;

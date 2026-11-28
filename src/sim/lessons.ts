@@ -188,6 +188,21 @@ export const LESSONS: Record<string, Lesson> = {
     measure: RESULT,
     caveat: 'Radio reaches haulers out in the field at once, and the board only when they come home. When new ore surfaces close to where haulers already are, radio can get there first. With a board and radio both, the radio costs slots that could have been haulers, and adds little that the board does not already carry.',
   },
+  'contested-ground': {
+    concept: 'Competition between swarms',
+    idea:
+      'Two fleets mining one field compete whether they mean to or not: ore one takes, the other cannot. A rival can also get in the way, or set out to wreck your work. How you should treat it depends on which: keeping clear of a rival costs walking and gives up contested ore, which only pays when being near it costs more, as it does when its raiders knock the loads out of your haulers.',
+    claim: 'Keep clear of a hostile rival, and work alongside one that is not.',
+    other: (c) => {
+      const flip = c.contest === 'share' ? 'avoid' : 'share';
+      const what = flip === 'avoid' ? 'keeping clear' : 'working alongside';
+      // Against a hostile rival, keeping clear should do better; against any other, working alongside should do at least as well.
+      const avoidBetter = c.rival === 'hostile';
+      return { label: `${what} of the same rival`, patch: { contest: flip }, mineBetter: (c.contest === 'avoid') === avoidBetter };
+    },
+    measure: RESULT,
+    caveat: 'Raiders hunt only near the deposits their fleet works, so a run where your haulers mostly worked elsewhere loses little by working alongside. Against a rival that is not hostile, keeping clear costs only a little walking, so the two often come out even.',
+  },
 };
 
 export type Verdict = 'shown' | 'against' | 'even';

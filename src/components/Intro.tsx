@@ -216,6 +216,14 @@ export function Intro({ current, onPlay, onClose }: Props) {
                 systems, not in nature. Only in Common Picture.
               </p>
             </div>
+            <div>
+              <b>Competition and conflict</b>
+              <p>
+                Another fleet, with goals of its own. It competes just by taking ore first; it may also get in the way, or
+                set out to wreck your work. Nothing is said between the fleets: each only sees what the other does. Only in
+                Contested Ground.
+              </p>
+            </div>
           </div>
         </section>
 

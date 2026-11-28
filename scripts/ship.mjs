@@ -41,7 +41,8 @@ if (!ahead) fail(`${branch} has no commits that are not on ${base}.`);
 if (!args.has('--skip-checks')) {
   for (const script of ['test', 'build']) {
     step(`npm run ${script}`);
-    const r = spawnSync('npm', ['run', script], { stdio: 'inherit', shell: process.platform === 'win32' });
+    // One command string, not args: npm is a .cmd on Windows, which needs a shell, and Node warns when args go through one.
+    const r = spawnSync(`npm run ${script}`, { stdio: 'inherit', shell: true });
     if (r.status !== 0) fail(`npm run ${script} failed; nothing was pushed.`);
   }
 }
