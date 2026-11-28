@@ -7,6 +7,13 @@ export type Comm = 'silent' | 'trails' | 'radio';
  * within the link's reach of base.
  */
 export type Board = 'none' | 'base' | 'live';
+/**
+ * How hostile the rival fleet is (Contested Ground): it only competes for ore, it also shoves past the
+ * player's agents, or it also sends raiders that knock the load out of loaded haulers. See docs/rival-fleets.md.
+ */
+export type RivalStance = 'passive' | 'pushy' | 'hostile';
+/** How the player's haulers treat the rival: work alongside it, or keep clear of deposits where they have seen it. */
+export type Contest = 'share' | 'avoid';
 /** 0 = Stubborn, 1 = Shuffle, 2 = Priority */
 export type Policy = 0 | 1 | 2;
 export type AgentState = 'explore' | 'verify' | 'recruit' | 'seek' | 'mining' | 'return' | 'deploy' | 'planted' | 'forage' | 'dig' | 'dump';
@@ -52,6 +59,10 @@ export interface Config {
   gap: number;
   /** Missions with a board (Common Picture): when agents sync with it. Ignored elsewhere. */
   board: Board;
+  /** Missions with a rival fleet (Contested Ground): how hostile it is. Ignored elsewhere. */
+  rival: RivalStance;
+  /** Missions with a rival fleet: how the player's haulers treat it. Ignored elsewhere. */
+  contest: Contest;
 }
 
 export type DropRule = 'heap' | 'spread' | 'carry' | 'clear';
@@ -182,6 +193,14 @@ export interface Agent {
   headway: { route: Int16Array | null; best: number; at: number; seen: number };
   /** A way around a jam it gave up on: the route it replaces, the route around, the cells it avoids, and until when. */
   detour: Detour | null;
+  /** 0 for the player's fleet, 1 for the rival fleet (Contested Ground). */
+  team: 0 | 1;
+  /** Rival fleet only: a raider, which hunts loaded haulers, rather than a harvester. */
+  raider: boolean;
+  /** Rival raiders: the tick it may hunt again after knocking a load loose. */
+  rest: number;
+  /** The player's agents: deposits by id, and the tick it last saw a rival working there or lost a load near it. Its own sightings only. */
+  rivals: Map<number, number>;
   /** Turns without finding a way outward, for beacons. */
   idle: number;
   /** For beacons: the last planted beacon (or the base) it walked past, which it measures spacing from. */
@@ -362,6 +381,8 @@ export interface Level {
   radioCost?: number;
   /** Rockfalls: groups of cells across the road that come down at once, drawn afresh for each run. */
   rockfalls?: Rockfalls;
+  /** A rival fleet (Contested Ground): its base, how many harvesters it fields, and how many raiders when hostile. */
+  rival?: { base: [number, number]; harvesters: number; raiders: number };
   /** A board at base (Common Picture): how far a live link reaches from base, in cells, and the fleet slots it costs. */
   board?: { reach: number; cost: number };
   /** An experiment has no quota: it runs until the storm, then reports what happened. */
@@ -392,7 +413,7 @@ export interface DepositTrace {
   delivered: number;
 }
 
-export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened' | 'closed' | 'cave-in';
+export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened' | 'closed' | 'cave-in' | 'raid';
 
 export interface Moment {
   t: number;
@@ -441,6 +462,8 @@ export interface Trace {
   outSeries: number[];
   /** Times a worker changed task, from hauling to digging or back. */
   switches: number;
+  /** Ore the rival fleet has taken home, sampled with `delivered` (Contested Ground). */
+  rival: number[];
   /** How many haulers, and diggers, were doing each activity at each sample. */
   haulerSeries: Record<Activity, number>[];
   diggerSeries: Record<DigActivity, number>[];
@@ -507,6 +530,17 @@ export interface Sim {
   peakStuck: number;
   /** Times an agent on Shuffle gave up on a jammed path and took another way. */
   detours: number;
+  /** The rival fleet (Contested Ground), which the player does not control, and its base. Empty elsewhere. */
+  rivals: Agent[];
+  rivalBase: Point | null;
+  /** Ore the rival fleet has taken home. */
+  rivalDelivered: number;
+  /** Ore knocked out of the player's haulers by raiders and lost, how many times, and how often a rival shoved past. */
+  spilled: number;
+  raids: number;
+  shoves: number;
+  /** The base of the agent acting now, which its routes home lead to. */
+  home: Point;
   limit: number;
   quota: number;
   nextId: number;

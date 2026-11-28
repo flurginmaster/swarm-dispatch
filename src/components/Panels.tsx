@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { DIG, FILLER, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision } from '../sim';
-import type { Agent, Board, Comm, Config, DropRule, Level, Policy, Report, Role, Settings, Sim } from '../sim';
+import type { Agent, Board, Comm, Config, Contest, DropRule, Level, Policy, Report, RivalStance, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
 const DROP_NOTE: Record<DropRule, string> = {
@@ -23,6 +23,17 @@ const BOARD_NOTE: Record<Board, string> = {
   none: 'No board. Each agent knows only what it has seen, and what reaches it by the way of sharing news above.',
   base: 'Agents sync with the board when they are at base: they upload what they know and read everything others uploaded. Scouts walk each find home to put it on the board, and a hauler with nothing to go on comes back to read it. The picture is one for all, but only as fresh as the last trip home.',
   live: 'Agents sync with the board on a live link whenever they are within its reach of base (the dashed ring), once a second. Scouts only need to get within reach to upload a find. Out past the ring, agents act on what they last read.',
+};
+
+const RIVAL_NOTE: Record<RivalStance, string> = {
+  passive: 'The rival only mines. It takes ore first where it gets there first, and gives way by your right-of-way rule like any of your agents.',
+  pushy: 'The rival mines, gives way to none of your agents, and jostles any it passes, even on the shared ground around a deposit and base. A jostled agent loses most of a second.',
+  hostile: 'Pushy, and raiders guard the deposits the rival works. A raider chases any loaded hauler of yours it sees nearby and knocks the load out of it. The ore is lost.',
+};
+
+const CONTEST_NOTE: Record<Contest, string> = {
+  share: 'Your haulers ignore the rival and go wherever their own rules send them.',
+  avoid: 'A hauler counts a deposit where it saw rival agents, or lost a load, in the last 40 s as 40 cells further away, so it picks another if there is one. Only its own sightings count, and on radio, warnings from agents in range.',
 };
 
 const HOPS_NOTE = (h: number) =>
@@ -435,6 +446,57 @@ export function DigPanel({ sim, configure }: ConfigProps) {
           </div>
         </Ctl>
       )}
+    </section>
+  );
+}
+
+/** Contested Ground: how hostile the rival fleet is, and how your haulers treat it. */
+export function RivalPanel({ sim, configure }: ConfigProps) {
+  const c = sim.cfg;
+  const r = sim.level.rival!;
+  return (
+    <section className="panel">
+      <h3>
+        <em>R</em>The rival fleet
+      </h3>
+      <div className="note">
+        {r.harvesters} harvesters{c.rival === 'hostile' ? ` and ${r.raiders} raiders` : ''}, from their own base on the far side. They
+        surveyed the field before the run, so they know where the ore was, and work the deposits nearest their base first.
+        So far they have taken {sim.rivalDelivered} ore home.
+      </div>
+      <Ctl fixed={isFixed(sim, 'rival')}>
+        <div className="row">
+          <span>How hostile</span>
+          <b>{c.rival}</b>
+        </div>
+        <Segmented<RivalStance>
+          label="How hostile the rival is"
+          value={c.rival}
+          onChange={(rival) => configure({ rival })}
+          options={[
+            { value: 'passive', label: 'Passive' },
+            { value: 'pushy', label: 'Pushy' },
+            { value: 'hostile', label: 'Hostile' },
+          ]}
+        />
+        <div className="note">{RIVAL_NOTE[c.rival]}</div>
+      </Ctl>
+      <Ctl fixed={isFixed(sim, 'contest')}>
+        <div className="row">
+          <span>Your haulers</span>
+          <b>{c.contest === 'share' ? 'work alongside' : 'keep clear'}</b>
+        </div>
+        <Segmented<Contest>
+          label="How your haulers treat the rival"
+          value={c.contest}
+          onChange={(contest) => configure({ contest })}
+          options={[
+            { value: 'share', label: 'Work alongside' },
+            { value: 'avoid', label: 'Keep clear' },
+          ]}
+        />
+        <div className="note">{CONTEST_NOTE[c.contest]}</div>
+      </Ctl>
     </section>
   );
 }

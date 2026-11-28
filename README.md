@@ -11,6 +11,7 @@ A fleet of scouts and haulers works a fogged grid to bring ore back to base befo
 - **Trail memory and curiosity:** how long scent lasts, and how often a hauler ignores a lead.
 - **Right of way:** for when agents block each other. **Stubborn** agents wait. **Shuffle** agents step aside at random, and one that has come no nearer its goal for 3 s gives up on that path and plans another way round the agents it sees ahead. **Priority** lets the higher rank (loaded haulers first) swap past.
 - **Board at base,** on Common Picture: no board, a board agents read and write only at base, or a live link that reaches agents near base (costs 3 fleet slots).
+- **The rival fleet,** on Contested Ground: how hostile it is (passive, pushy, or hostile with raiders), and whether your haulers work alongside it or keep clear of deposits where they have seen it.
 - **Who digs,** on All Hands: every agent is a worker. Set the threshold its urge to dig must pass, how far apart the workers' own thresholds lie, and how far the urge must fade before a digger goes back to hauling.
 - **Diggers, the drop rule, worn paths and cave-ins,** on Shifting Ground: diggers (slow, see 4 cells, carry 4 units) work the biggest pile in sight and take from its thinnest cell. The drop rule sets where a load goes. **Clear out** (the default) takes only rubble where the rock closes in and carries it to open ground, such as the spoil chambers off the canyon, where spoil heaps may pile high. The older rules drop a load a few cells away, never onto or next to a pile bigger than the pile limit: heaped on the biggest pile nearby, spread where rubble is thinnest, or carried off until the rubble around thins out. Diggers can also keep off ground haulers have worn into a path. You also set how often the canyon caves in.
 
@@ -33,7 +34,7 @@ The Introduction button, left of Mission 1, opens a sheet on the agents, what sh
 
 Each rating comes with a note on what puts the mission there.
 
-**Complexity rank.** Each mission also has a rank from 1 (Simple) to 5 (Advanced), defined in `COMPLEXITY`. The rank follows the profile, and a test keeps the two in order. Each dimension tops out at 3, so the top missions can tie; rank 5 is for agents that switch role (All Hands), and later for rival fleets.
+**Complexity rank.** Each mission also has a rank from 1 (Simple) to 5 (Advanced), defined in `COMPLEXITY`. The rank follows the profile, and a test keeps the two in order. Each dimension tops out at 3, so the top missions can tie; rank 5 is for agents that switch role (All Hands) and for a rival fleet (Contested Ground).
 
 **Patterns to watch for.** This section names recurring System Dynamics patterns and the missions that show them:
 - crowding;
@@ -56,6 +57,7 @@ Each rating comes with a note on what puts the mission there.
 | Sandbox | 4 | Emergence at scale: a large random map with 52 agents, beacons included |
 | All Hands | 5 | Task switching: every agent is a worker that hauls or digs, and switches by its own threshold as its urge to dig builds and fades. Rockfalls close or narrow the only road. Digging is a last resort, and each worker knows only what it has seen, so it finds a blockage by walking up to it; on the radio, workers tell those nearby what they have just seen change. See [docs/task-switching.md](docs/task-switching.md) |
 | Common Picture | 4 | Shared situational awareness: a board at base holds one picture for the whole fleet, which agents upload to and read only when linked to it. A human and machine idea, set against radio between peers, on a map where ore runs out and new ore surfaces far out. See [docs/common-picture.md](docs/common-picture.md) |
+| Contested Ground | 5 | Competition between swarms: a rival fleet you do not control mines the same field from its own base. Set how hostile it is, from passive (it only takes ore first) through pushy (it shoves past your agents) to hostile (raiders knock loads out of your haulers), and whether your haulers keep clear of it. See [docs/rival-fleets.md](docs/rival-fleets.md) |
 
 The run report shows how the run moved over time, not just its totals:
 - **Ore chart:** your rules replayed on new dice appear as faint lines behind this run's ore line, with the spread they cover.
@@ -83,6 +85,7 @@ npm run study:diggers  # balance study for the Shifting Ground experiment (a few
 npm run study:variation  # what changes when agents differ in speed and capacity (several minutes)
 npx vitest run --config studies/vitest.config.ts studies/picture.study.ts  # Common Picture: every board link and comm across seeds
 npx vitest run --config studies/vitest.config.ts studies/shuffle.study.ts  # every mission on Shuffle right of way (GIVE_UP=0 turns giving up off)
+npx vitest run --config studies/vitest.config.ts studies/rivals.study.ts  # Contested Ground: every rival stance against both responses
 npm run study:switching  # All Hands: threshold, spread, gap and radio across seeds (GRID=spread,gap,threshold,radio,both,fair)
 ```
 
@@ -123,9 +126,9 @@ scripts/ship.mjs  push, open a PR and label it for CI to merge
 
 **One step of the simulation.** `step(s)` advances the run by one tick (10 per second). The world changes first: new deposits surface, scent fades, the canyon caves in, rockfalls land, worn paths fade. Then signals go out: radio repeats, and board syncs on a live link. Then every agent whose cooldown has run out takes a turn, in shuffled order: it looks around and updates its own map, syncs with the board if it stands at base, and acts. An action is a small state machine per role (`actScout`, `actHauler`, `actBeacon`, `actDigger`); a worker on All Hands first decides whether to switch between hauling and digging (`switchTask`). Last, the run is scored and the trace the run report draws from is sampled. Runs are deterministic for a seed: all chance goes through the run's seeded RNG.
 
-**What each agent knows.** Each agent has its own world model (`Agent.mind` and `Agent.known`): what it was told before the run (a survey, where a mission offers one), what it has seen itself, and what reached it by a signal the mission offers: trails, radio (including map snapshots), or on Common Picture the board at base. Routes are distance fields planned over the agent's own map and replanned when that map changes. Decisions read only the acting agent's map (`mind(s)` throws outside its turn); the fleet-wide `s.seen` is only for drawing the player's fog. Second-hand news counts for less than the agent's own eyes and ages: rubble it only heard of is doubted after 45 s. See [docs/world-models.md](docs/world-models.md).
+**What each agent knows.** Each agent has its own world model (`Agent.mind` and `Agent.known`): what it was told before the run (a survey, where a mission offers one), what it has seen itself, and what reached it by a signal the mission offers: trails, radio (including map snapshots and, on Contested Ground, warnings of rivals), or on Common Picture the board at base. The rival fleet on Contested Ground follows the same rule: a survey before the run, then its own eyes, and nothing from the player's fleet. Routes are distance fields planned over the agent's own map and replanned when that map changes. Decisions read only the acting agent's map (`mind(s)` throws outside its turn); the fleet-wide `s.seen` is only for drawing the player's fog. Second-hand news counts for less than the agent's own eyes and ages: rubble it only heard of is doubted after 45 s. See [docs/world-models.md](docs/world-models.md).
 
-**Signals and stigmergy.** Trails, radio, beacons and the board are signals: they exist to inform. Stigmergy is only work that changes the environment so that it steers later work: deposits running out, diggers moving rubble, the paths haulers wear, and digging that opens the road. [docs/ontology.md](docs/ontology.md) classifies every mechanism.
+**Signals and stigmergy.** Trails, radio, beacons and the board are signals: they exist to inform. Stigmergy is only work that changes the environment so that it steers later work: deposits running out (including a rival fleet's mining), diggers moving rubble, the paths haulers wear, and digging that opens the road. Blocking, shoving and raiding are neither: physical interference between agents. [docs/ontology.md](docs/ontology.md) classifies every mechanism.
 
 **From settings to a run.** The panels edit `Settings`; `withDefaults` merges them over the mission's defaults into a `Config`, and `createSim(level, config, seed)` builds the run. Changing rules before Start rebuilds the run from its seed, so the run report can replay the same map and dice with one rule changed (`variantsFor` in report.ts) and check the mission's claim (`judge` in lessons.ts).
 
