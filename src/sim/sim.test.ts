@@ -924,12 +924,19 @@ describe('Contested Ground', () => {
     expect(run({ rival: 'hostile' }).raids).toBeGreaterThan(0);
   });
 
-  it('rivals lift none of the fog, and never join the player\'s fleet', () => {
+  it("rivals lift the drawn fog but not the player's own record, and never join the player's fleet", () => {
     const s = createSim(level, withDefaults(level, { crew: { scout: 0 }, comm: 'silent' }), levelSeed(i));
     const rb = s.rivalBase!;
     for (let t = 0; t < 30 * TPS; t++) step(s);
-    // No agent of the player's has been near the rival's base this early, so it is still in fog.
-    expect(s.seen[s.grid.idx(rb.x, rb.y)]).toBe(0);
+    // No agent of the player's has been near the rival's base this early: the player's fleet has not
+    // seen it, but the map shows it, because the rival has.
+    const at = s.grid.idx(rb.x, rb.y);
+    expect(s.seen[at]).toBe(0);
+    expect(player(s).seen[at]).toBe(0);
+    expect(s.rivalSeen[at]).toBe(1);
+    expect(s.shown[at]).toBe(1);
+    expect(s.shownCount).toBeGreaterThan(s.seenCount);
+    expect(s.deposits.some((d) => d.rivalSeen)).toBe(true);
     expect(s.agents.every((a) => a.team === 0)).toBe(true);
     expect(s.rivals.every((a) => a.team === 1)).toBe(true);
   });

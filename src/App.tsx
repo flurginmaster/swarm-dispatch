@@ -12,6 +12,7 @@ import { Intro } from './components/Intro';
 import { introSeen, markIntroSeen } from './game/storage';
 import { BriefPanel, CommsPanel, DigPanel, FleetPanel, Inspector, PolicyPanel, RivalPanel, WorkPanel } from './components/Panels';
 import { Segmented } from './components/Segmented';
+import { RIVAL_VIEW } from './render/drawMap';
 
 const SPEEDS: Speed[] = [1, 2, 4, 8];
 
@@ -67,17 +68,25 @@ export default function App() {
       <div className="stage">
         <section className="field" aria-label="Field map">
           <Hud sim={sim} />
-          {multi && (
+          {(multi || sim.rivalBase) && (
             <div className="viewbar">
               <span>Map shows</span>
               <Segmented<string>
                 label="Whose sightings the map shows"
                 value={g.viewFleet == null ? 'all' : String(g.viewFleet)}
                 onChange={(v) => g.setViewFleet(v === 'all' ? null : Number(v))}
-                options={[
-                  { value: 'all', label: 'Both fleets' },
-                  ...sim.fleets.map((f) => ({ value: String(f.id), label: `What ${fleetLetter(f.id)} has seen` })),
-                ]}
+                options={
+                  multi
+                    ? [
+                        { value: 'all', label: 'Both fleets' },
+                        ...sim.fleets.map((f) => ({ value: String(f.id), label: `What ${fleetLetter(f.id)} has seen` })),
+                      ]
+                    : [
+                        { value: 'all', label: 'Both fleets' },
+                        { value: '0', label: 'What you have seen' },
+                        { value: String(RIVAL_VIEW), label: 'What the rival has seen' },
+                      ]
+                }
               />
             </div>
           )}
