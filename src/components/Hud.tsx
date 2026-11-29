@@ -1,4 +1,4 @@
-import { TPS, fleetLetter, routeOpen, stats, player } from '../sim';
+import { TPS, fleetLetter, played, rivalFleet, routeOpen, stats, player } from '../sim';
 import type { Sim } from '../sim';
 import { formatTicks, pct } from '../game/format';
 
@@ -9,15 +9,18 @@ export function Hud({ sim }: { sim: Sim }) {
   const deadlocked = sim.stuck >= 2;
   const route = sim.level.route;
   const last = sim.trace.route[sim.trace.route.length - 1];
-  const total = sim.fleets.reduce((n, f) => n + f.delivered, 0);
-  const multi = sim.fleets.length > 1;
+  // The fleets the player sets get a tile each; a rival the player does not set gets its own tile.
+  const tiles = played(sim);
+  const rival = rivalFleet(sim);
+  const total = tiles.reduce((n, f) => n + f.delivered, 0);
+  const multi = tiles.length > 1;
   const rate = (n: number) => (sim.tick ? (n / minutes).toFixed(1) : '0.0');
   // With a rival, its ore counts toward all the ore taken from the field.
-  const field = total + sim.rivalDelivered;
+  const field = total + (rival?.delivered ?? 0);
   return (
     <div className="hud">
-      {sim.fleets.length > 1 &&
-        sim.fleets.map((f) => (
+      {multi &&
+        tiles.map((f) => (
           <div key={f.id} className={`stat fleet-stat${f.id ? ' fleet-b' : ''}`}>
             <span className="stat-label">{fleetLetter(f.id)}: {f.name}</span>
             <output>
@@ -28,7 +31,7 @@ export function Hud({ sim }: { sim: Sim }) {
             </div>
           </div>
         ))}
-      {sim.fleets.length === 1 && (
+      {!multi && (
       <div className="stat">
         <span className="stat-label">Ore delivered</span>
         {sim.quota > 0 ? (
@@ -61,18 +64,18 @@ export function Hud({ sim }: { sim: Sim }) {
         <span className="stat-label">Ore / min</span>
         <output>
           {multi
-            ? sim.fleets.map((f) => `${fleetLetter(f.id)} ${rate(f.delivered)}`).join(' · ')
+            ? tiles.map((f) => `${fleetLetter(f.id)} ${rate(f.delivered)}`).join(' · ')
             : rate(player(sim).delivered)}
-          {sim.rivalBase && <small> rival {rate(sim.rivalDelivered)}</small>}
+          {rival && <small> rival {rate(rival.delivered)}</small>}
         </output>
       </div>
-      {sim.rivalBase && (
+      {rival && (
         <div className={`stat${sim.spilled ? ' warn' : ''}`}>
           <span className="stat-label">Rival's ore</span>
           <output>
-            {sim.rivalDelivered}{' '}
+            {rival.delivered}{' '}
             <small>
-              {field ? Math.round((sim.rivalDelivered / field) * 100) : 0}% of all ore
+              {field ? Math.round((rival.delivered / field) * 100) : 0}% of all ore
               {sim.spilled > 0 && `, ${sim.spilled} of yours lost`}
             </small>
           </output>
@@ -80,7 +83,7 @@ export function Hud({ sim }: { sim: Sim }) {
       )}
       {!route && (
         <div className="stat">
-          <span className="stat-label">{multi ? 'Mapped, both' : sim.rivalBase ? 'Mapped by you' : 'Mapped'}</span>
+          <span className="stat-label">{multi ? 'Mapped, both' : rival ? 'Mapped by you' : 'Mapped'}</span>
           <output>{pct(explored)}</output>
         </div>
       )}

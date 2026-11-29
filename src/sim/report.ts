@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, createSim, fleetLetter, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player, otherFleets } from './sim';
+import { TRACE_EVERY, createSim, fleetLetter, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player, otherFleets, hasRival } from './sim';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
 
 /** Ticks as m:ss. */
@@ -352,7 +352,7 @@ export function variantsFor(s: Sim): Variant[] {
   if (fixed.comm === undefined)
     for (const comm of ['silent', 'trails', 'radio'] as Comm[])
       if (comm !== c.comm) out.push({ label: `${COMM_NAME[comm]} instead of ${COMM_NAME[c.comm]}`, patch: { comm } });
-  if (s.level.rival) {
+  if (hasRival(s.level)) {
     const STANCE = { passive: 'A passive rival', pushy: 'A pushy rival', hostile: 'A hostile rival' } as const;
     out.push({ label: c.contest === 'share' ? 'Haulers that keep clear of the rival' : 'Haulers that work alongside the rival', patch: { contest: c.contest === 'share' ? 'avoid' : 'share' } });
     for (const rival of ['passive', 'pushy', 'hostile'] as const) if (rival !== c.rival) out.push({ label: STANCE[rival], patch: { rival } });

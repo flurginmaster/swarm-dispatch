@@ -1,7 +1,7 @@
 import { test } from 'vitest';
 import { LEVELS, levelSeed } from '../src/sim/levels';
 import { LESSONS, judge } from '../src/sim/lessons';
-import { createSim, runToEnd, withDefaults } from '../src/sim/sim';
+import { createSim, player, runToEnd, withDefaults } from '../src/sim/sim';
 import { TPS } from '../src/sim/grid';
 import type { Settings, Sim } from '../src/sim/types';
 
@@ -27,13 +27,13 @@ test('missions', () => {
     };
     const sum = (label: string, runs: Sim[]) => {
       const wins = runs.filter((s) => s.over === 'win');
-      const ore = runs.reduce((n, s) => n + s.delivered, 0) / runs.length;
+      const ore = runs.reduce((n, s) => n + player(s).delivered, 0) / runs.length;
       const t = wins.length ? clock(wins.reduce((n, s) => n + s.tick, 0) / wins.length) : '-';
       return `${label}: wins ${wins.length}/${runs.length}, average win ${t}, ore ${ore.toFixed(1)}`;
     };
     const mine = seeds.map((seed) => run({}, seed));
     const ownMine = run({}, levelSeed(li));
-    let line = `${level.id}: own seed ${ownMine.over ?? '-'} ${clock(ownMine.tick)} ${ownMine.delivered} ore | ${sum('defaults', mine)}`;
+    let line = `${level.id}: own seed ${ownMine.over ?? '-'} ${clock(ownMine.tick)} ${player(ownMine).delivered} ore | ${sum('defaults', mine)}`;
     const side = lesson?.other?.(withDefaults(level, level.defaults) as unknown as Settings);
     if (side && lesson.measure) {
       const other = seeds.map((seed) => run(side.patch, seed));

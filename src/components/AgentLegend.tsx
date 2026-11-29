@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { rolesOf, player } from '../sim';
+import { hasRival, played, rolesOf, player } from '../sim';
 import type { Sim } from '../sim';
 
 /** One legend icon, drawn the way drawMap draws it, in a 16 × 16 box. */
@@ -71,9 +71,9 @@ export function AgentLegend({ sim }: { sim: Sim }) {
     label: 'Red ring: blocked by another agent for a while',
   });
 
-  const rivals: Item[] = sim.level.rival
+  const rivals: Item[] = hasRival(sim.level)
     ? [
-        { icon: <Icon><circle cx="8" cy="8" r="5" fill="none" stroke="var(--danger)" strokeWidth="2" /></Icon>, label: 'Rival harvester, empty' },
+        { icon: <Icon><circle cx="8" cy="8" r="5" fill="none" stroke="var(--danger)" strokeWidth="2" /></Icon>, label: 'Rival hauler, empty' },
         {
           icon: (
             <Icon>
@@ -81,7 +81,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
               <rect x="6" y="6" width="4" height="4" fill="var(--ore)" />
             </Icon>
           ),
-          label: 'Rival harvester carrying ore',
+          label: 'Rival hauler carrying ore',
         },
         { icon: <Icon>{tri('var(--danger)')}</Icon>, label: 'Rival raider (hostile only)' },
         { icon: <Icon><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="var(--danger)" strokeDasharray="3 2" /></Icon>, label: 'Rival base' },
@@ -111,8 +111,8 @@ export function AgentLegend({ sim }: { sim: Sim }) {
     map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeDasharray="3 2" /></Icon>, label: 'Live link reach (Common Picture)' });
 
   const fleets: Item[] =
-    sim.fleets.length > 1
-      ? sim.fleets.map((f) => ({
+    played(sim).length > 1
+      ? played(sim).map((f) => ({
           icon: f.id ? (
             <Icon>
               <circle cx="8" cy="8" r="4" fill="var(--hauler)" />

@@ -3,7 +3,7 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, fleetDefaults,
+  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, fleetDefaults, played, rivalFleet,
 } from './sim';
 import type { Config, Sim } from './types';
 import { fallResponses, replay, replayMine, story, variantsFor } from './report';
@@ -778,7 +778,7 @@ describe('lessons', () => {
         if (total(a) === top) expect(total(b), `${a.id} <= ${b.id}`).toBe(top);
         else expect(total(a), `${a.id} < ${b.id}`).toBeLessThan(total(b));
       }
-    for (const l of LEVELS.filter((l) => l.complexity.rank === 5)) expect(!!l.switching || !!l.rival || !!l.fleets, l.id).toBe(true);
+    for (const l of LEVELS.filter((l) => l.complexity.rank === 5)) expect(!!l.switching || !!l.fleets, l.id).toBe(true);
   });
 
   it('only Shifting Ground talks about stigmergy', () => {
@@ -936,10 +936,14 @@ describe('Contested Ground', () => {
   it('fields raiders only against a hostile rival, and only a hostile rival raids or a passive one shoves no one', () => {
     for (const rival of ['passive', 'pushy', 'hostile'] as const) {
       const s = createSim(level, withDefaults(level, { rival }), levelSeed(i));
-      expect(s.rivals.filter((a) => a.raider).length).toBe(rival === 'hostile' ? level.rival!.raiders : 0);
-      expect(s.rivals.filter((a) => !a.raider).length).toBe(level.rival!.harvesters);
+      const r = rivalFleet(s)!;
+      const mine = (role: string) => s.agents.filter((a) => a.fleet === r.id && a.role === role).length;
+      // The stance the player picks is the rival fleet's own aggression.
+      expect(r.cfg.aggression).toBe(rival);
+      expect(mine('raider')).toBe(rival === 'hostile' ? 3 : 0);
+      expect(mine('hauler')).toBe(10);
       runToEnd(s);
-      expect(s.rivalDelivered).toBeGreaterThan(0);
+      expect(r.delivered).toBeGreaterThan(0);
       if (rival !== 'hostile') expect(s.spilled).toBe(0);
       if (rival === 'passive') expect(s.shoves).toBe(0);
     }
@@ -948,19 +952,46 @@ describe('Contested Ground', () => {
 
   it("rivals lift the drawn fog but not the player's own record, and never join the player's fleet", () => {
     const s = createSim(level, withDefaults(level, { crew: { scout: 0 }, comm: 'silent' }), levelSeed(i));
-    const rb = s.rivalBase!;
+    const r = rivalFleet(s)!;
+    const rb = r.base;
     for (let t = 0; t < 30 * TPS; t++) step(s);
     // No agent of the player's has been near the rival's base this early: the player's fleet has not
     // seen it, but the map shows it, because the rival has.
     const at = s.grid.idx(rb.x, rb.y);
     expect(s.seen[at]).toBe(0);
     expect(player(s).seen[at]).toBe(0);
-    expect(s.rivalSeen[at]).toBe(1);
+    expect(r.seen[at]).toBe(1);
     expect(s.shown[at]).toBe(1);
     expect(s.shownCount).toBeGreaterThan(s.seenCount);
     expect(s.deposits.some((d) => d.rivalSeen)).toBe(true);
-    expect(s.agents.every((a) => a.team === 0)).toBe(true);
-    expect(s.rivals.every((a) => a.team === 1)).toBe(true);
+    expect(s.agents.every((a) => a.fleet === 0 || a.fleet === r.id)).toBe(true);
+  });
+
+  it('the rival is a fleet of its own: no tab, its own rules, and it learns nothing from the player', () => {
+    const s = createSim(level, withDefaults(level, { comm: 'radio' }), levelSeed(i));
+    const r = rivalFleet(s)!;
+    expect(played(s)).toEqual([player(s)]);
+    expect(r.opponent).toBe(true);
+    expect(r.cfg.comm).toBe('silent');
+    expect(r.cfg.prior).toBe('survey');
+    // From the survey, every rival agent knows where the ore was before the run; the player's do not.
+    for (const a of s.agents) expect(a.known.size).toBe(a.fleet === r.id ? s.deposits.length : 0);
+    for (let t = 0; t < 60 * TPS; t++) step(s);
+    // The player's fleet radios all run; nothing it says reaches the rival.
+    for (const a of s.agents.filter((b) => b.fleet === r.id)) for (const rep of a.known.values()) expect(rep.hop).toBe(0);
+    expect(r.pings.length).toBe(0);
+  });
+
+  it('a stance changed mid-run fields or recalls the raiders', () => {
+    const s = createSim(level, withDefaults(level, { rival: 'passive' }), levelSeed(i));
+    for (let t = 0; t < 10 * TPS; t++) step(s);
+    const raiders = () => s.agents.filter((a) => a.role === 'raider').length;
+    expect(raiders()).toBe(0);
+    applyConfig(s, { rival: 'hostile' });
+    expect(raiders()).toBe(3);
+    applyConfig(s, { rival: 'pushy' });
+    expect(raiders()).toBe(0);
+    expect(rivalFleet(s)!.cfg.aggression).toBe('pushy');
   });
 
   it('against a hostile rival, haulers that keep clear deliver more than haulers that work alongside it', () => {
@@ -979,6 +1010,15 @@ describe('Fleets', () => {
   const level = LEVELS[i];
   const two = (a: Partial<Config>, b: Partial<Config>, seed = levelSeed(i)) =>
     createSim(level, [withDefaults(level, { ...fleetDefaults(level, 0), ...a }), withDefaults(level, { ...fleetDefaults(level, 1), ...b })], seed);
+
+  it("shoves between any two fleets, by the shoving fleet's own aggression", () => {
+    const calm = runToEnd(two({}, {}));
+    expect(calm.shoves).toBe(0);
+    const s = runToEnd(two({}, { aggression: 'pushy' }));
+    expect(s.shoves).toBeGreaterThan(0);
+    // Fleet B's settings are its own: A stays passive.
+    expect(s.fleets[0].cfg.aggression).toBe('passive');
+  }, 60_000);
 
   it("logs every fleet's chatter, each under its own agents' labels", () => {
     const log = allLog(two({ comm: 'trails' }, { comm: 'radio' }));
