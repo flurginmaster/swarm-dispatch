@@ -1,6 +1,6 @@
 # Plan: competing fleets, then an evolving swarm
 
-**Status:** phases 1 and 2 are built: fleets as objects, with every mission playing out exactly as before (the fingerprint test), and a first two-fleet mission with per-fleet settings and a shared view. The open questions are decided: see section 8. It covers four requests:
+**Status:** phases 1 to 3 are built: fleets as objects, with every mission playing out exactly as before (the fingerprint test); a first two-fleet mission with per-fleet settings and a shared view; and Contested Ground's rival rebuilt as a fleet of its own. The open questions are decided: see section 8. It covers four requests:
 
 - a view of the map that lifts as *any* fleet discovers ground;
 - options that are set per fleet;
@@ -9,7 +9,7 @@
 
 ## 1. Where the code stands
 
-The game is built around one fleet. A rival exists only on Contested Ground, as a separate, hand-written behaviour (`actRival`, `actRaider`) bolted onto that fleet.
+The game is built around one fleet. A rival exists only on Contested Ground, as a separate, hand-written behaviour (`actRival`, `actRaider`) bolted onto that fleet. (This section describes the code before phase 1; phase 3 retired that behaviour.)
 
 | Assumption | Where | Size |
 | --- | --- | --- |
@@ -168,7 +168,7 @@ Built on fleets with growth. Each **agent carries a genome**: the dispositions t
 | --- | --- | --- |
 | 1. Fleets, no behaviour change (done) | `Fleet`, `cfg(s)`, per-fleet trails/radio/board/dice, fingerprint test | Every mission's fingerprint matches exactly; tests and lesson checks unchanged |
 | 2. Shared view and fleet UI (done) | Union view and view control, fleet colours, fleet tabs, per-fleet saved settings with migration, two-fleet HUD | A two-fleet test map is playable with different comm per fleet; old saved settings load as Fleet A |
-| 3. Contested Ground on fleets | Rival as a fleet; `prior`, `aggression`, raider role; `actRival` retired | Its study and lesson check rerun and the doc updated; the claim still holds |
+| 3. Contested Ground on fleets (done) | Rival as a fleet; `prior`, `aggression`, raider role; `actRival` retired | Its study and lesson check rerun and the doc updated; the claim still holds |
 | 4. Eavesdropping and growth | Read rival trails, overhear rival radio; reproduction, attrition, population chart; tests for each | Tests cover eavesdropping only when switched on, births, deaths and caps; the ontology and world-models rows are written |
 | 5. Competition missions | Tournament study (with growth and eavesdropping), `objective: 'share'`, two-fleet lesson check with side swap, share and population charts; Head to Head, Two Niches, and an eavesdropping mission if the study supports one | Each claim shown in ≥ 40% of 40 seed pairs (both sides), more than twice as often as against, and on the mission's own seed |
 | 6. Evolution | Genomes, inheritance with mutation, trait charts, fast-forward, the evolution mission | A study shows a trait shifting under a pressure and back without it, over many seeds |
@@ -209,3 +209,16 @@ Each phase ships as its own PR through the automated pipeline. Phases 1, 2 and 4
 - **Two Fleets** (mission 12, rank 5): a point-symmetric medium map, fleet A on trails against fleet B on radio by default, no quota (it runs to the storm, as an experiment does), and no checked claim yet. With the same rules on both sides the two fleets take within 5% of each other's ore over 12 seeds (a test); with these defaults the field is mined out and they split it about evenly, so balance is left for the competition missions (phase 5).
 - **Checks.** All 308 earlier fingerprints match exactly (28 added for Two Fleets). Tests (78) and the build pass. In the browser: tabs, per-fleet settings, the view control, the HUD, the legend and the report work with no errors.
 
+## Phase 3: what was done
+
+- **The rival is a fleet.** Contested Ground lists it in `Level.fleets` as an `opponent`: a fleet the player does not set, so it gets no tab, no settings of its own in the panels, and its red drawing, HUD tile, legend group and log lines (`RIVAL`). `rivalFleet(s)` finds it and `played(s)` lists the fleets the player sets. `Sim.rivals`, `rivalBase`, `rivalDelivered`, `rivalSeen`, `Trace.rival` and `Agent.team` and `raider` are gone; the rival's agents are in `s.agents` with `fleet` 1.
+- **New fleet options**, all per fleet and read only through the agent's own fleet (`cfgOf`):
+  - `prior`: `'none'` or `'survey'`, a survey of where the deposits were before the run. The rival's is a survey.
+  - `aggression`: `'passive'`, `'pushy'` (gives way to no agent of another fleet, shoves past them, and its haulers jostle them) or `'hostile'` (pushy, and its raiders go out).
+  - `pick`: how silent haulers choose among known deposits, `'spread'` (the usual: at random, nearer more likely) or `'nearest'`. Not in the plan; added because the rival's haulers, picking the usual way, spread over the field while its raiders guarded the nearest deposit, and keeping clear then helped much less. See [rival-fleets.md](rival-fleets.md).
+  - `FleetSpec.budget` and `FleetSpec.roles`: a fleet's own slots and agent types. The rival has 13 slots, haulers and raiders.
+- **The raider role** (`raider` in `ROLES`, costing a slot). A fleet fields its raiders only while hostile; their slots stay spent otherwise.
+- **The stance stays the player's choice.** The `rival` setting is a setting of the world kept with the player's own (like cave-ins): it sets the rival fleet's `aggression` when the run is built, when it changes, and in replays. So the run report's "a hostile rival" rows, the lesson check and saved settings work as before.
+- **Between any two fleets.** Shoving, jostling, raiding, warnings of rivals and keeping clear act between agents of different fleets, by each one's own `aggression` and `contest`. Raiders hunt any other fleet's loaded haulers.
+- **Checks.** Fingerprints: all 28 of Contested Ground's changed, as meant; so did Two Fleets' 4 runs with keep clear on, because keeping clear now works there too. The other 304 match exactly. Tests (85) and the build pass. `studies/rivals.study.ts` and the lesson check were rerun: the claim holds, 20 shown, 2 against, 18 even, and shown on the mission's own seed. Two studies read the player's ore as `s.delivered`, which had not existed since phase 1; they read `player(s).delivered` now.
+- **Still counted for the player's fleet only**, as before: the report's first sightings, news delay, activity shares, waiting and the debrief's `unheard`. Raids, ore lost to them and shoves are counted for the whole run (`Sim.spilled`, `raids`, `shoves`), not per fleet; with one aggressor that is the same thing. Phase 5 may want them on `Fleet`.

@@ -14,6 +14,7 @@ const ROLE_JOB: Record<Role, string> = {
   hauler: 'Carries ore home. Sees little.',
   beacon: 'Walks out, plants itself, and relays radio.',
   digger: 'Moves rubble out of the way.',
+  raider: "Knocks the load out of other fleets' haulers. Only a hostile fleet fields them.",
 };
 const RANKS = [1, 2, 3, 4, 5] as ComplexityRank[];
 

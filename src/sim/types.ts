@@ -1,6 +1,6 @@
 import type { Grid, MapSize } from './grid';
 
-export type Role = 'scout' | 'hauler' | 'beacon' | 'digger';
+export type Role = 'scout' | 'hauler' | 'beacon' | 'digger' | 'raider';
 export type Comm = 'silent' | 'trails' | 'radio';
 /**
  * The link to the board in Common Picture: none, only when an agent is at base, or live while it is
@@ -8,10 +8,19 @@ export type Comm = 'silent' | 'trails' | 'radio';
  */
 export type Board = 'none' | 'base' | 'live';
 /**
- * How hostile the rival fleet is (Contested Ground): it only competes for ore, it also shoves past the
- * player's agents, or it also sends raiders that knock the load out of loaded haulers. See docs/rival-fleets.md.
+ * How a fleet treats the other fleets on the map: it only competes for ore, it also shoves past their
+ * agents, or it also fields raiders that knock the load out of their loaded haulers. See docs/rival-fleets.md.
  */
-export type RivalStance = 'passive' | 'pushy' | 'hostile';
+export type Aggression = 'passive' | 'pushy' | 'hostile';
+/** How hostile the rival fleet is on Contested Ground, as the player chooses it: the rival fleet's aggression. */
+export type RivalStance = Aggression;
+/** What a fleet knows before the run: nothing, or a survey of where the deposits were. */
+export type Prior = 'none' | 'survey';
+/**
+ * How a hauler without radio picks among the deposits it knows of: spread out, at random with nearer ones
+ * more likely, or every hauler to the nearest by its own route home.
+ */
+export type Pick = 'spread' | 'nearest';
 /** How the player's haulers treat the rival: work alongside it, or keep clear of deposits where they have seen it. */
 export type Contest = 'share' | 'avoid';
 /** 0 = Stubborn, 1 = Shuffle, 2 = Priority */
@@ -60,10 +69,19 @@ export interface Config {
   gap: number;
   /** Missions with a board (Common Picture): when agents sync with it. Ignored elsewhere. */
   board: Board;
-  /** Missions with a rival fleet (Contested Ground): how hostile it is. Ignored elsewhere. */
+  /**
+   * Missions with a rival fleet the player does not set (Contested Ground): how hostile it is. A setting of
+   * the world, kept on the player's fleet; it sets the rival fleet's own aggression. Ignored elsewhere.
+   */
   rival: RivalStance;
-  /** Missions with a rival fleet: how the player's haulers treat it. Ignored elsewhere. */
+  /** How this fleet's haulers treat agents of other fleets: work alongside them, or keep clear. Ignored with one fleet. */
   contest: Contest;
+  /** What this fleet knew before the run: on 'survey', every agent starts knowing where the deposits were. */
+  prior: Prior;
+  /** How this fleet treats other fleets' agents: pushy shoves past them, hostile also fields its raiders. */
+  aggression: Aggression;
+  /** How its haulers without radio pick among deposits they know of. */
+  pick: Pick;
 }
 
 export type DropRule = 'heap' | 'spread' | 'carry' | 'clear';
@@ -156,7 +174,7 @@ export interface Deposit extends DepositSpec {
   seen: boolean;
   /** Its first radio report has been logged. */
   announced: boolean;
-  /** The rival fleet (Contested Ground) has seen it. Drawing only. */
+  /** A rival fleet the player does not set (Contested Ground) has seen it. Drawing only. */
   rivalSeen: boolean;
 }
 
@@ -198,15 +216,11 @@ export interface Agent {
   detour: Detour | null;
   /** The cell it last stepped aside from when its way on was blocked, so it does not step straight back (-1 for none). */
   aside: number;
-  /** 0 for the player's fleet, 1 for the rival fleet (Contested Ground). */
-  team: 0 | 1;
-  /** Index of the fleet it belongs to (Sim.fleets). Contested Ground's rival agents are still in fleet 0, as team 1, until the rival becomes a fleet of its own. */
+  /** Index of the fleet it belongs to (Sim.fleets). */
   fleet: number;
-  /** Rival fleet only: a raider, which hunts loaded haulers, rather than a harvester. */
-  raider: boolean;
-  /** Rival raiders: the tick it may hunt again after knocking a load loose. */
+  /** Raiders: the tick it may hunt again after knocking a load loose. */
   rest: number;
-  /** The player's agents: deposits by id, and the tick it last saw a rival working there or lost a load near it. Its own sightings only. */
+  /** Deposits by id, and the tick it last saw another fleet's agents working there or lost a load near it: its own sightings, and warnings heard. */
   rivals: Map<number, number>;
   /** Turns without finding a way outward, for beacons. */
   idle: number;
@@ -281,6 +295,11 @@ export interface Fleet {
   id: number;
   name: string;
   base: Point;
+  /** Fleet slots it has, and the agent types it may field. */
+  budget: number;
+  roles: Role[];
+  /** A fleet the player does not set (Contested Ground's rival): no tab of its own, drawn in red. */
+  opponent: boolean;
   /** Its rules now, and when the run started. */
   cfg: Config;
   startCfg: Settings;
@@ -310,6 +329,11 @@ export interface Fleet {
 export interface FleetSpec {
   name: string;
   base: [number, number];
+  /** A fleet the player does not set: its rules are its defaults, apart from the mission's own controls for it. */
+  opponent?: boolean;
+  /** Fleet slots, if not the mission's budget, and the agent types it fields, if not the mission's. */
+  budget?: number;
+  roles?: Role[];
   /** Laid over the mission's defaults. */
   defaults?: Partial<Settings>;
 }
@@ -437,8 +461,6 @@ export interface Level {
    * player's fleet (A) works from the base the map sets. See docs/competing-fleets-plan.md.
    */
   fleets?: FleetSpec[];
-  /** A rival fleet (Contested Ground): its base, how many harvesters it fields, and how many raiders when hostile. */
-  rival?: { base: [number, number]; harvesters: number; raiders: number };
   /** A board at base (Common Picture): how far a live link reaches from base, in cells, and the fleet slots it costs. */
   board?: { reach: number; cost: number };
   /** An experiment has no quota: it runs until the storm, then reports what happened. */
@@ -518,8 +540,6 @@ export interface Trace {
   outSeries: number[];
   /** Times a worker changed task, from hauling to digging or back. */
   switches: number;
-  /** Ore the rival fleet has taken home, sampled with `delivered` (Contested Ground). */
-  rival: number[];
   /** How many haulers, and diggers, were doing each activity at each sample. */
   haulerSeries: Record<Activity, number>[];
   diggerSeries: Record<DigActivity, number>[];
@@ -582,18 +602,10 @@ export interface Sim {
   peakStuck: number;
   /** Times an agent on Shuffle gave up on a jammed path and took another way. */
   detours: number;
-  /** The rival fleet (Contested Ground), which the player does not control, and its base. Empty elsewhere. */
-  rivals: Agent[];
-  rivalBase: Point | null;
-  /** Ground the rival fleet has seen, and how many cells, for drawing only: no agent reads it. */
-  rivalSeen: Uint8Array;
-  rivalSeenCount: number;
-  /** Ground anyone on the map has seen, the player's fleets and the rival alike, and how many cells: the fog drawn by default. Drawing only. */
+  /** Ground anyone on the map has seen, the player's fleets and any rival alike, and how many cells: the fog drawn by default. Drawing only. */
   shown: Uint8Array;
   shownCount: number;
-  /** Ore the rival fleet has taken home. */
-  rivalDelivered: number;
-  /** Ore knocked out of the player's haulers by raiders and lost, how many times, and how often a rival shoved past. */
+  /** Ore raiders knocked out of other fleets' haulers and lost, how many times, and how often a pushy fleet shoved past another's agents. */
   spilled: number;
   raids: number;
   /** When the chatter log last noted a raid, so it notes one every so often. Log only. */

@@ -1,3 +1,4 @@
+import { rivalFleet } from '../sim';
 import type { Sim } from '../sim';
 import { formatTicks } from '../game/format';
 
@@ -8,7 +9,7 @@ import { formatTicks } from '../game/format';
  */
 export function ChatterLog({ sim }: { sim: Sim }) {
   const items = sim.log.slice(-40).reverse();
-  const title = sim.rivalBase ? 'Fleet chatter and the rival' : 'Fleet chatter';
+  const title = rivalFleet(sim) ? 'Fleet chatter and the rival' : 'Fleet chatter';
   return (
     <section className="panel logbox" aria-live="polite">
       <h3>
@@ -17,9 +18,9 @@ export function ChatterLog({ sim }: { sim: Sim }) {
       <ol>
         {items.length === 0 && <li className="empty">Nothing yet. Start the mission.</li>}
         {items.map((e, i) => (
-          <li key={`${e.t}-${i}`} className={e.fleet ? 'fleet-b' : e.kind === 'r' ? 'rival' : undefined}>
+          <li key={`${e.t}-${i}`} className={e.kind === 'r' ? 'rival' : e.fleet ? 'fleet-b' : undefined}>
             <time>{formatTicks(e.t)}</time>
-            <b className={e.fleet ? 'fb' : e.kind}>{e.who}</b>
+            <b className={e.kind === 'r' ? e.kind : e.fleet ? 'fb' : e.kind}>{e.who}</b>
             <span>{e.text}</span>
           </li>
         ))}

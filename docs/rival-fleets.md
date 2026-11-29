@@ -4,21 +4,30 @@ Contested Ground is the mission about **competition between swarms**. A second f
 
 ## The rival fleet
 
-The rival fleet (`Sim.rivals`, `actRival` in `src/sim/sim.ts`) is a mining crew that **surveyed the field before the run**. Each rival agent knows where every deposit was when the run began. That is a prior, stated in the brief, as on Shifting Ground. Everything else it learns with its own eyes: which deposits have run dry, the rock in its way. Rivals have no radio, trails or board, and they read nothing the player's fleet knows. Each rival has its own map (`Agent.mind`), as every agent does ([world-models.md](world-models.md)), Its sightings lift the fog on the drawn map, as every fleet's do (`Sim.rivalSeen`, and `Sim.shown` for everyone's together), but they are drawing only: no agent reads them, and they never enter the player's fleet's own record (`Fleet.seen`, `Sim.seen`). Above the map, **Map shows** switches between what both fleets have seen, what yours has, and what the rival has.
+The rival is a **fleet of its own** (`Level.fleets[0]` on the mission, `Sim.fleets[1]` in a run, `rivalFleet(s)` in `src/sim/sim.ts`), like the fleets of Two Fleets, with one difference: it is an `opponent`, a fleet the player does not set. It gets no settings tab, and it is drawn in red. Its agents follow its own rules (`cfgOf`), roll its own dice and keep to its own signals, as every fleet's do ([competing-fleets-plan.md](competing-fleets-plan.md)). Its rules are fixed by the mission:
 
-- **Harvesters** (10) go to the deposit with ore nearest their own base, by their own route, mine it, and carry the ore home. When one runs dry they move on to the next nearest, so the rival works from its base toward the middle.
-- **Raiders** (3, hostile only) pick their deposit by the same rule, so they turn up where the harvesters work without anyone telling them. There they patrol. A raider that sees a loaded hauler of the player's within 5 cells chases it; beside it, it knocks the load out, and the ore is lost. It then rests 4 s before it hunts again, walking back to the deposit it guards. Raiders are as quick as an empty hauler, so quicker than a loaded one.
+- **A survey before the run** (`prior: 'survey'`): each rival agent knows where every deposit was when the run began. That is a prior, stated in the brief, as on Shifting Ground. Everything else it learns with its own eyes: which deposits have run dry, the rock in its way.
+- **Silent**, with no scouts and no board: rivals send no signal, and, like any fleet, hear none of the player's. Each has its own map (`Agent.mind`), as every agent does ([world-models.md](world-models.md)).
+- **Every hauler to the nearest deposit** (`pick: 'nearest'`): a silent hauler usually picks among the deposits it knows of at random, nearer ones more likely, so a fleet spreads out. The rival's all pick the nearest with ore by their own route home, so the rival works the field from its base toward the middle.
+- **13 slots**: 10 haulers, and 3 raiders (the `raider` role), which only a hostile fleet sends out (`aggression: 'hostile'`). Raiders keep their slots whatever the stance, so a calmer rival does not field more haulers.
+
+Its sightings lift the fog on the drawn map, as every fleet's do (its `Fleet.seen`, and `Sim.shown` for everyone's together), but they are drawing only: no agent reads them, and they never enter the player's fleet's own record (`Sim.seen`). Above the map, **Map shows** switches between what both fleets have seen, what yours has, and what the rival has.
+
+- **Haulers** (10) are ordinary haulers on the rival fleet's rules: they go to the deposit with ore nearest their own base, mine it, and carry the ore home. When one runs dry they move on to the next nearest, and like any hauler they take ore they see on the way.
+- **Raiders** (3, hostile only) guard the deposit with ore nearest their base, so they turn up where their fleet's haulers work without anyone telling them. There they patrol. A raider that sees a loaded hauler of another fleet within 5 cells chases it; beside it, it knocks the load out, and the ore is lost. It then rests 4 s before it hunts again, walking back to the deposit it guards. Raiders are as quick as an empty hauler, so quicker than a loaded one.
 
 The rival is not scored against the player, who still has a quota (86 ore in 3 minutes). The HUD shows the rival's haul and the ore lost to raids, and the run report draws the rival's ore beside the player's.
 
+**Between any two fleets.** Shoving, raiding, keeping clear and warnings of rivals are not Contested Ground's own code any more. Each works between any two fleets, by each fleet's own settings: its `aggression` (pushy agents shove past, and jostle, other fleets' agents; a hostile fleet also sends its raiders, if it has the slots for them) and its `contest` (whether its haulers keep clear of deposits where they have seen another fleet's agents). On Two Fleets both fleets are passive and work alongside each other by default, so nothing there changes unless those settings do.
+
 ## The spectrum: how hostile the rival is
 
-A setting the player chooses (`rival`):
+A setting the player chooses (`rival`). It is a setting of the world, kept with the player's own: it sets the rival fleet's `aggression`, which is what the rival's agents read.
 
 | Stance | What the rival does | Kind of competition |
 | --- | --- | --- |
-| **Passive** | Mines the same deposits. It gives way by the player's right-of-way rule like any of the player's agents. | Exploitation: it competes only by taking ore first. |
-| **Pushy** | The same, but it gives way to none of the player's agents and shoves past them, and its harvesters jostle any of the player's agents they stand beside, even on the shared ground around a deposit. A shoved or jostled agent loses 0.8 s. | Interference: it gets in the way. |
+| **Passive** | Mines the same deposits. It gives way by its own right-of-way rule (Priority), like any fleet. | Exploitation: it competes only by taking ore first. |
+| **Pushy** | The same, but it gives way to none of the player's agents and shoves past them, and its haulers jostle any of the player's agents they stand beside, even on the shared ground around a deposit. A shoved or jostled agent loses 0.8 s. | Interference: it gets in the way. |
 | **Hostile** | Pushy, plus raiders. | Aggression: sabotage of the player's work. |
 
 ## The response: how the player's haulers treat it
@@ -36,25 +45,27 @@ An earlier layout put the rich ore in two pairs, each nearer one base. Each flee
 
 ## Results
 
-40 seeds (`studies/rivals.study.ts`), at the mission's defaults: radio, 2 scouts, Priority right of way.
+40 seeds (`studies/rivals.study.ts`), at the mission's defaults: radio, 2 scouts, Priority right of way. Rerun when the rival became a fleet of its own (phase 3 of [competing-fleets-plan.md](competing-fleets-plan.md)).
 
 | Rival | Your haulers | Runs reaching 86 | Your ore | Rival's ore | Your ore lost to raids | Shoves | Own seed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Passive | Work alongside | 40 of 40 | 86.0 | 85.8 | 0 | 0 | win 2:35 |
-| Passive | Keep clear | 40 of 40 | 86.1 | 85.8 | 0 | 0 | win 2:39 |
-| Pushy | Work alongside | 40 of 40 | 86.0 | 86.4 | 0 | 21 | win 2:34 |
-| Pushy | Keep clear | 40 of 40 | 86.0 | 86.7 | 0 | 19 | win 2:35 |
-| Hostile (defaults) | Work alongside | 15 of 40 | 81.7 | 90.5 | 48.2 | 41 | lose, 78 |
-| Hostile | Keep clear | 36 of 40 | 85.8 | 92.1 | 23.9 | 20 | win 2:46 |
+| Passive | Work alongside | 39 of 40 | 86.0 | 85.7 | 0 | 0 | win 2:30 |
+| Passive | Keep clear | 40 of 40 | 86.1 | 85.8 | 0 | 0 | win 2:30 |
+| Pushy | Work alongside | 40 of 40 | 86.0 | 85.8 | 0 | 19 | win 2:34 |
+| Pushy | Keep clear | 40 of 40 | 86.0 | 86.2 | 0 | 18 | win 2:36 |
+| Hostile (defaults) | Work alongside | 17 of 40 | 82.2 | 90.9 | 45.1 | 40 | lose, 85 |
+| Hostile | Keep clear | 35 of 40 | 85.8 | 92.4 | 26.6 | 23 | win 2:42 |
 
 What it shows:
 
-- **Keep clear of a hostile rival.** Raiders knock about 48 loads a run out of haulers working alongside the rival. Keeping clear halves that, and wins 36 runs in 40 against 15.
-- **A rival that is not hostile is not worth avoiding.** Against a passive or pushy rival, keeping clear wins no more and is a second slower on the mission's own seed: ore the rival takes first is gone either way.
-- **The lesson check** (`studies/missions.study.ts`, the run report's own check, from the defaults against keeping clear) shows the claim in 26 of 40 pairs, goes against it in 1, and is too close to call in 13. On the mission's own seed it is shown: working alongside loses with 78 of 86, keeping clear wins at 2:46.
+- **Keep clear of a hostile rival.** Raiders knock about 45 loads a run out of haulers working alongside the rival. Keeping clear takes that down to about 27, and wins 35 runs in 40 against 17.
+- **A rival that is not hostile is not worth avoiding.** Against a passive or pushy rival, keeping clear wins no more, and is no faster on the mission's own seed: ore the rival takes first is gone either way.
+- **The lesson check** (`studies/missions.study.ts`, the run report's own check, from the defaults against keeping clear) shows the claim in 20 of 40 pairs, goes against it in 2, and is too close to call in 18. On the mission's own seed it is shown: working alongside loses with 85 of 86, keeping clear wins at 2:42. That clears the bar (at least 40% of pairs, more than twice as often as against), though by less than before the rival became a fleet (26 shown, 1 against, 13 even), and the own seed is now a near thing.
 - **Pushy rivals barely slow the player here.** About 20 shoves a run, most of a second each, do not move the player's ore. A tighter quota, or a map where haulers queue, would show it.
 
-**A bug the first figures hid.** A rival harvester that reached a deposit just as it ran dry stayed in its mining state with nothing to mine, and stood there for the rest of the run. Those frozen harvesters jostled the player's agents hundreds of times a run and kept the rival's haul low (about 68 ore). With the bug fixed, the rival takes about 86, shoves fell to about 20, and raiders had to be made stronger (3 rather than 2, resting 4 s rather than 6) for hostility to cost the player anything.
+**What moving the rival onto the fleet model changed.** Its haulers are now ordinary haulers, so they vary in speed and strength as every fleet's do (`VARY`), take ore they see on the way, and give way by their own fleet's right-of-way rule rather than the player's. As plain silent haulers they spread over the three centre deposits, while the raiders still guarded the nearest. Keeping clear then shunned every centre deposit alike, and helped much less (27 wins in 40 against 20). The brief says the rival works the deposits nearest its base first, so the rival fleet picks the nearest (`pick: 'nearest'`), and keeping clear pays again. Two Fleets' runs with keep clear on also changed, because keeping clear now works between any two fleets; every other mission plays exactly as before (the fingerprint test).
+
+**A bug the first figures hid** (before the rival was a fleet). A rival harvester that reached a deposit just as it ran dry stayed in its mining state with nothing to mine, and stood there for the rest of the run. Those frozen harvesters jostled the player's agents hundreds of times a run and kept the rival's haul low (about 68 ore). With the bug fixed, the rival takes about 86, shoves fell to about 20, and raiders had to be made stronger (3 rather than 2, resting 4 s rather than 6) for hostility to cost the player anything.
 
 ## Classification (see [ontology.md](ontology.md))
 

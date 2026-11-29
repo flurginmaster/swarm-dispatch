@@ -28,9 +28,10 @@ function hash(nums: number[]): string {
 }
 
 function fingerprint(s: Sim): string {
-  const agents = [...s.agents, ...s.rivals].flatMap((a) => [a.id, a.x, a.y, a.carry, a.load, a.blocked, a.cd]);
+  const agents = s.agents.flatMap((a) => [a.id, a.x, a.y, a.carry, a.load, a.blocked, a.cd]);
   const deposits = s.deposits.flatMap((d) => [d.id, d.amt]);
-  const totals = [s.tick, player(s).delivered, s.rivalDelivered, s.spilled, s.raids, s.shoves, s.detours, s.waitTicks, s.agentTicks, s.peakStuck, ...s.fleets.slice(1).map((f) => f.delivered)];
+  // The 0 stands where the rival's ore was counted before it became a fleet; it is counted with the other fleets now.
+  const totals = [s.tick, player(s).delivered, 0, s.spilled, s.raids, s.shoves, s.detours, s.waitTicks, s.agentTicks, s.peakStuck, ...s.fleets.slice(1).map((f) => f.delivered)];
   return `${s.over}:${s.tick}:${player(s).delivered}:${hash(totals)}:${hash(agents)}:${hash(deposits)}:${hash(s.trace.delivered)}`;
 }
 

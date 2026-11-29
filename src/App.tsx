@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LEVELS, atDefaults, fleetLetter } from './sim';
+import { LEVELS, atDefaults, fleetLetter, played, rivalFleet } from './sim';
 import { useGame } from './game/useGame';
 import type { Speed } from './game/useGame';
 import { MissionBar } from './components/MissionBar';
@@ -12,7 +12,6 @@ import { Intro } from './components/Intro';
 import { introSeen, markIntroSeen } from './game/storage';
 import { BriefPanel, CommsPanel, DigPanel, FleetPanel, Inspector, PolicyPanel, RivalPanel, WorkPanel } from './components/Panels';
 import { Segmented } from './components/Segmented';
-import { RIVAL_VIEW } from './render/drawMap';
 
 const SPEEDS: Speed[] = [1, 2, 4, 8];
 
@@ -20,8 +19,11 @@ export default function App() {
   const g = useGame();
   const { sim } = g;
   // On missions with several fleets, the controls edit the fleet picked in the tabs.
-  const multi = sim.fleets.length > 1;
-  const fleet = multi ? Math.min(g.fleet, sim.fleets.length - 1) : 0;
+  // A rival the player does not set gets no tab: its stance is set in its own panel.
+  const tabs = played(sim);
+  const multi = tabs.length > 1;
+  const rival = rivalFleet(sim);
+  const fleet = multi ? Math.min(g.fleet, tabs.length - 1) : 0;
   const configure = useCallback((patch: Parameters<typeof g.configure>[0]) => g.configure(patch, fleet), [g, fleet]);
   // The introduction opens by itself on a first visit, and from its button any time after.
   const [introOpen, setIntroOpen] = useState(() => !introSeen());
@@ -68,7 +70,7 @@ export default function App() {
       <div className="stage">
         <section className="field" aria-label="Field map">
           <Hud sim={sim} />
-          {(multi || sim.rivalBase) && (
+          {(multi || rival) && (
             <div className="viewbar">
               <span>Map shows</span>
               <Segmented<string>
@@ -79,12 +81,12 @@ export default function App() {
                   multi
                     ? [
                         { value: 'all', label: 'Both fleets' },
-                        ...sim.fleets.map((f) => ({ value: String(f.id), label: `What ${fleetLetter(f.id)} has seen` })),
+                        ...tabs.map((f) => ({ value: String(f.id), label: `What ${fleetLetter(f.id)} has seen` })),
                       ]
                     : [
                         { value: 'all', label: 'Both fleets' },
                         { value: '0', label: 'What you have seen' },
-                        { value: String(RIVAL_VIEW), label: 'What the rival has seen' },
+                        { value: String(rival!.id), label: 'What the rival has seen' },
                       ]
                 }
               />
@@ -136,7 +138,7 @@ export default function App() {
           <BriefPanel level={sim.level} />
           {multi && (
             <div className={`fleet-tabs fleet-${fleet ? 'b' : 'a'}`} role="tablist" aria-label="Which fleet's rules to set">
-              {sim.fleets.map((f) => (
+              {tabs.map((f) => (
                 <button
                   key={f.id} type="button" role="tab" aria-selected={f.id === fleet}
                   className={f.id ? 'tab-b' : 'tab-a'} onClick={() => g.setFleet(f.id)}
@@ -149,7 +151,7 @@ export default function App() {
           <FleetPanel sim={sim} fleet={fleet} configure={configure} />
           <CommsPanel sim={sim} fleet={fleet} configure={configure} />
           <PolicyPanel sim={sim} fleet={fleet} configure={configure} />
-          {sim.level.rival && <RivalPanel sim={sim} configure={g.configure} />}
+          {rival && <RivalPanel sim={sim} configure={g.configure} />}
           {sim.level.switching && <WorkPanel sim={sim} fleet={fleet} configure={configure} />}
           {sim.hasRubble && <DigPanel sim={sim} fleet={fleet} configure={configure} />}
           <Inspector sim={sim} selectedId={g.selectedId} />

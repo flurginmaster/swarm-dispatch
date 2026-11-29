@@ -1,4 +1,4 @@
-import { DIG, DIRS, PING_TICKS, fleetLetter, vision, player } from '../sim';
+import { DIG, DIRS, PING_TICKS, fleetLetter, played, rivalFleet, vision, player } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -12,6 +12,7 @@ export interface Palette {
   hauler: string;
   beacon: string;
   digger: string;
+  raider: string;
   ore: string;
   trail: string;
   danger: string;
@@ -30,7 +31,7 @@ export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (n: string) => css.getPropertyValue(n).trim();
   return {
-    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'),
+    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), raider: v('--danger'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'), fleetB: v('--fleet-b'),
   };
@@ -42,6 +43,7 @@ const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square'> = {
   hauler: 'circle',
   beacon: 'diamond',
   digger: 'square',
+  raider: 'triangle',
 };
 
 const TAU = Math.PI * 2;
@@ -106,12 +108,9 @@ function rgb(hex: string): [number, number, number] {
 const agentColor = (a: Agent, P: Palette) =>
   a.carry ? P.ore : a.role !== 'hauler' ? P[a.role] : a.lead ? P.lead : P.hauler;
 
-/** `viewFleet` for the map as the rival fleet (Contested Ground) has seen it. */
-export const RIVAL_VIEW = -1;
-
 /**
  * Draw one frame. Also eases each agent's render position toward its cell. `viewFleet` shows the map
- * as one fleet has seen it (RIVAL_VIEW: the rival); null shows what anyone has seen.
+ * as one fleet has seen it (a rival's too); null shows what anyone has seen.
  */
 export function drawMap(
   cx: CanvasRenderingContext2D,
@@ -123,10 +122,11 @@ export function drawMap(
   viewFleet: number | null = null,
 ) {
   const { w: gw, h: gh } = s.grid;
-  const rivalView = viewFleet === RIVAL_VIEW;
-  const seen = viewFleet == null ? s.shown : rivalView ? s.rivalSeen : s.fleets[viewFleet].seen;
-  const seenKey =
-    viewFleet == null ? `all:${s.shownCount}` : rivalView ? `rival:${s.rivalSeenCount}` : `${viewFleet}:${s.fleets[viewFleet].seenCount}`;
+  const rival = rivalFleet(s);
+  const rivalView = viewFleet != null && s.fleets[viewFleet].opponent;
+  const seen = viewFleet == null ? s.shown : s.fleets[viewFleet].seen;
+  const seenKey = viewFleet == null ? `all:${s.shownCount}` : `${viewFleet}:${s.fleets[viewFleet].seenCount}`;
+  const lettered = played(s).length > 1;
   const hue = (fleet: number, own: string) => (fleet ? P.fleetB : own);
   const c = view.cell;
   const detailed = c >= DETAIL_CELL;
@@ -206,19 +206,19 @@ export function drawMap(
   cx.textAlign = 'center';
   for (const f of s.fleets) {
     const b = f.base;
-    if ((f.id || viewFleet != null) && !seen[s.grid.idx(b.x, b.y)]) continue;
+    if (f.opponent || ((f.id || viewFleet != null) && !seen[s.grid.idx(b.x, b.y)])) continue;
     cx.strokeStyle = hue(f.id, P.ink);
     cx.lineWidth = 1.5;
     cx.strokeRect((b.x - 1) * c + 0.5, (b.y - 1) * c + 0.5, c * 3 - 1, c * 3 - 1);
     if (c >= 10) {
       cx.fillStyle = hue(f.id, P.ink);
       cx.font = `500 ${Math.max(8, c * 0.42)}px "IBM Plex Mono", monospace`;
-      cx.fillText(s.fleets.length > 1 ? `BASE ${fleetLetter(f.id)}` : 'BASE', (b.x + 0.5) * c, (b.y + 0.5) * c + c * 0.15);
+      cx.fillText(lettered ? `BASE ${fleetLetter(f.id)}` : 'BASE', (b.x + 0.5) * c, (b.y + 0.5) * c + c * 0.15);
     }
   }
 
-  // The rival fleet's base (Contested Ground), once the fleet has seen it.
-  const rb = s.rivalBase;
+  // The rival fleet's base (Contested Ground), once the fleet in view has seen it.
+  const rb = rival?.base;
   if (rb && seen[s.grid.idx(rb.x, rb.y)]) {
     cx.strokeStyle = P.danger;
     cx.lineWidth = 1.5;
@@ -310,10 +310,12 @@ export function drawMap(
     cx.globalAlpha = 1;
   }
 
-  // Agents. Another fleet's show where the fleet in view has seen, ringed in their fleet's color.
+  // Agents. Another fleet's show where the fleet in view has seen, ringed in their fleet's color. A
+  // rival's are drawn after, in red.
   for (const a of s.agents) {
     a.rx += (a.x - a.rx) * 0.3;
     a.ry += (a.y - a.ry) * 0.3;
+    if (s.fleets[a.fleet].opponent) continue;
     if (viewFleet != null && a.fleet !== viewFleet && !seen[s.grid.idx(a.x, a.y)]) continue;
     const px = (a.rx + 0.5) * c;
     const py = (a.ry + 0.5) * c;
@@ -390,12 +392,10 @@ export function drawMap(
     }
   }
 
-  // Rival agents, where the fleet has seen the ground: harvesters as hollow rings (a core while loaded),
-  // raiders as solid triangles.
-  for (const a of s.rivals) {
-    a.rx += (a.x - a.rx) * 0.3;
-    a.ry += (a.y - a.ry) * 0.3;
-    if (!seen[s.grid.idx(a.x, a.y)]) continue;
+  // A rival's agents, where the fleet in view has seen the ground: haulers as hollow rings (a core
+  // while loaded), raiders as solid triangles.
+  for (const a of s.agents) {
+    if (!s.fleets[a.fleet].opponent || !seen[s.grid.idx(a.x, a.y)]) continue;
     const px = (a.rx + 0.5) * c;
     const py = (a.ry + 0.5) * c;
     cx.fillStyle = P.danger;
@@ -405,7 +405,7 @@ export function drawMap(
       cx.fillRect(px - r / 2, py - r / 2, r, r);
       continue;
     }
-    if (a.raider) {
+    if (a.role === 'raider') {
       const [dx, dy] = DIRS[a.heading];
       cx.save();
       cx.translate(px, py);
@@ -485,11 +485,11 @@ function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palett
     cx.fillRect(m.x + d.x * k - 1.5, m.y + d.y * k - 1.5, 3, 3);
   }
   for (const a of s.agents) {
-    cx.fillStyle = a.fleet ? P.fleetB : agentColor(a, P);
+    const rival = s.fleets[a.fleet].opponent;
+    if (rival && !s.shown[s.grid.idx(a.x, a.y)]) continue;
+    cx.fillStyle = rival ? P.danger : a.fleet ? P.fleetB : agentColor(a, P);
     cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
   }
-  cx.fillStyle = P.danger;
-  for (const a of s.rivals) if (s.shown[s.grid.idx(a.x, a.y)]) cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
   // The part of the map the main view shows.
   cx.strokeStyle = P.ink;
   cx.lineWidth = 1;

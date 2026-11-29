@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { DIG, FILLER, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision, cfgOf } from '../sim';
+import { DIG, FILLER, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision, cfgOf, rivalFleet } from '../sim';
 import type { Agent, Board, Comm, Config, Contest, DropRule, Level, Policy, Report, RivalStance, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
@@ -455,16 +455,18 @@ export function DigPanel({ sim, fleet = 0, configure }: ConfigProps) {
 /** Contested Ground: how hostile the rival fleet is, and how your haulers treat it. */
 export function RivalPanel({ sim, fleet = 0, configure }: ConfigProps) {
   const c = sim.fleets[fleet].cfg;
-  const r = sim.level.rival!;
+  const r = rivalFleet(sim)!;
+  const haulers = sim.agents.filter((a) => a.fleet === r.id && a.role === 'hauler').length;
+  const raiders = r.cfg.crew.raider ?? 0;
   return (
     <section className="panel">
       <h3>
         <em>R</em>The rival fleet
       </h3>
       <div className="note">
-        {r.harvesters} harvesters{c.rival === 'hostile' ? ` and ${r.raiders} raiders` : ''}, from their own base on the far side. They
+        {haulers} haulers{c.rival === 'hostile' ? ` and ${raiders} raiders` : ''}, from their own base on the far side. They
         surveyed the field before the run, so they know where the ore was, and work the deposits nearest their base first.
-        So far they have taken {sim.rivalDelivered} ore home.
+        So far they have taken {r.delivered} ore home.
       </div>
       <Ctl fixed={isFixed(sim, 'rival')}>
         <div className="row">

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
-  fleetLetter, judge, lessonFor, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player,
+  fleetLetter, judge, lessonFor, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet,
 } from '../sim';
 import type { Activity, DigActivity, Moment, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
@@ -55,9 +55,9 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           )}
         </header>
 
-        {sim.fleets.length > 1 ? (
+        {played(sim).length > 1 ? (
           <div className="tiles">
-            {sim.fleets.map((f) => (
+            {played(sim).map((f) => (
               <Tile
                 key={f.id}
                 label={`${fleetLetter(f.id)}: ${f.name}`}
@@ -269,8 +269,8 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
   const moments = sim.trace.moments.filter((m) => MOMENT_SHOWN.includes(m.kind));
   const quota = sim.quota > 0;
   const otherMax = Math.max(0, ...others.map((r) => r.delivered));
-  const rival = sim.rivalBase ? sim.trace.rival : null;
-  const yMax = Math.max(sim.quota, ...sim.fleets.map((f) => f.delivered), otherMax, sim.rivalDelivered, 1) * 1.08;
+  const rival = rivalFleet(sim)?.series ?? null;
+  const yMax = Math.max(sim.quota, ...sim.fleets.map((f) => f.delivered), otherMax, 1) * 1.08;
   const x = (t: number) => PAD.l + (t / sim.limit) * (CW - PAD.l - PAD.r);
   const y = (v: number) => CH - PAD.b - (v / yMax) * (CH - PAD.t - PAD.b);
   const line = (vals: number[], end: number) =>
@@ -323,7 +323,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
           <polyline key={k} className="ghost" points={line(r.series, r.tick)} />
         ))}
         {rival && <polyline className="rival-series" points={line(rival, sim.tick)} />}
-        {sim.fleets.slice(1).map((f) => (
+        {played(sim).slice(1).map((f) => (
           <polyline key={f.id} className="fleet-series" points={line(f.series, sim.tick)} />
         ))}
         <polyline className="series" points={pts} />
@@ -341,7 +341,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
       <ul className="legend-row">
         <li><i className="s1" /> this run</li>
         {rival && <li><i className="rival-key" /> the rival fleet's ore</li>}
-        {sim.fleets.slice(1).map((f) => (
+        {played(sim).slice(1).map((f) => (
           <li key={f.id}><i className="fleet-key" /> {f.name}'s ore</li>
         ))}
         <li><i className="ghost-key" /> your rules on new dice{sim.level.random ? ' and new maps' : ''}{others.length ? ` (${others.length})` : ', running…'}</li>
@@ -560,7 +560,7 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   const max =Math.max(sim.quota, ...rows.map((r) => r.here?.delivered ?? 0)) || 1;
   // What the table measures: with several fleets, the player's share of all ore; on other experiments,
   // how long the short way stayed open; otherwise, wins.
-  const multi = sim.fleets.length > 1;
+  const multi = played(sim).length > 1;
   const exp = multi || !!sim.level.experiment;
   const measure = (r: Replay) => (multi ? r.share : r.open);
   const rank = exp ? (r: Row) => (r.here ? measure(r.here) : -1) : score;

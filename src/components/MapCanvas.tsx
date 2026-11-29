@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MutableRefObject, PointerEvent, ReactNode } from 'react';
 import type { Sim } from '../sim';
-import { RIVAL_VIEW, TerrainLayer, drawMap, readPalette } from '../render/drawMap';
+import { TerrainLayer, drawMap, readPalette } from '../render/drawMap';
 import type { Palette } from '../render/drawMap';
 import {
   centerOn, clampCamera, fitCamera, maxZoom, minimapRect, toView, toWorld, zoomAt,
@@ -97,7 +97,7 @@ export function MapCanvas({ simRef, selectedId, viewFleet = null, onSelect, chil
         camRef.current = centerOn(camRef.current, sel.rx + 0.5, sel.ry + 0.5, w, h, s.grid);
       }
       const v = viewRef.current;
-      const vf = v != null && ((v >= 0 && v < s.fleets.length) || (v === RIVAL_VIEW && s.rivalBase)) ? v : null;
+      const vf = v != null && v >= 0 && v < s.fleets.length ? v : null;
       drawMap(ctx, s, toView(camRef.current, w, h, s.grid), selRef.current, palette, terrain, vf);
       raf = requestAnimationFrame(frame);
     };
