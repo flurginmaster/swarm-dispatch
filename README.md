@@ -4,10 +4,10 @@ A browser game about multiagent systems. You never move a unit: you set the rule
 
 A fleet of scouts and haulers works a fogged grid to bring ore back to base before a storm hits. Each agent only acts on what it has seen or heard: it targets deposits it has a report of, plans routes on its own map, around rock it has seen itself (unseen ground counts as open until it looks; no map is shared by the fleet), and judges crowding from the destinations it can hear on the radio. You choose:
 
-- **Fleet mix:** a fixed budget split between scouts (fast, see 7 cells, carry nothing), haulers (carry ore, see 2 cells) and, where a mission offers them, beacons.
+- **Fleet mix:** a fixed budget split between scouts (fast, see 7 cells, carry nothing) and haulers (carry ore, see 2 cells), plus, where a mission offers them, beacons, which come on top of the budget.
 - **How they share news:** Silent, Trails (a fading scent; a scout that spots ore walks to it, then lays the trail home from there), or Radio (sightings reach only agents within radio range, costs 3 fleet slots, free on All Hands).
-- **Radio range and relay hops:** how far a broadcast carries, and how many times agents may pass on news they only heard.
-- **Beacons and spacing:** beacons walk out toward the farthest news, plant themselves a set distance past the last beacon they passed, and relay everything they hear.
+- **Radio range and relay hops:** how far a broadcast carries, and how many times agents may pass on news they only heard. A message is heard only within its sender's range. On Echo Canyon each type has its own radio: haulers short, scouts stronger, beacons strongest.
+- **Beacons and spacing:** beacons are set out at random across the map before the run, at least the spacing apart, and never move. They relay everything they hear, without using a hop. See [docs/beacons.md](docs/beacons.md).
 - **Trail memory and curiosity:** how long scent lasts, and how often a hauler ignores a lead.
 - **Right of way:** for when agents block each other. **Stubborn** agents wait. **Shuffle** agents step aside at once into a free cell just as near their goal that leads on, or failing that to a random one after a short wait, and one that has come no nearer its goal for 1 s gives up on that path and plans another way round the agents it sees ahead. **Priority** lets the higher rank (loaded haulers first) swap past.
 - **Board at base,** on Common Picture: no board, a board agents read and write only at base, or a live link that reaches agents near base (costs 3 fleet slots).
@@ -22,7 +22,7 @@ Your settings are remembered per mission, across Try again, mission switches and
 
 No two agents are identical. Each one's time per step is drawn within ±20% of its role's, and a digger's load within ±20% of 4 units, once when it is made, so some are simply quicker or stronger than others. The inspector shows how a selected agent compares. Runs stay repeatable from their seed. See [docs/variation.md](docs/variation.md).
 
-On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds; planted ones get a ring, and dotted lines join beacons close enough to hear each other. Diggers are tan squares, with a brown core while they carry rubble. Rubble is brown, and each block is sized by how much rubble the cell holds. Ground haulers have worn into a path shows a little lighter. On Contested Ground, rival haulers are red rings and raiders red triangles. The **legend** under the map shows every mark the current mission uses.
+On the map, an empty hauler turns violet while it heads out on a lead (a trail or a radio call), and goes back to blue once it loads ore or loses the lead. Beacons are pink diamonds with a ring, and dotted lines join beacons close enough to hear each other. A radio ring spreads as far as its sender's radio carries. Diggers are tan squares, with a brown core while they carry rubble. Rubble is brown, and each block is sized by how much rubble the cell holds. Ground haulers have worn into a path shows a little lighter. On Contested Ground, rival haulers are red rings and raiders red triangles. The **legend** under the map shows every mark the current mission uses.
 
 Trails and radio are signals: they exist to inform. Stigmergy, in this game, is narrower: work changes the environment, and the changed environment steers later work. See [docs/ontology.md](docs/ontology.md).
 
@@ -52,10 +52,10 @@ Each rating comes with a note on what puts the mission there.
 | Needle Field | 2 | Persistent signals vs. broadcast: a scent trail left on the ground, or radio |
 | The Gap | 2 | Coordination and deadlock |
 | Running Dry | 3 | Adapting to change |
-| Echo Canyon | 3 | Networks and relays: far finds only reach base if agents pass news on |
+| Echo Canyon | 3 | Networks and relays: far finds only reach base if something passes the news on, beacons or agents |
 | Shifting Ground | 4 | Stigmergy, as a 12-minute experiment with no quota: nobody communicates, the canyon road keeps caving in, and diggers keep it open only by reacting to rubble, the rock around it and the path haulers wear. Left alone, the canyon fills and the short way closes for good. The report measures how long the road stayed open, whether it was still open at the end, and what that cost |
 | Free Play | 3 | Emergence, on a random map |
-| Sandbox | 4 | Emergence at scale: a large random map with 52 agents, beacons included |
+| Sandbox | 4 | Emergence at scale: a large random map with 52 agents |
 | All Hands | 5 | Task switching: every agent is a worker that hauls or digs, and switches by its own threshold as its urge to dig builds and fades. Rockfalls close or narrow the only road. Digging is a last resort, and each worker knows only what it has seen, so it finds a blockage by walking up to it; on the radio, workers tell those nearby what they have just seen change. See [docs/task-switching.md](docs/task-switching.md) |
 | Common Picture | 4 | Shared situational awareness: a board at base holds one picture for the whole fleet, which agents upload to and read only when linked to it. A human and machine idea, set against radio between peers, on a map where ore runs out and new ore surfaces far out. See [docs/common-picture.md](docs/common-picture.md) |
 | Contested Ground | 5 | Competition between swarms: a rival fleet you do not control mines the same field from its own base. Set how hostile it is, from passive (it only takes ore first) through pushy (it shoves past your agents) to hostile (raiders knock loads out of your haulers), and whether your haulers keep clear of it. See [docs/rival-fleets.md](docs/rival-fleets.md) |

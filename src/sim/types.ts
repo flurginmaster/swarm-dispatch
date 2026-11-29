@@ -25,7 +25,7 @@ export type Pick = 'spread' | 'nearest';
 export type Contest = 'share' | 'avoid';
 /** 0 = Stubborn, 1 = Shuffle, 2 = Priority */
 export type Policy = 0 | 1 | 2;
-export type AgentState = 'explore' | 'verify' | 'recruit' | 'seek' | 'mining' | 'return' | 'deploy' | 'planted' | 'forage' | 'dig' | 'dump';
+export type AgentState = 'explore' | 'verify' | 'recruit' | 'seek' | 'mining' | 'return' | 'planted' | 'forage' | 'dig' | 'dump';
 /** 'done' ends an experiment: it runs until the storm, with nothing to win or lose. */
 export type Outcome = 'win' | 'lose' | 'done' | null;
 /** Who a log line is from: scout, hauler, beacon, digger, a warning, good news, or the rival fleet. */
@@ -44,11 +44,18 @@ export interface Config {
   memory: number;
   /** Per-tick multiplier applied to scent, derived from memory. */
   decay: number;
-  /** Radio range in cells. Only agents this close to the sender hear a message. */
+  /**
+   * How far a radio carries, in cells: an agent hears a message only within the sender's range. This is the
+   * range of haulers and every other agent, unless the mission gives scouts or beacons radios of their own.
+   */
   range: number;
+  /** How far a scout's radio carries, where scouts have stronger radios than haulers. Unset means `range`. */
+  scoutRange?: number;
+  /** How far a beacon's radio carries. Unset means `range`. */
+  beaconRange?: number;
   /** How many times radio news may be passed on by agents who only heard it. Beacons relay without using a hop. */
   hops: number;
-  /** Beacons plant themselves at least this many cells from the base and from every beacon they can hear. */
+  /** Beacons are set out at least this many cells from each other, and half that from base. */
   spacing: number;
   /** Diggers will not drop rubble onto, or next to, a pile they can see holding more than this. */
   pileLimit: number;
@@ -109,6 +116,8 @@ export interface Ping {
   x: number;
   y: number;
   t: number;
+  /** How far the message carried. */
+  r: number;
 }
 
 /** A distance field toward one goal, planned over one agent's own map. */
@@ -222,10 +231,6 @@ export interface Agent {
   rest: number;
   /** Deposits by id, and the tick it last saw another fleet's agents working there or lost a load near it: its own sightings, and warnings heard. */
   rivals: Map<number, number>;
-  /** Turns without finding a way outward, for beacons. */
-  idle: number;
-  /** For beacons: the last planted beacon (or the base) it walked past, which it measures spacing from. */
-  post: Point | null;
   onTrail: boolean;
   /** An empty hauler heading out on news from a trail or the radio. */
   lead: Lead;
@@ -425,6 +430,12 @@ export interface Level {
   id: string;
   name: string;
   concept: string;
+  /**
+   * Raised when the mission's defaults change in a way that rules saved by an earlier version would undo
+   * (Echo Canyon's radios, for one). Saved rules from another revision are set aside, and the mission opens
+   * on its new defaults.
+   */
+  revision?: number;
   /** How complex the mission is on the COMPLEXITY scale, and its profile on the five DIMENSIONS that make it so. */
   complexity: { rank: ComplexityRank; profile: Record<Dimension, ProfileStep> };
   goal: string;

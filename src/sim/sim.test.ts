@@ -295,10 +295,10 @@ describe('what agents know', () => {
 });
 
 describe('Signal', () => {
-  it('Echo Canyon: relay hops carry far news back to base sooner, and win', () => {
-    const heardAtBase = (hops: number) => {
+  it('Echo Canyon: relays carry far news back to base sooner, and beacons win', () => {
+    const heardAtBase = (patch: Partial<Config>) => {
       let first = Infinity;
-      watch('echo-canyon', { hops }, (s) => {
+      watch('echo-canyon', patch, (s) => {
         if (first < Infinity) return;
         const far = s.deposits.filter((d) => Math.hypot(d.x - player(s).base.x, d.y - player(s).base.y) > 30);
         for (const a of s.agents)
@@ -307,21 +307,53 @@ describe('Signal', () => {
       });
       return first;
     };
-    expect(heardAtBase(1)).toBeLessThan(heardAtBase(0));
+    expect(heardAtBase({ crew: { scout: 2, beacon: 3 } })).toBeLessThan(heardAtBase({}));
     const i = at('echo-canyon');
     expect(play(i).over).toBe('lose');
-    expect(play(i, { hops: 1 }).over).toBe('win');
+    expect(play(i, { crew: { scout: 2, beacon: 3 } }).over).toBe('win');
   });
 
-  it('beacons plant themselves apart, stand aside so others can pass, and relay', () => {
-    const patch = { comm: 'radio' as const, crew: { scout: 8, beacon: 4 }, spacing: 10 };
-    const s = watch('sandbox', patch, () => {}, 900);
-    const posts = s.agents.filter((a) => a.state === 'planted');
-    expect(posts.length).toBe(4);
-    for (const a of posts) expect(s.occ[s.grid.idx(a.x, a.y)]).not.toBe(a.id);
-    for (const a of posts) for (const b of posts) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(3);
-    // Planted beacons pass on news they only heard, so they end up knowing of finds second-hand.
-    expect(posts.some((a) => [...a.known.values()].some((r) => !r.first))).toBe(true);
+  it('beacons are set out apart before the run, never move, come on top of the budget, and relay', () => {
+    const i = at('echo-canyon');
+    const level = LEVELS[i];
+    const none = createSim(level, withDefaults(level), levelSeed(i));
+    const cfg = withDefaults(level, { crew: { ...level.defaults.crew, beacon: 3 } });
+    const s0 = createSim(level, cfg, levelSeed(i));
+    const posts = s0.agents.filter((a) => a.role === 'beacon');
+    expect(posts.length).toBe(3);
+    // Free: the rest of the fleet is the same size as with no beacons.
+    expect(s0.agents.length - posts.length).toBe(none.agents.length);
+    const base = player(s0).base;
+    for (const a of posts) {
+      expect(a.state).toBe('planted');
+      expect(s0.rock[s0.grid.idx(a.x, a.y)]).toBe(0);
+      expect(Math.hypot(a.x - base.x, a.y - base.y)).toBeGreaterThanOrEqual(cfg.spacing / 2);
+      for (const b of posts) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(cfg.spacing);
+    }
+    let at0: number[][] | null = null;
+    const s = watch('echo-canyon', { crew: { ...level.defaults.crew, beacon: 3 } }, (w) => {
+      at0 ??= w.agents.filter((a) => a.role === 'beacon').map((a) => [a.x, a.y]);
+    }, 1200);
+    const later = s.agents.filter((a) => a.role === 'beacon');
+    expect(later.map((a) => [a.x, a.y])).toEqual(at0);
+    for (const a of later) expect(s.occ[s.grid.idx(a.x, a.y)]).not.toBe(a.id);
+    // Beacons pass on news they only heard, so they end up knowing of finds second-hand.
+    expect(later.some((a) => [...a.known.values()].some((r) => !r.first))).toBe(true);
+  });
+
+  it('a message is heard only within its sender\'s range: haulers, scouts and beacons each their own', () => {
+    const i = at('echo-canyon');
+    const level = LEVELS[i];
+    const c = withDefaults(level);
+    expect(c.range).toBeLessThan(c.scoutRange!);
+    expect(c.scoutRange!).toBeLessThan(c.beaconRange!);
+    // Pings ring out as far as the sender's radio carried.
+    const radii = new Set<number>();
+    watch('echo-canyon', { crew: { ...level.defaults.crew, beacon: 3 } }, (s) => {
+      for (const p of player(s).pings) radii.add(p.r);
+    }, 1200);
+    expect([...radii].every((r) => [c.range, c.scoutRange, c.beaconRange].includes(r))).toBe(true);
+    expect(radii.has(c.beaconRange!)).toBe(true);
   });
 
   it('only missions that offer beacons field them', () => {
@@ -387,11 +419,14 @@ describe('run report', () => {
     const mine = replayMine(s);
     expect([mine.over, mine.delivered, mine.tick]).toEqual([s.over, player(s).delivered, s.tick]);
     const vs = variantsFor(s);
-    const hop = vs.find((v) => v.patch.hops === 1)!;
-    expect(hop).toBeDefined();
-    expect(replay(s, hop).over).toBe('win');
-    // Only controls the mission offers show up.
-    expect(vs.some((v) => v.patch.crew?.beacon)).toBe(false);
+    expect(vs.find((v) => v.patch.hops === 1)).toBeDefined();
+    const beacons = vs.find((v) => v.patch.crew?.beacon === 3)!;
+    expect(beacons).toBeDefined();
+    expect(replay(s, beacons).over).toBe('win');
+    // Only controls the mission offers show up: Needle Field fields no beacons.
+    const n = at('needle-field');
+    const other = runToEnd(createSim(LEVELS[n], withDefaults(LEVELS[n], { comm: 'radio' }), levelSeed(n)));
+    expect(variantsFor(other).some((v) => v.patch.crew?.beacon)).toBe(false);
   });
 });
 
