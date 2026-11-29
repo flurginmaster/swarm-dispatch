@@ -1,0 +1,32 @@
+# Dependabot version updates: a weekly pull request for each group of dependencies that has a newer
+# release. Security updates are switched on in the repository's settings and need nothing here; they
+# open their own pull requests as soon as an alert appears, and the groups below apply to them too.
+#
+# CI runs the tests and build on every one of these pull requests. They do not carry the `automerge`
+# label, so none merges by itself: review and merge them by hand (or add the label to let CI merge it).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+    groups:
+      # Minor and patch releases of everything, in one pull request a week.
+      minor-and-patch:
+        update-types: [minor, patch]
+      # Major releases stay one pull request each, since they can break the build or change behaviour.
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']
