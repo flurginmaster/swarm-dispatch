@@ -1719,6 +1719,17 @@ function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
     s.shoves++;
     return;
   }
+  // A guard of another fleet gives way to none of this fleet's agents, so one held up by it for a moment
+  // steps aside, whatever its own right-of-way rule; otherwise the two could face each other for good.
+  if (other && pushy(s, blocker!) && a.blocked >= 3) {
+    const f = freeNeighbors(s, a);
+    if (f.length) {
+      const [dx, dy] = f[(roll(s, a) * f.length) | 0];
+      tryMove(s, a, dx, dy);
+      a.blocked = 1;
+    }
+    return;
+  }
   const pol = cfgOf(s, a).policy;
   if (pol === 1 && a.blocked >= 4) {
     const f = freeNeighbors(s, a);
@@ -1942,10 +1953,10 @@ function lay(s: Sim, a: Agent, x: number, y: number, v: number) {
 export const RIVAL = {
   /** How far past the edge of the deposit it guards a guard treats another fleet's hauler as an intruder, in cells. */
   zone: 4,
-  /** Ticks a hauler pushed away by a guard loses. */
+  /** Ticks a hauler pushed away by a guard is staggered for (a fresh push restarts it, it does not add up). */
   shove: 20,
-  /** How many cells a guard pushes another fleet's hauler away from its deposit. */
-  push: 5,
+  /** How many cells a guard pushes another fleet's hauler away from its deposit with one push. It follows and pushes again while the hauler is in its zone. */
+  push: 1,
   /** Ticks a hauler a guard knocks a load out of loses, besides its load. */
   knock: 5,
   /** How long a hauler that keeps clear stays away from a deposit after it saw a guard there, or lost a load near it, in ticks. */
@@ -1991,21 +2002,21 @@ const WARN_LOG_TICKS = 20 * TPS;
 /**
  * The deposit a guard claims: of those it knows still have ore, the biggest it has seen (a deposit's size
  * shows to anyone who sees it), the nearest by its own route home among equals. It passes over one it can
- * see another of its fleet's guards already holding, unless there is no other. Ore knocked loose is not one.
+ * see a guard of its fleet already holding (the one that came first keeps it), and with none left it knows
+ * of, it has none: it goes looking for another. Ore knocked loose is not one.
  */
 function guardPost(s: Sim, a: Agent): Deposit | null {
   const home = homeField(s).f;
   const vr = vision(a);
   const held = (d: Deposit) =>
-    s.agents.some((g) => g !== a && g.fleet === a.fleet && g.role === 'guard' && g.target === d && Math.hypot(g.x - a.x, g.y - a.y) <= vr);
+    s.agents.some((g) => g.id < a.id && g.fleet === a.fleet && g.role === 'guard' && g.target === d && Math.hypot(g.x - a.x, g.y - a.y) <= vr);
   let best: Deposit | null = null;
-  let key = [Infinity, -1, Infinity];
+  let key = [-1, Infinity];
   for (const [d, rep] of a.known) {
-    if (!rep.has || d.dropped) continue;
+    if (!rep.has || d.dropped || held(d)) continue;
     const v = home[s.grid.idx(d.x, d.y)];
     if (v >= UNREACHED) continue;
-    const k = [held(d) ? 1 : 0, d.amt0, v];
-    if (k[0] < key[0] || (k[0] === key[0] && (k[1] > key[1] || (k[1] === key[1] && k[2] < key[2])))) [best, key] = [d, k];
+    if (d.amt0 > key[0] || (d.amt0 === key[0] && v < key[1])) [best, key] = [d, [d.amt0, v]];
   }
   return best;
 }
@@ -2030,6 +2041,9 @@ function dropOre(s: Sim, x: number, y: number, amt: number) {
  */
 function actGuard(s: Sim, a: Agent) {
   a.cd = ROLES.guard.stride;
+  // A deposit it can see has run dry is no longer worth guarding.
+  const t0 = a.target;
+  if (t0 && t0.amt <= 0 && Math.hypot(a.x - t0.x, a.y - t0.y) <= vision(a) + t0.r) a.known.set(t0, { has: false, t: s.tick, first: true, hop: 0 });
   if (!a.target || a.known.get(a.target)?.has === false || (a.state !== 'return' && roll(s, a) < 0.05)) a.target = guardPost(s, a);
   const d = a.target;
   if (!d) {
@@ -2048,11 +2062,13 @@ function actGuard(s: Sim, a: Agent) {
     }
     a.state = 'seek';
   }
-  // The intruder nearest it: another fleet's hauler within the zone it claims.
+  // The intruder nearest it: another fleet's hauler within the zone it claims. A loaded one is leaving:
+  // a hostile guard knocks its load loose, a pushy one lets it go.
+  const hostile = fleetOf(s, a).cfg.aggression === 'hostile';
   let prey: Agent | null = null;
   let pd = Infinity;
   for (const h of s.agents) {
-    if (h.fleet === a.fleet || h.role !== 'hauler' || off(h.x, h.y) > RIVAL.zone) continue;
+    if (h.fleet === a.fleet || h.role !== 'hauler' || off(h.x, h.y) > RIVAL.zone || (h.carry > 0 && !hostile)) continue;
     const dd = Math.max(Math.abs(h.x - a.x), Math.abs(h.y - a.y));
     if (dd < pd) [pd, prey] = [dd, h];
   }
@@ -2073,7 +2089,7 @@ function actGuard(s: Sim, a: Agent) {
     for (const o of opts) if (tryMove(s, a, o.dx, o.dy).ok) return;
     return;
   }
-  if (fleetOf(s, a).cfg.aggression === 'hostile' && prey.carry > 0) {
+  if (hostile && prey.carry > 0) {
     const n = prey.carry;
     dropOre(s, prey.x, prey.y, n);
     s.spilled += n;
@@ -2096,8 +2112,8 @@ function actGuard(s: Sim, a: Agent) {
     if (cfgOf(s, a).comm === 'trails') lay(s, a, a.x, a.y, RIVAL.scent);
     return;
   }
-  // Push it away from the deposit, a cell at a time while there is room, and it loses a moment. A hauler
-  // pushed off the ore it was loading has to walk back in.
+  // Push it a cell away from the deposit, if there is room, and stagger it; the guard follows and pushes
+  // again while it stays in the zone. A hauler pushed off the ore it was loading has to walk back in.
   for (let k = 0; k < RIVAL.push; k++) {
     const p0 = prey;
     const away = DIRS.filter(([dx, dy]) => s.grid.canStep(s.rock, p0.x, p0.y, dx, dy))
@@ -2107,7 +2123,7 @@ function actGuard(s: Sim, a: Agent) {
     if (!away || away.v <= off(p0.x, p0.y) || !tryMove(s, p0, away.dx, away.dy).ok) break;
   }
   if (prey.state === 'mining' && off(prey.x, prey.y) > 0) prey.state = 'seek';
-  prey.cd += RIVAL.shove;
+  prey.cd = Math.max(prey.cd, RIVAL.shove);
   s.shoves++;
 }
 

@@ -83,7 +83,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
           label: 'Rival hauler carrying ore',
         },
         { icon: <Icon><polygon points="14,8 3,3 3,13" fill="none" stroke="var(--danger)" strokeWidth="1.5" /></Icon>, label: 'Rival scout' },
-        { icon: <Icon><rect x="3" y="3" width="10" height="10" fill="var(--danger)" /></Icon>, label: 'Rival guard (pushy or hostile only)' },
+        { icon: <Icon><polygon points="3,3 13,3 13,9 8,14 3,9" fill="var(--danger)" stroke="var(--ink)" strokeWidth="1.2" /></Icon>, label: 'Rival guard (pushy or hostile only)' },
         { icon: <Icon><rect x="6" y="6" width="4" height="4" fill="var(--ore)" /></Icon>, label: 'Ore a guard knocked loose' },
         { icon: <Icon><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="var(--danger)" strokeDasharray="3 2" /></Icon>, label: 'Rival base' },
         ...(rivalFleet(sim)?.cfg.comm === 'trails'

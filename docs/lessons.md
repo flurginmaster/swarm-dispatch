@@ -28,7 +28,7 @@ Each row is 40 pairs on new dice, starting from the mission's defaults; the last
 | Shifting Ground | By the end of the run, diggers have kept the short way open, where with no diggers it has closed | Share of the last third of the run open (5 points) | 39 | 0 | 1 | Shown (100% vs 0%) |
 | All Hands | Workers that tell those nearby what they have just seen bring the ore home sooner than workers who each find out by walking up to it | How the run ended (5% of quota) | 35 | 2 | 3 | Shown (lost with 101 of 125 vs 84 of 125) |
 | Common Picture | One picture for the whole fleet, even one read only at base, does better than radio news passed between peers | How the run ended (5% of quota) | 27 | 3 | 10 | Shown (lost with 110 of 118 vs won at 2:45) |
-| Contested Ground | Between two otherwise equal fleets, the one with guards takes the larger share of the field | Your share of the field (3 points) | 33 | 0 | 7 | Shown (41% against a hostile rival vs 50% against a passive one) |
+| Contested Ground | Between two otherwise equal fleets, the one with guards takes the larger share of the field | Your share of the field (3 points) | 40 | 0 | 0 | Shown (36% against a hostile rival vs 50% against a passive one) |
 
 Free Play and Sandbox teach emergence on random maps. Their reports explain the idea but make no claim, since no single comparison stands for it.
 

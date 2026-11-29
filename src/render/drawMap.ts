@@ -402,7 +402,7 @@ export function drawMap(
   }
 
   // A rival's agents, where the fleet in view has seen the ground: haulers as hollow rings (a core
-  // while loaded), scouts as hollow triangles, guards as solid squares.
+  // while loaded), scouts as hollow triangles, guards as outlined shields.
   for (const a of s.agents) {
     if (!s.fleets[a.fleet].opponent || !seen[s.grid.idx(a.x, a.y)]) continue;
     const px = (a.rx + 0.5) * c;
@@ -415,8 +415,19 @@ export function drawMap(
       continue;
     }
     if (a.role === 'guard') {
-      const k = c * 0.66;
-      cx.fillRect(px - k / 2, py - k / 2, k, k);
+      // A shield, outlined, so it stands out against the rival's scent.
+      const k = c * 0.46;
+      cx.beginPath();
+      cx.moveTo(px - k, py - k);
+      cx.lineTo(px + k, py - k);
+      cx.lineTo(px + k, py + k * 0.15);
+      cx.lineTo(px, py + k * 1.1);
+      cx.lineTo(px - k, py + k * 0.15);
+      cx.closePath();
+      cx.fill();
+      cx.strokeStyle = P.ink;
+      cx.lineWidth = 1.5;
+      cx.stroke();
     } else if (a.role === 'scout') {
       const [dx, dy] = DIRS[a.heading];
       cx.save();

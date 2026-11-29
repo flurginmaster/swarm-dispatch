@@ -21,13 +21,13 @@ What differs is the rival's own: its stance, which decides whether it fields gua
 
 A guard (the `guard` role) carries nothing. It sees 7 cells and moves as fast as an empty hauler, so faster than a loaded one. Only a pushy or hostile fleet fields them (3), and only then do they take slots from its haulers.
 
-- **It claims a deposit**: the biggest it knows still has ore (a deposit's size shows to anyone who sees it), the nearest by its own route home among equals. It passes over one it can see another of its fleet's guards already holding, so the three spread over the rich ore (`guardPost`). Until it knows of a deposit, it follows its fleet's trails out, or wanders.
-- **It pushes intruders away** (pushy or hostile): the other fleet's hauler nearest it within 4 cells of the deposit's edge, it closes in on and pushes away from the deposit, up to 5 cells, and the hauler loses 2 s. A hauler pushed off the ore it was loading has to walk back in. Guards give way to none of the other fleet's agents.
+- **It claims a deposit**: the biggest it knows still has ore (a deposit's size shows to anyone who sees it), the nearest by its own route home among equals. It passes over one it can see a guard of its fleet already holding (the guard that came first keeps it), so the three spread over the rich ore (`guardPost`). With no unheld deposit it knows of, it goes looking: it follows its fleet's trails out, or wanders. Once it sees its deposit has run dry, it moves on.
+- **It pushes intruders away** (pushy or hostile): the other fleet's empty hauler nearest it within 4 cells of the deposit's edge, it closes in on and pushes a cell away from the deposit, staggering it for 2 s, and follows to push again while the hauler stays in the zone. A hauler pushed off the ore it was loading has to walk back in. A pushy guard lets a loaded hauler go: it is leaving. Guards give way to none of the other fleet's agents, so a hauler held up by one steps aside after a moment, whatever its right-of-way rule; without that, a guard and a hauler could face each other for good.
 - **It knocks loads loose** (hostile): a loaded intruder it reaches, it knocks the load out of. **The ore falls where it was knocked**, as a small pile anyone may pick up (`dropOre`; a `Deposit` with `dropped`, left out of the report's deposit table). The guard then walks straight back to its deposit, laying its own fleet's scent as it goes, so its fleet's haulers can follow the way to the loose ore.
 
 Only guards push. Haulers of either fleet never shove or jostle, so on Two Fleets, which has no guards, a fleet's `aggression` does nothing.
 
-Tunables are in `RIVAL` (`src/sim/sim.ts`): `zone` 4, `push` 5, `shove` 20 ticks, `knock` 5 ticks, and `scent` 2.5 for the guard's trail back.
+Tunables are in `RIVAL` (`src/sim/sim.ts`): `zone` 4, `push` 1 cell, `shove` 20 ticks, `knock` 5 ticks, and `scent` 2.5 for the guard's trail back.
 
 ## The choices
 
@@ -55,24 +55,25 @@ A medium map. A small deposit (12 ore) sits near each base, and the rich ore, th
 | Rival | Your haulers | Your share | You came out ahead | Your ore | Rival's ore | Loads knocked loose | Mined out | Own seed |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Passive | Either (no guards, so the same) | 49.6% | 17 of 40 | 116.0 | 118.0 | 0 | 40 of 40, at 3:23 | 50% |
-| Pushy | Work alongside | 44.6% | 8 of 40 | 104.1 | 129.1 | 0 | 14 of 40 | 52% |
-| Pushy | Keep clear | 41.6% | 1 of 40 | 97.2 | 136.2 | 0 | 22 of 40 | 44% |
-| Hostile | Work alongside | 43.1% | 5 of 40 | 100.8 | 133.3 | 14 | 40 of 40, at 4:42 | 50% |
-| Hostile (defaults) | Keep clear | 42.1% | 2 of 40 | 98.4 | 135.5 | 5 | 38 of 40 | 41% |
+| Pushy | Work alongside | 48.8% | 7 of 40 | 114.2 | 119.8 | 0 | 40 of 40, at 4:16 | 49% |
+| Pushy | Keep clear | 41.7% | 0 of 40 | 97.5 | 136.5 | 0 | 40 of 40, at 4:51 | 40% |
+| Hostile | Work alongside | 44.8% | 3 of 40 | 104.8 | 129.2 | 26 | 40 of 40, at 4:39 | 45% |
+| Hostile (defaults) | Keep clear | 39.8% | 0 of 40 | 93.1 | 140.9 | 12 | 40 of 40, at 5:01 | 36% |
 
 What it shows:
 
 - **Equal fleets split the field.** With no guards, the player's share averages half, and either fleet comes out ahead by chance.
-- **Guards give the rival the larger share.** Pushy or hostile, the player's share falls to 42–45%, and the player comes out ahead in at most 8 runs in 40. The guards cost the rival 3 haulers, and it still comes out ahead.
+- **Hostile guards give the rival the larger share.** Working alongside a hostile rival, the player's share falls to 45%, and the player comes out ahead in 3 runs in 40. The guards cost the rival 3 haulers, and it still comes out ahead.
+- **Pushy guards alone give little.** Pushed haulers walk back in, and a pushy guard lets loaded ones go, so working alongside a pushy rival comes out close to even (49%, ahead in 7 runs in 40).
 - **On trails, keeping clear does not pay.** It cuts the loads knocked loose by two thirds, but a hauler on trails knows little besides the deposit its trail leads to, so one that turns away spends its time searching. Ore it gives up at the guarded deposits goes to the rival.
-- **Pushy rivals slow the field down.** Pushed haulers walk back in again and again (about 2,000 pushes a run), so many runs end at the time limit before the field is mined out. The share still counts.
-- **The lesson check** compares the rival as it is with a passive rival on the same map and dice, by the player's share of the field (3 points either way counts as too close to call). From the defaults it is shown in 33 of 40 pairs, never goes against, and is too close to call in 7, from either side; on the mission's own seed it is shown (41% against a hostile rival, 50% against a passive one). Opening on keep clear is what makes the own seed show it: with work alongside the own seed comes out even (50% either way), though over 40 pairs the claim still holds (26 shown, 2 against, 12 even).
+- **Guards slow the field down,** with about 1,200 pushes a run: it is mined out in 4 to 5 minutes, against 3:23 with no guards.
+- **The lesson check** compares the rival as it is with a passive rival on the same map and dice, by the player's share of the field (3 points either way counts as too close to call). From the defaults it is shown in all 40 pairs, from either side, and on the mission's own seed (36% against a hostile rival, 50% against a passive one).
 
 ## How we got here
 
 - **A rival with advantages of its own.** The first rival had surveyed the field, worked the deposits nearest its base first, and fielded raiders that hunted any loaded hauler within 5 cells and destroyed its load. The lesson "keep clear of a hostile rival" held (33 wins in 40 against 18), but it came from the rival's head start: its haulers bunched where its raiders stood. With the fleets made equal, keeping clear no longer paid on radio by pair, and on trails it never paid at all: a hauler that turns away from the trail has nowhere else to go.
 - **The rival on the player's rules.** For a while the rival copied whatever the player set. Paying for radio, as the player does, cost it 3 slots and the lesson. The mission now fixes the rules for both fleets.
-- **Guards instead of raiders.** Raiders roamed and destroyed ore; guards hold a deposit, push intruders away, and drop the ore they knock loose. The first guards all claimed the same deposit, so the player's haulers simply worked the other two; and a push of one cell left a hauler still on the ore. Spreading the guards and pushing haulers out of the deposit gave the advantage that the premise asks for.
+- **Guards instead of raiders.** Raiders roamed and destroyed ore; guards hold a deposit, push intruders away, and drop the ore they knock loose. The first guards all claimed the same deposit, so the player's haulers simply worked the other two; and a push of one cell left a hauler still on the ore. Spreading the guards, sending a guard whose deposit ran dry on to another, and pushing haulers out of the deposit gave the advantage that the premise asks for. Pushes at first moved a hauler 5 cells at once, which looked like a jump; a push is now one cell, and the guard follows it up. A hauler held up by a guard could also face it for good, since guards give way to nobody; it now steps aside.
 
 ## Classification (see [ontology.md](ontology.md))
 
@@ -88,5 +89,4 @@ Environment 3 (ore taken by a rival as the run goes, until the field is gone), a
 
 ## Still open
 
-- **Pushy runs that stall.** A pushy rival's guards push the same haulers out again and again, and the last ore near them goes slowly. A guard that tires, or haulers that give a guarded deposit up after being pushed out a few times, would let the field finish.
 - **Answers to guards.** The player's fleet can only work alongside or keep clear. Guards of its own, deception (scent that leads the rival's haulers nowhere) or defence belong to the Evolution mission (phase 6 of [competing-fleets-plan.md](competing-fleets-plan.md)).
