@@ -183,10 +183,11 @@ export function story(s: Sim): string[] {
   } else if (s.over === 'lose') {
     out.push(`The storm hit with ${player(s).delivered} of ${s.quota} ore home: ${s.quota - player(s).delivered} short.`);
   } else if (s.over === 'done') {
+    const end = s.tick < s.limit ? `The field was mined out at ${clock(s.tick)}` : `The storm ended the experiment at ${clock(s.tick)}`;
     out.push(
       s.fleets.length > 1
-        ? `The storm ended the experiment at ${clock(s.tick)}, with ${s.fleets.map((f, i) => `${f.delivered}${i ? '' : ' ore home'} for fleet ${fleetLetter(f.id)}`).join(' and ')}.`
-        : `The storm ended the experiment at ${clock(s.tick)}, with ${player(s).delivered} ore home.`,
+        ? `${end}, with ${s.fleets.map((f, i) => `${f.delivered}${i ? '' : ' ore home'} for fleet ${fleetLetter(f.id)}`).join(' and ')}.`
+        : `${end}, with ${player(s).delivered} ore home.`,
     );
   }
   if (s.level.route) out.push(...roadStory(s));

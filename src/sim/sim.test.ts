@@ -1046,6 +1046,19 @@ describe('Fleets', () => {
   const two = (a: Partial<Config>, b: Partial<Config>, seed = levelSeed(i)) =>
     createSim(level, [withDefaults(level, { ...fleetDefaults(level, 0), ...a }), withDefaults(level, { ...fleetDefaults(level, 1), ...b })], seed);
 
+  it('ends once the field is mined out, with every ore delivered', () => {
+    const s = runToEnd(two({}, {}));
+    expect(s.over).toBe('done');
+    expect(s.tick).toBeLessThan(s.limit);
+    expect(s.deposits.every((d) => d.amt <= 0)).toBe(true);
+    const total = s.deposits.reduce((n, d) => n + d.amt0, 0);
+    expect(s.fleets.reduce((n, f) => n + f.delivered, 0)).toBe(total);
+    expect(story(s)[0]).toMatch(/^The field was mined out at \d+:\d\d, with/);
+    // Other experiments still run until the storm.
+    const sg = at('shifting-ground');
+    expect(runToEnd(createSim(LEVELS[sg], withDefaults(LEVELS[sg]), levelSeed(sg))).tick).toBe(LEVELS[sg].time * TPS);
+  }, 60_000);
+
   it("shoves between any two fleets, by the shoving fleet's own aggression", () => {
     const calm = runToEnd(two({}, {}));
     expect(calm.shoves).toBe(0);

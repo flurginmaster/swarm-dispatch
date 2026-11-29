@@ -476,6 +476,8 @@ export interface Level {
   board?: { reach: number; cost: number };
   /** An experiment has no quota: it runs until the storm, then reports what happened. */
   experiment?: { question: string; look: string[] };
+  /** An experiment that also ends once the field is mined out: every deposit empty, none still to surface, and no ore on its way home. */
+  endsMinedOut?: boolean;
   build(g: MapBuilder): void;
 }
 

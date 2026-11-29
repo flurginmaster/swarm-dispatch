@@ -15,9 +15,14 @@ interface Saved {
   others: Record<string, Partial<Settings>[]>;
 }
 
-/** Every fleet's config for a mission, from what was saved (or each fleet's defaults the first time). */
+/**
+ * Every fleet's config for a mission, from what was saved (or each fleet's defaults the first time). A rival
+ * the player does not set always starts on its own defaults, so a change to them reaches every player.
+ */
 function configsFor(level: Level, saved: Saved): Config[] {
-  const others = (level.fleets ?? []).map((_, j) => withDefaults(level, { ...fleetDefaults(level, j + 1), ...saved.others[level.id]?.[j] }));
+  const others = (level.fleets ?? []).map((spec, j) =>
+    withDefaults(level, { ...fleetDefaults(level, j + 1), ...(spec.opponent ? {} : saved.others[level.id]?.[j]) }),
+  );
   return [withDefaults(level, saved.a[level.id]), ...others];
 }
 

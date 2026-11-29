@@ -444,11 +444,12 @@ export const LEVELS: Level[] = [
       },
     },
     goal: 'Two fleets on one field, mirror images of each other. Set each fleet\'s rules, and see which takes more of the ore.',
-    brief: 'You set both fleets: pick a fleet with the A and B tabs above the settings. Each shares news only with its own agents, and they meet only by bumping into each other and taking the same ore. The map is the same from either base, so the rules decide it. A preview of the competition missions to come.',
+    brief: 'You set both fleets: pick a fleet with the A and B tabs above the settings. Each shares news only with its own agents, and they meet only by bumping into each other and taking the same ore. The map is the same from either base, so the rules decide it. The run ends once the field is mined out.',
     quota: 0,
     time: 180,
     budget: 14,
     size: 'medium',
+    endsMinedOut: true,
     experiment: {
       question: 'Which way of working takes more of a shared field?',
       look: [

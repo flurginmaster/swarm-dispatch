@@ -127,7 +127,8 @@ export function drawMap(
   const seen = viewFleet == null ? s.shown : s.fleets[viewFleet].seen;
   const seenKey = viewFleet == null ? `all:${s.shownCount}` : `${viewFleet}:${s.fleets[viewFleet].seenCount}`;
   const lettered = played(s).length > 1;
-  const hue = (fleet: number, own: string) => (fleet ? P.fleetB : own);
+  // The player's fleet in its own colors, other fleets it sets in fleet B's, and a rival in red.
+  const hue = (fleet: number, own: string) => (s.fleets[fleet].opponent ? P.danger : fleet ? P.fleetB : own);
   const c = view.cell;
   const detailed = c >= DETAIL_CELL;
 
@@ -148,7 +149,7 @@ export function drawMap(
   const x1 = Math.min(gw, Math.ceil(view.x + view.width / c));
   const y1 = Math.min(gh, Math.ceil(view.y + view.height / c));
 
-  // Each fleet's scent, in its own color.
+  // Each fleet's scent, in its own color: a rival's in red.
   const inset = detailed ? 1 : 0;
   for (const f of s.fleets) {
     if (viewFleet != null && f.id !== viewFleet) continue;

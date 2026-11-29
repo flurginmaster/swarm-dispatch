@@ -2732,7 +2732,7 @@ export function step(s: Sim) {
   s.stuck = stuck;
   s.peakStuck = Math.max(s.peakStuck, stuck);
   if (s.level.experiment) {
-    if (s.tick >= s.limit) s.over = 'done';
+    if (s.tick >= s.limit || (s.level.endsMinedOut && minedOut(s))) s.over = 'done';
   } else if (s.fleets[0].delivered >= s.quota) s.over = 'win';
   else if (s.tick >= s.limit) s.over = 'lose';
   if (s.tick % TRACE_EVERY === 0 || s.over) {
@@ -2798,6 +2798,11 @@ export function routeOpen(s: Sim, tail = 1): number {
 }
 
 /** Run until the mission ends. Used by tests and balance scripts. */
+/** Every deposit is empty, none is still to surface, and nobody is carrying ore home. */
+export function minedOut(s: Sim): boolean {
+  return s.deposits.every((d) => d.amt <= 0) && !s.events.some((e) => e.t > s.tick) && s.agents.every((a) => a.carry <= 0);
+}
+
 export function runToEnd(s: Sim) {
   while (!s.over) step(s);
   return s;

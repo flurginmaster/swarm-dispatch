@@ -43,6 +43,8 @@ A medium map, the player's base on the left and the rival's on the right. A smal
 
 An earlier layout put the rich ore in two pairs, each nearer one base. Each fleet worked its own pair and they hardly met, so no stance made any difference. A layout with ore spread evenly was mined out by the two fleets together, so keeping clear only handed ore to the rival.
 
+The rival and everything it leaves on the map are drawn in red: its agents, its base, its radio rings, and its scent if it lays trails (it runs silent by its defaults, so it lays none today). The rival's settings are never saved in the player's browser: it always starts on its own defaults, with its stance taken from the player's choice.
+
 ## Results
 
 40 seeds (`studies/rivals.study.ts`), at the mission's defaults: radio, 2 scouts, Priority right of way. Rerun when the rival became a fleet of its own (phase 3 of [competing-fleets-plan.md](competing-fleets-plan.md)).
