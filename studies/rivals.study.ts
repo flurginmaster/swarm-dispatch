@@ -1,46 +1,31 @@
 import { test } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { LEVELS, levelSeed } from '../src/sim/levels';
-import { RIVAL, createSim, player, rivalFleet, runToEnd, withDefaults } from '../src/sim/sim';
+import { createSim, player, rivalFleet, runToEnd, withDefaults, RIVAL } from '../src/sim/sim';
 import { TPS } from '../src/sim/grid';
-import type { Contest, RivalStance, Settings, Sim } from '../src/sim/types';
-
+import type { Settings, Sim } from '../src/sim/types';
 /**
- * Contested Ground: every rival stance against both responses, across seeds. Run with
- * `npx vitest run --config studies/vitest.config.ts studies/rivals.study.ts`. SEEDS sets the number of
- * seeds (default 40), QUOTA overrides the mission's quota, PATCH (JSON) changes other settings for every
- * run, and STUDY_OUT writes the table to a file.
+ * Contested Ground: each stance of the rival against each response of the player's haulers, over 40 seeds
+ * (SEEDS), with the mission's own seed: the player's share of the field, how often the player came out ahead,
+ * each fleet's ore, loads the guards knocked loose, pushes, and how long the run took. Writes to OUT (a file),
+ * or prints. RIVAL_TUNE overrides RIVAL tunables, RIVAL_FLEET the rival's FleetSpec. See docs/rival-fleets.md.
+ * Run with `npx vitest run --config studies/vitest.config.ts studies/rivals.study.ts`.
  */
 test('rivals', () => {
-  const i = LEVELS.findIndex((l) => l.id === 'contested-ground');
-  const level = { ...LEVELS[i] };
-  if (process.env.QUOTA) level.quota = Number(process.env.QUOTA);
-  const n = Number(process.env.SEEDS ?? 40);
-  // RIVAL_TUNE (JSON) changes RIVAL tunables; RIVAL_FLEET (JSON) is laid over the rival fleet's spec
-  // (its budget, roles, or defaults such as { "defaults": { "crew": { "raider": 2 } } }).
+  const out = (l: string) => (process.env.OUT ? appendFileSync(process.env.OUT, l) : process.stdout.write(l));
+  const li = LEVELS.findIndex((l) => l.id === 'contested-ground');
+  const level = { ...LEVELS[li] };
   Object.assign(RIVAL, JSON.parse(process.env.RIVAL_TUNE ?? '{}'));
-  if (process.env.RIVAL_FLEET) {
-    const over = JSON.parse(process.env.RIVAL_FLEET);
-    level.fleets = level.fleets!.map((f) => (f.opponent ? { ...f, ...over, defaults: { ...f.defaults, ...over.defaults } } : f));
-  }
-  const patch = JSON.parse(process.env.PATCH ?? '{}') as Partial<Settings>;
+  if (process.env.RIVAL_FLEET) { const o = JSON.parse(process.env.RIVAL_FLEET); level.fleets = level.fleets!.map((f) => ({ ...f, ...o, defaults: { ...f.defaults, ...o.defaults } })); }
+  const n = Number(process.env.SEEDS ?? 40);
   const seeds = Array.from({ length: n }, (_, k) => 1000 + k * 7919);
-  const lines = [`quota ${level.quota}, ${n} seeds, patch ${JSON.stringify(patch)}`, 'stance | response | wins | ore | rival ore | spilled | raids | shoves | own seed'];
-  const clock = (t: number) => `${Math.floor(t / TPS / 60)}:${String(Math.round(t / TPS) % 60).padStart(2, '0')}`;
-  for (const rival of ['passive', 'pushy', 'hostile'] as RivalStance[]) {
-    for (const contest of ['share', 'avoid'] as Contest[]) {
-      const run = (seed: number): Sim => {
-        const d = level.defaults;
-        return runToEnd(createSim(level, withDefaults(level, { ...d, ...patch, crew: { ...d.crew, ...patch.crew }, rival, contest }), seed));
-      };
-      const runs = seeds.map(run);
-      const own = run(levelSeed(i));
-      const avg = (f: (s: Sim) => number) => (runs.reduce((t, s) => t + f(s), 0) / runs.length).toFixed(1);
-      const wins = runs.filter((s) => s.over === 'win').length;
-      const line = `${rival} | ${contest} | ${wins}/${n} | ${avg((s) => player(s).delivered)} | ${avg((s) => rivalFleet(s)!.delivered)} | ${avg((s) => s.spilled)} | ${avg((s) => s.raids)} | ${avg((s) => s.shoves)} | ${own.over} ${own.over === 'win' ? clock(own.tick) : player(own).delivered}`;
-      lines.push(line);
-      console.log(line);
-    }
+  const share = (s: Sim) => { const all = s.fleets.reduce((m, f) => m + f.delivered, 0); return all ? player(s).delivered / all : 0; };
+  const run = (p: Partial<Settings>, seed: number) => runToEnd(createSim(level, withDefaults(level, { ...level.defaults, ...p }), seed));
+  for (const rival of ['passive', 'pushy', 'hostile'] as const) for (const contest of ['share', 'avoid'] as const) {
+    const rs = seeds.map((seed) => run({ rival, contest }, seed));
+    const sh = rs.map(share);
+    const own = run({ rival, contest }, levelSeed(li));
+    const avg = (f: (s: Sim) => number) => (rs.reduce((m, s) => m + f(s), 0) / n).toFixed(1);
+    out(`${rival} | ${contest} | share ${(sh.reduce((a, b) => a + b, 0) / n * 100).toFixed(1)}% | you ahead ${sh.filter((x) => x > 0.5).length}/${n} | you ${avg((s) => player(s).delivered)} rival ${avg((s) => rivalFleet(s)!.delivered)} | knocks ${avg((s) => s.knocks)} shoves ${avg((s) => s.shoves)} | ends ${avg((s) => s.tick / TPS)} s, mined out ${rs.filter((s) => s.tick < s.limit).length}/${n} | own ${(share(own) * 100).toFixed(0)}%\n`);
   }
-  if (process.env.STUDY_OUT) writeFileSync(process.env.STUDY_OUT, lines.join('\n') + '\n');
 });

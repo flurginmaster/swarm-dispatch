@@ -398,27 +398,40 @@ export const LEVELS: Level[] = [
     complexity: {
       rank: 5,
       profile: {
-        environment: { level: 3, note: 'A rival fleet takes ore from the same field as the run goes on.' },
-        agents: { level: 3, note: 'Two fleets, one you do not control, with raiders when it is hostile.' },
-        purpose: { level: 3, note: 'Your goal and the rival\'s pull against each other: ore it takes, you cannot.' },
-        connectivity: { level: 3, note: 'Competition for ore, shoving, and sabotage, on top of your own signals.' },
-        time: { level: 3, note: 'The rival works outward from its base, toward yours, over minutes.' },
+        environment: { level: 3, note: 'A rival fleet takes ore from the same field, until it is mined out.' },
+        agents: { level: 3, note: 'Two equal fleets, one you do not control, with guards when it is pushy or hostile.' },
+        purpose: { level: 3, note: 'No quota: your share of all the ore both fleets bring home.' },
+        connectivity: { level: 3, note: 'Both on trails, competing for ore, with guards pushing and knocking loads loose.' },
+        time: { level: 3, note: 'Both fleets work outward from their bases and meet in the middle.' },
       },
     },
-    goal: 'Deliver 86 ore. A rival fleet mines the same field from its base on the far side.',
-    brief: 'The rival surveyed the field before you arrived, so it knows where the ore was; it learns the rest by its own eyes, and it works the deposits nearest its base first. It plays by the rules you set, such as how agents share news and right of way, but fields no scouts. Choose how hostile it is, from passive (it only takes ore first) through pushy (it shoves past your agents) to hostile (raiders knock the load out of your haulers). Then choose whether your haulers work alongside it or keep clear of deposits where they have seen it.',
-    quota: 86,
-    time: 180,
+    goal: 'Two equal fleets mine one field until it is gone. Take as large a share of the ore as you can.',
+    brief: 'The rival is your equal: the same crew, the same rules (scent trails, Priority right of way), and a base that mirrors yours across the field. Only two things differ, and you choose both. How hostile it is: passive (it only mines), pushy (three of its haulers become guards that push your haulers away from the deposit each claims), or hostile (guards also knock loads loose; the ore falls where it was knocked, and the guard marks the way back to its deposit with its own scent). And how your haulers treat it: work alongside it, or keep clear of deposits where they have seen its guards. The run ends when the field is mined out.',
+    quota: 0,
+    time: 420,
     budget: 16,
     size: 'medium',
-    // The rival: a fleet of its own that the player does not set. It surveyed the field, has no radio,
-    // trails or scouts, and fields 10 haulers, plus 3 raiders while hostile (the stance is the player's
-    // `rival` setting, which sets this fleet's aggression).
+    // The rival: a fleet of its own that the player does not set, the player's equal in every way but two.
+    // It plays by the player's rules with the player's crew and budget, from the mirror-image base; but it
+    // is as hostile as the player's `rival` setting says (a pushy or hostile rival turns 3 haulers into
+    // guards), and it always works alongside the player's haulers, whatever the player's haulers do.
     fleets: [{
-      name: 'Rival', base: [59, 21], opponent: true, budget: 16, roles: ['hauler', 'raider'],
-      defaults: { crew: { scout: 0, raider: 3 }, prior: 'survey', pick: 'nearest', contest: 'share' },
+      name: 'Rival', base: [60, 21], opponent: true, roles: ['scout', 'hauler', 'guard'],
+      defaults: { crew: { guard: 3 }, contest: 'share' },
     }],
-    defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'hostile', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'hostile', contest: 'avoid', prior: 'none', aggression: 'passive', pick: 'spread' },
+    // Both fleets work the same way, so only the rival's stance and the player's response differ.
+    fixed: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0 },
+    rivalOnly: true,
+    endsMinedOut: true,
+    experiment: {
+      question: 'Between two otherwise equal fleets, does the one with guards take the larger share?',
+      look: [
+        'Each fleet\'s ore, and your share of the field, above the map.',
+        'Where the guards stand, who they push away, and where the ore they knock loose ends up.',
+        'Run it again with the rival passive: with nothing between them but chance, the share comes out near half.',
+      ],
+    },
     build(g) {
       g.setBase(6, 21);
       g.blob(12, 14, 2); g.blob(12, 28, 2); g.blob(22, 9, 2); g.blob(22, 33, 2);

@@ -186,14 +186,14 @@ export function story(s: Sim): string[] {
     const end = s.tick < s.limit ? `The field was mined out at ${clock(s.tick)}` : `The storm ended the experiment at ${clock(s.tick)}`;
     out.push(
       s.fleets.length > 1
-        ? `${end}, with ${s.fleets.map((f, i) => `${f.delivered}${i ? '' : ' ore home'} for fleet ${fleetLetter(f.id)}`).join(' and ')}.`
+        ? `${end}, with ${s.fleets.map((f, i) => `${f.delivered}${i ? '' : ' ore home'} for ${f.opponent ? 'the rival' : `fleet ${fleetLetter(f.id)}`}`).join(' and ')}: ${Math.round(shareOf(s) * 100)}% of the field to you.`
         : `${end}, with ${player(s).delivered} ore home.`,
     );
   }
   if (s.level.route) out.push(...roadStory(s));
 
   // Finding the ore. On a surveyed map everyone knew where it was from the start, so there is no news story.
-  const deps = s.level.surveyed ? [] : tr.deposits;
+  const deps = s.level.surveyed ? [] : tr.deposits.filter((d) => !d.dropped);
   const found = deps.filter((d) => d.seen >= 0);
   const missed = deps.filter((d) => d.seen < 0);
   if (!deps.length) {
@@ -388,7 +388,7 @@ export function variantsFor(s: Sim): Variant[] {
     for (const drop of ['heap', 'spread', 'carry', 'clear'] as const)
       if (drop !== c.drop) out.push({ label: `Drop rule: ${DROP_NAME[drop]}`, patch: { drop } });
   const scouts = c.crew.scout ?? 0;
-  if (roles.includes('scout')) {
+  if (roles.includes('scout') && fixed.crew === undefined) {
     out.push({ label: 'One more scout', patch: { crew: { ...c.crew, scout: scouts + 1 } } });
     if (scouts > 0) out.push({ label: 'One fewer scout', patch: { crew: { ...c.crew, scout: scouts - 1 } } });
   }

@@ -148,9 +148,13 @@ export default function App() {
               ))}
             </div>
           )}
-          <FleetPanel sim={sim} fleet={fleet} configure={configure} />
-          <CommsPanel sim={sim} fleet={fleet} configure={configure} />
-          <PolicyPanel sim={sim} fleet={fleet} configure={configure} />
+          {!sim.level.rivalOnly && (
+            <>
+              <FleetPanel sim={sim} fleet={fleet} configure={configure} />
+              <CommsPanel sim={sim} fleet={fleet} configure={configure} />
+              <PolicyPanel sim={sim} fleet={fleet} configure={configure} />
+            </>
+          )}
           {rival && <RivalPanel sim={sim} configure={g.configure} />}
           {sim.level.switching && <WorkPanel sim={sim} fleet={fleet} configure={configure} />}
           {sim.hasRubble && <DigPanel sim={sim} fleet={fleet} configure={configure} />}

@@ -51,7 +51,7 @@ const sec = (t: number) => `${Math.round(t / TPS)} s`;
 
 /** Average wait from `from` to a hauler knowing, over the deposits `pick` chooses; never known counts as the rest of the run. */
 function newsDelay(s: Sim, pick: (d: Sim['trace']['deposits'][number]) => boolean, from: 'seen' | 'surfaced') {
-  const ds = s.trace.deposits.filter((d) => pick(d) && d[from] >= 0 && (from !== 'seen' || d.seen >= 0));
+  const ds = s.trace.deposits.filter((d) => !d.dropped && pick(d) && d[from] >= 0 && (from !== 'seen' || d.seen >= 0));
   if (!ds.length) return 0;
   return ds.reduce((n, d) => n + ((d.known >= 0 ? d.known : s.tick) - d[from]), 0) / ds.length;
 }
@@ -59,6 +59,18 @@ function newsDelay(s: Sim, pick: (d: Sim['trace']['deposits'][number]) => boolea
 /** A single number for how a quota run went: wins score above 1, sooner higher; losses score ore over quota. */
 const progress = (s: Sim) => (s.over === 'win' ? 1 + (s.limit - s.tick) / s.limit : player(s).delivered / s.quota);
 const clock = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
+/** The player's share of all the ore every fleet brought home. */
+const shareOfField = (s: Sim) => {
+  const all = s.fleets.reduce((n, f) => n + f.delivered, 0);
+  return all ? player(s).delivered / all : 0;
+};
+const SHARE: Measure = {
+  name: 'your share of the field',
+  of: shareOfField,
+  higher: true,
+  tol: 0.03,
+  show: (s) => `${pct(shareOfField(s))} of the field (${player(s).delivered} of ${s.fleets.reduce((n, f) => n + f.delivered, 0)} ore)`,
+};
 const RESULT: Measure = {
   name: 'how the run ended',
   of: progress,
@@ -199,17 +211,14 @@ export const LESSONS: Record<string, Lesson> = {
   'contested-ground': {
     concept: 'Competition between swarms',
     idea:
-      'Two fleets mining one field compete whether they mean to or not: ore one takes, the other cannot. A rival can also get in the way, or set out to wreck your work. How you should treat it depends on which: keeping clear of a rival costs walking and gives up contested ore, which only pays when being near it costs more, as it does when its raiders knock the loads out of your haulers.',
-    claim: 'Keep clear of a hostile rival, and work alongside one that is not.',
-    other: (c) => {
-      const flip = c.contest === 'share' ? 'avoid' : 'share';
-      const what = flip === 'avoid' ? 'keeping clear' : 'working alongside';
-      // Against a hostile rival, keeping clear should do better; against any other, working alongside should do at least as well.
-      const avoidBetter = c.rival === 'hostile';
-      return { label: `${what} of the same rival`, patch: { contest: flip }, mineBetter: (c.contest === 'avoid') === avoidBetter };
-    },
-    measure: RESULT,
-    caveat: 'Raiders hunt only near the deposits their fleet works, so a run where your haulers mostly worked elsewhere loses little by working alongside. Against a rival that is not hostile, keeping clear costs only a little walking, so the two often come out even.',
+      'Two fleets that are equal in every way cannot outdo each other except by chance: each takes about half the field. Give one a single advantage, guards that claim a deposit and push the other fleet\'s haulers away from it, or knock their loads loose, and it takes the larger share more often than not. Whether keeping clear of the guards helps depends on what keeping clear costs: walking, and ore given up.',
+    claim: 'Between two otherwise equal fleets, the one with guards takes the larger share of the field.',
+    other: (c) =>
+      c.rival === 'passive'
+        ? { label: 'a hostile rival, with guards', patch: { rival: 'hostile' }, mineBetter: true }
+        : { label: 'a passive rival, with no guards', patch: { rival: 'passive' }, mineBetter: false },
+    measure: SHARE,
+    caveat: 'Any one run is a single draw: guards that claim a deposit your haulers seldom use cost you little, and with no guards either fleet can come out ahead by chance.',
   },
 };
 

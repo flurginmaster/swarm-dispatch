@@ -607,12 +607,12 @@ describe('Stigmergy', () => {
     expect(ignored.reduce((n, s) => n + s.trace.onPath, 0)).toBeGreaterThan(0);
   }, 60_000);
 
-  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only it and Two Fleets are experiments', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only it, Two Fleets and Contested Ground are experiments', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
       expect(s.hasRubble).toBe(level.id === 'all-hands');
       // Two Fleets has no quota until competition missions score by share (see docs/competing-fleets-plan.md).
-      if (level.id !== 'two-fleets') expect(level.experiment).toBeUndefined();
+      if (level.id !== 'two-fleets' && level.id !== 'contested-ground') expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
@@ -960,36 +960,50 @@ describe('Contested Ground', () => {
   const level = LEVELS[i];
   const run = (patch: Partial<Config>, seed = levelSeed(i)) => runToEnd(createSim(level, withDefaults(level, patch), seed));
 
-  it("logs what the rival does, and the player's radio warnings of it", () => {
-    const s = createSim(level, withDefaults(level, { rival: 'hostile', comm: 'radio' }), levelSeed(i));
-    const log = allLog(s);
-    expect(log.some((e) => e.who === 'RIVAL' && e.kind === 'r' && /knocked \d+ ore out of H\d+ \(\d+ raids? so far, \d+ ore lost\)/.test(e.text))).toBe(true);
+  it('logs what the rival does', () => {
+    const log = allLog(createSim(level, withDefaults(level, { rival: 'hostile', contest: 'share' }), levelSeed(i)));
+    expect(log.some((e) => e.who === 'RIVAL' && e.kind === 'r' && /knocked \d+ ore out of H\d+ \(\d+ knocks? so far, \d+ ore dropped\)/.test(e.text))).toBe(true);
     expect(log.some((e) => e.who === 'RIVAL' && /took the last ore/.test(e.text))).toBe(true);
-    expect(log.some((e) => /radioed: rivals at/.test(e.text) && e.fleet === 0)).toBe(true);
   });
 
-  it('fields raiders only against a hostile rival, and only a hostile rival raids or a passive one shoves no one', () => {
+  it('fields guards only when the rival is pushy or hostile, and only then does it push; only a hostile one knocks loads loose', () => {
     for (const rival of ['passive', 'pushy', 'hostile'] as const) {
-      const s = createSim(level, withDefaults(level, { rival }), levelSeed(i));
+      const s = createSim(level, withDefaults(level, { rival, contest: 'share' }), levelSeed(i));
       const r = rivalFleet(s)!;
-      const mine = (role: string) => s.agents.filter((a) => a.fleet === r.id && a.role === role).length;
+      const count = (k: number, role: string) => s.agents.filter((a) => a.fleet === k && a.role === role).length;
       // The stance the player picks is the rival fleet's own aggression.
       expect(r.cfg.aggression).toBe(rival);
-      expect(mine('raider')).toBe(rival === 'hostile' ? 3 : 0);
-      expect(mine('hauler')).toBe(10);
+      // The same crew as the player's, but three haulers become guards when it is pushy or hostile.
+      expect(count(r.id, 'scout')).toBe(count(0, 'scout'));
+      expect(count(r.id, 'guard')).toBe(rival === 'passive' ? 0 : 3);
+      expect(count(r.id, 'hauler')).toBe(count(0, 'hauler') - count(r.id, 'guard'));
       runToEnd(s);
       expect(r.delivered).toBeGreaterThan(0);
-      if (rival !== 'hostile') expect(s.spilled).toBe(0);
       if (rival === 'passive') expect(s.shoves).toBe(0);
+      else expect(s.shoves).toBeGreaterThan(0);
+      if (rival === 'hostile') expect(s.knocks).toBeGreaterThan(0);
+      else expect(s.knocks).toBe(0);
     }
-    expect(run({ rival: 'hostile' }).raids).toBeGreaterThan(0);
+  });
+
+  it('ore a guard knocks loose lies where it fell, and none is ever lost', () => {
+    const s = run({ rival: 'hostile', contest: 'share' });
+    const piles = s.deposits.filter((d) => d.dropped);
+    expect(piles.length).toBeGreaterThan(0);
+    expect(piles.reduce((n, d) => n + d.amt0, 0)).toBe(s.spilled);
+    // Every ore of the map is delivered, still in the ground, lying loose, or being carried.
+    const field = s.deposits.filter((d) => !d.dropped).reduce((n, d) => n + d.amt0, 0);
+    const left = s.deposits.reduce((n, d) => n + d.amt, 0) + s.agents.reduce((n, a) => n + a.carry, 0);
+    expect(s.fleets.reduce((n, f) => n + f.delivered, 0) + left).toBe(field);
+    // The report's deposit table leaves the loose ore out.
+    expect(s.trace.deposits.filter((d) => d.dropped).length).toBe(piles.length);
   });
 
   it("rivals lift the drawn fog but not the player's own record, and never join the player's fleet", () => {
     const s = createSim(level, withDefaults(level, { crew: { scout: 0 }, comm: 'silent' }), levelSeed(i));
     const r = rivalFleet(s)!;
     const rb = r.base;
-    for (let t = 0; t < 30 * TPS; t++) step(s);
+    for (let t = 0; t < 10 * TPS; t++) step(s);
     // No agent of the player's has been near the rival's base this early: the player's fleet has not
     // seen it, but the map shows it, because the rival has.
     const at = s.grid.idx(rb.x, rb.y);
@@ -1002,53 +1016,51 @@ describe('Contested Ground', () => {
     expect(s.agents.every((a) => a.fleet === 0 || a.fleet === r.id)).toBe(true);
   });
 
-  it("the rival is a fleet of its own: no tab, the player's rules apart from its own, and it learns nothing from the player", () => {
-    const s = createSim(level, withDefaults(level, { comm: 'radio', crew: { scout: 3 } }), levelSeed(i));
+  it("the rival is the player's equal: no tab, the same crew and rules, no survey, and it learns nothing from the player", () => {
+    const s = createSim(level, withDefaults(level, { rival: 'passive' }), levelSeed(i));
     const r = rivalFleet(s)!;
     expect(played(s)).toEqual([player(s)]);
     expect(r.opponent).toBe(true);
-    // It shares news the way the player's fleet does, but keeps its own crew, survey and choice of deposit.
-    expect(r.cfg.comm).toBe('radio');
-    expect(r.cfg.crew.scout).toBe(0);
-    expect(r.cfg.prior).toBe('survey');
-    expect(r.cfg.pick).toBe('nearest');
-    expect(s.agents.some((a) => a.fleet === r.id && a.role === 'scout')).toBe(false);
-    // From the survey, every rival agent knows where the ore was before the run; the player's do not.
-    for (const a of s.agents) expect(a.known.size).toBe(a.fleet === r.id ? s.deposits.length : 0);
-    for (let t = 0; t < 60 * TPS; t++) step(s);
-    // Radio stays inside each fleet: the rival hears only its own, so it never holds news of a cell it has not seen
-    // or heard from its own agents, and never more than its own eyewitness passed on.
-    for (const a of s.agents.filter((b) => b.fleet === r.id)) for (const rep of a.known.values()) expect(rep.hop).toBe(0);
-    // Its rules follow the player's mid-run: on trails, it lays its own scent.
-    applyConfig(s, { comm: 'trails' });
+    for (const k of ['comm', 'policy', 'curiosity', 'memory', 'prior', 'pick'] as const) expect(r.cfg[k], k).toBe(player(s).cfg[k]);
     expect(r.cfg.comm).toBe('trails');
-    expect(r.cfg.crew.scout).toBe(0);
-    const before = r.ph.reduce((n, v) => n + v, 0);
+    expect(r.cfg.crew.scout).toBe(player(s).cfg.crew.scout);
+    // The map mirrors across x = 33 (every rock and deposit at x has a twin at 66 - x), bases included.
+    expect(r.base.x).toBe(66 - player(s).base.x);
+    expect(r.base.y).toBe(player(s).base.y);
+    // Nobody knows where the ore is before the run.
+    for (const a of s.agents) expect(a.known.size).toBe(0);
     for (let t = 0; t < 60 * TPS; t++) step(s);
-    expect(r.ph.reduce((n, v) => n + v, 0)).toBeGreaterThan(before);
+    // Each fleet lays its own scent.
+    expect(r.ph.reduce((n, v) => n + v, 0)).toBeGreaterThan(0);
   });
 
-  it('a stance changed mid-run fields or recalls the raiders', () => {
+  it('a stance changed mid-run fields or recalls the guards', () => {
     const s = createSim(level, withDefaults(level, { rival: 'passive' }), levelSeed(i));
     for (let t = 0; t < 10 * TPS; t++) step(s);
-    const raiders = () => s.agents.filter((a) => a.role === 'raider').length;
-    expect(raiders()).toBe(0);
+    const guards = () => s.agents.filter((a) => a.role === 'guard').length;
+    expect(guards()).toBe(0);
     applyConfig(s, { rival: 'hostile' });
-    expect(raiders()).toBe(3);
+    expect(guards()).toBe(3);
     applyConfig(s, { rival: 'pushy' });
-    expect(raiders()).toBe(0);
+    expect(guards()).toBe(3);
     expect(rivalFleet(s)!.cfg.aggression).toBe('pushy');
+    applyConfig(s, { rival: 'passive' });
+    expect(guards()).toBe(0);
   });
 
-  it('against a hostile rival, haulers that keep clear deliver more than haulers that work alongside it', () => {
-    let share = 0;
-    let avoid = 0;
+  it('ends once the field is mined out, and a rival with guards takes the larger share more often than not', () => {
+    const share = (s: Sim) => player(s).delivered / s.fleets.reduce((n, f) => n + f.delivered, 0);
+    let calm = 0;
+    let guarded = 0;
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
-      share += player(run({ rival: 'hostile', contest: 'share' }, seed)).delivered;
-      avoid += player(run({ rival: 'hostile', contest: 'avoid' }, seed)).delivered;
+      const a = run({ rival: 'passive', contest: 'share' }, seed);
+      expect(a.over).toBe('done');
+      expect(a.tick).toBeLessThan(a.limit);
+      calm += share(a);
+      guarded += share(run({ rival: 'hostile', contest: 'share' }, seed));
     }
-    expect(avoid).toBeGreaterThan(share);
-  }, 60_000);
+    expect(guarded).toBeLessThan(calm);
+  }, 120_000);
 });
 
 describe('Fleets', () => {
@@ -1070,11 +1082,10 @@ describe('Fleets', () => {
     expect(runToEnd(createSim(LEVELS[sg], withDefaults(LEVELS[sg]), levelSeed(sg))).tick).toBe(LEVELS[sg].time * TPS);
   }, 60_000);
 
-  it("shoves between any two fleets, by the shoving fleet's own aggression", () => {
-    const calm = runToEnd(two({}, {}));
-    expect(calm.shoves).toBe(0);
+  it('only guards push: a pushy fleet with none shoves nobody', () => {
     const s = runToEnd(two({}, { aggression: 'pushy' }));
-    expect(s.shoves).toBeGreaterThan(0);
+    expect(s.agents.some((a) => a.role === 'guard')).toBe(false);
+    expect(s.shoves).toBe(0);
     // Fleet B's settings are its own: A stays passive.
     expect(s.fleets[0].cfg.aggression).toBe('passive');
   }, 60_000);

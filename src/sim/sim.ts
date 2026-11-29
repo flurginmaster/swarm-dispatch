@@ -38,7 +38,8 @@ export const rivalFleet = (s: Sim): Fleet | null => s.fleets.find((f) => f.oppon
 /** Whether a mission fields a rival fleet the player does not set. */
 export const hasRival = (level: Level) => !!level.fleets?.some((f) => f.opponent);
 /** An agent of a pushy or hostile fleet gives way to no agent of another fleet, and shoves past it. */
-const pushy = (s: Sim, a: Agent) => s.fleets[a.fleet].cfg.aggression !== 'passive';
+/** A guard of a pushy or hostile fleet: the only agent that pushes past, and outranks, other fleets' agents. */
+const pushy = (s: Sim, a: Agent) => a.role === 'guard' && s.fleets[a.fleet].cfg.aggression !== 'passive';
 /** The fleet an agent belongs to. */
 export const fleetOf = (s: Sim, a: Agent): Fleet => s.fleets[a.fleet];
 /** The rules an agent follows: its own fleet's. */
@@ -62,13 +63,13 @@ export function fleetDefaults(level: Level, k: number): Settings {
 
 /**
  * A rival the player does not set plays by the player's rules (how its agents share news, right of way,
- * curiosity and the rest), apart from what is its own: its crew and whatever else its spec sets (on
- * Contested Ground, its survey, working the nearest deposit, and how it treats the player's haulers). Its
- * aggression is the stance the player picks, a setting of the world.
+ * curiosity and the rest) with the player's crew, apart from what its spec sets as its own (on Contested
+ * Ground, its guards and that it always works alongside the player's haulers). Its aggression is the
+ * stance the player picks, a setting of the world.
  */
 function follow<T extends Settings>(level: Level, spec: FleetSpec, c: T): T {
   const own = spec.defaults ?? {};
-  return { ...c, ...own, crew: { ...own.crew }, aggression: { ...c, ...level.fixed }.rival };
+  return { ...c, ...own, crew: { ...c.crew, ...own.crew }, aggression: { ...c, ...level.fixed }.rival };
 }
 /** Agent types this mission lets the player field. */
 export const rolesOf = (level: Level) => level.roles ?? BASIC_ROLES;
@@ -88,7 +89,9 @@ export function fleetPlan(s: Sim, f: Fleet = s.fleets[0]): Record<Role, number> 
   const plan = {} as Record<Role, number>;
   for (const def of ROLE_LIST) {
     if (def.role === FILLER) continue;
-    const want = allowed.includes(def.role) ? Math.max(0, Math.floor(f.cfg.crew[def.role] ?? 0)) : 0;
+    // Only a pushy or hostile fleet fields guards, and only then do they take slots from its haulers.
+    const fields = allowed.includes(def.role) && (def.role !== 'guard' || f.cfg.aggression !== 'passive');
+    const want = fields ? Math.max(0, Math.floor(f.cfg.crew[def.role] ?? 0)) : 0;
     const n = def.cost ? Math.min(want, Math.floor(left / def.cost)) : Math.min(want, def.max ?? want);
     plan[def.role] = n;
     left -= n * def.cost;
@@ -184,8 +187,9 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       budget: spec.budget ?? level.budget,
       roles: spec.roles ?? rolesOf(level),
       opponent: !!spec.opponent,
-      cfg: { ...c, crew: { ...c.crew }, ...level.fixed },
-      startCfg: settingsOf({ ...c, ...level.fixed }),
+      // A rival's config already holds the fixed rules (follow), with its own crew on top: laying them on again would drop it.
+      cfg: spec.opponent ? { ...c, crew: { ...c.crew } } : { ...c, crew: { ...c.crew }, ...level.fixed },
+      startCfg: settingsOf(spec.opponent ? c : { ...c, ...level.fixed }),
       delivered: 0,
       ph: new Float32Array(grid.size),
       pings: [],
@@ -243,9 +247,9 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     detours: 0,
     shown: new Uint8Array(grid.size),
     shownCount: 0,
-    raidNoted: -Infinity,
+    knockNoted: -Infinity,
     spilled: 0,
-    raids: 0,
+    knocks: 0,
     shoves: 0,
     home: g.base,
     agentTicks: 0,
@@ -330,7 +334,7 @@ function addDeposit(s: Sim, d: DepositSpec) {
   const id = s.deposits.length + 1;
   s.deposits.push({ ...d, id, amt0: d.amt, dots, seen: false, announced: false, rivalSeen: false });
   s.trace.deposits.push({
-    id, x: d.x, y: d.y, amt0: d.amt, surfaced: s.tick, seen: -1, seenBy: '', known: -1, knownHow: '',
+    id, x: d.x, y: d.y, amt0: d.amt, dropped: d.dropped, surfaced: s.tick, seen: -1, seenBy: '', known: -1, knownHow: '',
     firstOre: -1, emptied: -1, delivered: 0,
   });
   rebuildFree(s);
@@ -398,8 +402,6 @@ export function syncFleet(s: Sim) {
     const want = fleetPlan(s, f);
     // Write the clamped counts back, so the controls show what the budget actually allows.
     for (const def of ROLE_LIST) if (def.role !== FILLER) f.cfg.crew[def.role] = want[def.role];
-    // Raiders take their slots whatever the fleet's aggression, but only a hostile fleet sends them out.
-    if (f.cfg.aggression !== 'hostile') want.raider = 0;
     for (const def of ROLE_LIST) {
       const list = s.agents.filter((a) => a.fleet === f.id && fielded(a) === def.role);
       while (list.length > want[def.role]) removeAgent(s, list.pop()!);
@@ -447,7 +449,7 @@ export function applyConfig(s: Sim, patch: Partial<Config>, fleet = 0) {
   else s.changes++;
 }
 
-const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'planted', digger: 'forage', raider: 'seek' };
+const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'planted', digger: 'forage', guard: 'seek' };
 
 /** Whether an agent's fleet knew where the ore was before the run: from the mission's survey, or its own. */
 const surveyed = (s: Sim, a: Agent) => !!s.level.surveyed || cfgOf(s, a).prior === 'survey';
@@ -462,7 +464,7 @@ function spawn(s: Sim, f: Fleet, role: Role): Agent {
     onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
     worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s), synced: -1,
-    headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, aside: -1, fleet: f.id, rest: 0, rivals: new Map(),
+    headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, aside: -1, fleet: f.id, rivals: new Map(),
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * f.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
@@ -1934,28 +1936,30 @@ function lay(s: Sim, a: Agent, x: number, y: number, v: number) {
 // ---------------------------------------------------------------- fleets against each other (Contested Ground)
 
 /**
- * Tunables for how fleets meet: raiders, shoving, and keeping clear. Exported so studies can change them;
- * the game never does at run time. See docs/rival-fleets.md.
+ * Tunables for how fleets meet: guards, and keeping clear. Exported so studies can change them; the game
+ * never does at run time. See docs/rival-fleets.md.
  */
 export const RIVAL = {
-  /** How far a raider looks for a loaded hauler to chase, in cells. */
-  hunt: 5,
-  /** Ticks a raider rests after knocking a load loose, before it hunts again. */
-  rest: 4 * TPS,
-  /** Ticks a shoved agent loses, staggered by another fleet's agent pushing past. */
-  shove: 8,
-  /** Ticks a hauler knocked by a raider loses, besides its load. */
+  /** How far past the edge of the deposit it guards a guard treats another fleet's hauler as an intruder, in cells. */
+  zone: 4,
+  /** Ticks a hauler pushed away by a guard loses. */
+  shove: 20,
+  /** How many cells a guard pushes another fleet's hauler away from its deposit. */
+  push: 5,
+  /** Ticks a hauler a guard knocks a load out of loses, besides its load. */
   knock: 5,
-  /** How long a hauler that keeps clear stays away from a deposit after it saw a rival there, or lost a load near it, in ticks. */
+  /** How long a hauler that keeps clear stays away from a deposit after it saw a guard there, or lost a load near it, in ticks. */
   avoid: 40 * TPS,
-  /** How near a deposit, in cells past its edge, a rival counts as working it. */
+  /** How near a deposit, in cells past its edge, a guard counts as guarding it. */
   near: 3,
-  /** On radio, an agent warns those in range of rivals at a deposit at most this often, in ticks. */
+  /** On radio, an agent warns those in range of guards at a deposit at most this often, in ticks. */
   warnEvery: 5 * TPS,
-  /** A hauler that keeps clear counts a deposit where it saw rivals as this many cells further away. */
+  /** A hauler that keeps clear counts a deposit where it saw guards as this many cells further away. */
   detour: 40,
-  /** A pushy fleet's hauler jostles each other fleet's agent beside it with this chance per turn. */
-  jostle: 0.3,
+  /** A hauler that keeps clear follows no scent within this many cells of a deposit it is avoiding. */
+  clear: 10,
+  /** How strongly a guard walking back from a knock marks the way, per cell (a hauler lays 2.5 coming home loaded). */
+  scent: 2.5,
 };
 
 /**
@@ -1984,58 +1988,101 @@ function warnRivals(s: Sim, a: Agent, id: number) {
 /** How often the chatter log repeats a fleet's warning of rivals at one deposit. */
 const WARN_LOG_TICKS = 20 * TPS;
 
-/** A pushy fleet's haulers jostle other fleets' agents beside them, even on shared ground where nobody blocks anybody. */
-function jostle(s: Sim, a: Agent) {
-  for (const b of s.agents) {
-    if (b.fleet === a.fleet || Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) > 1 || roll(s, a) >= RIVAL.jostle) continue;
-    b.cd += RIVAL.shove;
-    s.shoves++;
-  }
-}
-
-/** The deposit a raider guards: the nearest by its own route home that it believes still has ore, as its fleet's haulers mostly pick. */
-function raiderTarget(s: Sim, a: Agent): Deposit | null {
+/**
+ * The deposit a guard claims: of those it knows still have ore, the biggest it has seen (a deposit's size
+ * shows to anyone who sees it), the nearest by its own route home among equals. It passes over one it can
+ * see another of its fleet's guards already holding, unless there is no other. Ore knocked loose is not one.
+ */
+function guardPost(s: Sim, a: Agent): Deposit | null {
   const home = homeField(s).f;
+  const vr = vision(a);
+  const held = (d: Deposit) =>
+    s.agents.some((g) => g !== a && g.fleet === a.fleet && g.role === 'guard' && g.target === d && Math.hypot(g.x - a.x, g.y - a.y) <= vr);
   let best: Deposit | null = null;
-  let bv = Infinity;
+  let key = [Infinity, -1, Infinity];
   for (const [d, rep] of a.known) {
-    if (!rep.has) continue;
+    if (!rep.has || d.dropped) continue;
     const v = home[s.grid.idx(d.x, d.y)];
-    if (v < bv) {
-      bv = v;
-      best = d;
-    }
+    if (v >= UNREACHED) continue;
+    const k = [held(d) ? 1 : 0, d.amt0, v];
+    if (k[0] < key[0] || (k[0] === key[0] && (k[1] > key[1] || (k[1] === key[1] && k[2] < key[2])))) [best, key] = [d, k];
   }
   return best;
 }
 
+/** Ore knocked out of a hauler lies where it fell, as a small pile anyone may pick up. */
+function dropOre(s: Sim, x: number, y: number, amt: number) {
+  const pile = s.deposits.find((d) => d.dropped && d.x === x && d.y === y && d.amt > 0);
+  if (pile) {
+    pile.amt += amt;
+    pile.amt0 += amt;
+    return;
+  }
+  addDeposit(s, { x, y, r: 0, amt, dropped: true });
+}
+
 /**
- * A raider guards the deposit nearest its base that it believes has ore (so it turns up where its
- * fleet's haulers work without being told), and chases any loaded hauler of another fleet it sees
- * nearby. Beside one, it knocks the load out of it, and the ore is lost.
+ * A guard carries nothing and claims a deposit: the biggest it knows of. A pushy fleet's guard pushes
+ * other fleets' haulers away from it; a hostile fleet's guard also knocks the load out of a loaded one,
+ * and the ore falls where it was knocked. The guard then walks straight back to its deposit, marking
+ * the way with its fleet's scent if the fleet lays trails, so its fleet's haulers can find the loose ore.
+ * Until it knows of a deposit it follows its fleet's trails out, or wanders.
  */
-function actRaider(s: Sim, a: Agent) {
-  a.cd = ROLES.raider.stride;
-  // Resting after a raid, it hunts nobody, but walks back to the deposit it guards.
-  const resting = s.tick < a.rest;
+function actGuard(s: Sim, a: Agent) {
+  a.cd = ROLES.guard.stride;
+  if (!a.target || a.known.get(a.target)?.has === false || (a.state !== 'return' && roll(s, a) < 0.05)) a.target = guardPost(s, a);
+  const d = a.target;
+  if (!d) {
+    a.state = 'seek';
+    if (cfgOf(s, a).comm === 'trails' && followTrail(s, a)) return;
+    if (roll(s, a) < 0.3) a.heading = (a.heading + (roll(s, a) < 0.5 ? 1 : 7)) % 8;
+    wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]);
+    return;
+  }
+  const off = (x: number, y: number) => Math.max(Math.abs(x - d.x), Math.abs(y - d.y)) - d.r;
+  if (a.state === 'return') {
+    if (cfgOf(s, a).comm === 'trails') lay(s, a, a.x, a.y, RIVAL.scent);
+    if (off(a.x, a.y) > 1) {
+      if (goTo(s, a, d) === 'none') a.state = 'seek';
+      return;
+    }
+    a.state = 'seek';
+  }
+  // The intruder nearest it: another fleet's hauler within the zone it claims.
   let prey: Agent | null = null;
   let pd = Infinity;
-  for (const h of resting ? [] : s.agents) {
-    if (h.fleet === a.fleet || h.role !== 'hauler' || !h.carry) continue;
+  for (const h of s.agents) {
+    if (h.fleet === a.fleet || h.role !== 'hauler' || off(h.x, h.y) > RIVAL.zone) continue;
     const dd = Math.max(Math.abs(h.x - a.x), Math.abs(h.y - a.y));
-    if (dd <= RIVAL.hunt && dd < pd) {
-      pd = dd;
-      prey = h;
-    }
+    if (dd < pd) [pd, prey] = [dd, h];
   }
-  if (prey && pd <= 1) {
-    s.spilled += prey.carry;
-    s.raids++;
-    if (s.raids === 1) moment(s, 'raid', `A rival raider knocked the load out of ${agentLabel(prey)}`);
-    // The log keeps one raid every so often, with the running total, not every one.
-    if (s.tick - s.raidNoted >= WARN_LOG_TICKS / 2) {
-      s.raidNoted = s.tick;
-      note(s, rivalWho(s, a), `a raider knocked ${prey.carry} ore out of ${agentLabel(prey)} (${s.raids} raid${s.raids === 1 ? '' : 's'} so far, ${s.spilled} ore lost)`, 'r', a.fleet);
+  if (!prey) {
+    // Nobody to see off: back to its deposit, then patrol around it.
+    if (off(a.x, a.y) > 2) {
+      if (goTo(s, a, d) === 'none') a.target = null;
+      return;
+    }
+    if (roll(s, a) < 0.4) a.heading = (roll(s, a) * 8) | 0;
+    wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]);
+    return;
+  }
+  if (pd > 1) {
+    // Close in: the free step that brings it nearest.
+    const opts = DIRS.map(([dx, dy]) => ({ dx, dy, v: Math.max(Math.abs(prey!.x - a.x - dx), Math.abs(prey!.y - a.y - dy)) + roll(s, a) * 0.5 }))
+      .sort((p, q) => p.v - q.v);
+    for (const o of opts) if (tryMove(s, a, o.dx, o.dy).ok) return;
+    return;
+  }
+  if (fleetOf(s, a).cfg.aggression === 'hostile' && prey.carry > 0) {
+    const n = prey.carry;
+    dropOre(s, prey.x, prey.y, n);
+    s.spilled += n;
+    s.knocks++;
+    if (s.knocks === 1) moment(s, 'knock', `A rival guard knocked the load out of ${agentLabel(prey)}`);
+    // The log keeps one knock every so often, with the running total, not every one.
+    if (s.tick - s.knockNoted >= WARN_LOG_TICKS / 2) {
+      s.knockNoted = s.tick;
+      note(s, rivalWho(s, a), `a guard knocked ${n} ore out of ${agentLabel(prey)} (${s.knocks} knock${s.knocks === 1 ? '' : 's'} so far, ${s.spilled} ore dropped)`, 'r', a.fleet);
     }
     // The hauler knows where it lost its load: near the deposit it was carrying from.
     if (prey.mem) {
@@ -2045,25 +2092,23 @@ function actRaider(s: Sim, a: Agent) {
     prey.carry = 0;
     prey.state = 'seek';
     prey.cd += RIVAL.knock;
-    a.rest = s.tick + RIVAL.rest;
+    a.state = 'return';
+    if (cfgOf(s, a).comm === 'trails') lay(s, a, a.x, a.y, RIVAL.scent);
     return;
   }
-  if (prey) {
-    // Close in: the free step that brings it nearest.
-    const opts = DIRS.map(([dx, dy]) => ({ dx, dy, v: Math.max(Math.abs(prey.x - a.x - dx), Math.abs(prey.y - a.y - dy)) + roll(s, a) * 0.5 }))
-      .sort((p, q) => p.v - q.v);
-    for (const o of opts) if (tryMove(s, a, o.dx, o.dy).ok) return;
-    return;
+  // Push it away from the deposit, a cell at a time while there is room, and it loses a moment. A hauler
+  // pushed off the ore it was loading has to walk back in.
+  for (let k = 0; k < RIVAL.push; k++) {
+    const p0 = prey;
+    const away = DIRS.filter(([dx, dy]) => s.grid.canStep(s.rock, p0.x, p0.y, dx, dy))
+      .map(([dx, dy]) => ({ dx, dy, v: off(p0.x + dx, p0.y + dy) }))
+      .filter((o) => !s.occ[s.grid.idx(p0.x + o.dx, p0.y + o.dy)] || s.free[s.grid.idx(p0.x + o.dx, p0.y + o.dy)])
+      .sort((p, q) => q.v - p.v)[0];
+    if (!away || away.v <= off(p0.x, p0.y) || !tryMove(s, p0, away.dx, away.dy).ok) break;
   }
-  if (!a.target || a.known.get(a.target)?.has === false) a.target = raiderTarget(s, a);
-  const d = a.target;
-  if (d && Math.max(Math.abs(a.x - d.x), Math.abs(a.y - d.y)) > d.r + 2) {
-    if (goTo(s, a, d) === 'none') a.target = null;
-    return;
-  }
-  // At its deposit: patrol around it.
-  if (roll(s, a) < 0.4) a.heading = (roll(s, a) * 8) | 0;
-  wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]);
+  if (prey.state === 'mining' && off(prey.x, prey.y) > 0) prey.state = 'seek';
+  prey.cd += RIVAL.shove;
+  s.shoves++;
 }
 
 /** Who a rival's doings are logged under: RIVAL for a fleet the player does not set, otherwise the agent. */
@@ -2077,6 +2122,7 @@ function senseRivals(s: Sim, a: Agent) {
   const vr = vision(a);
   for (const r of s.agents) {
     if (r.fleet === a.fleet || Math.hypot(r.x - a.x, r.y - a.y) > vr) continue;
+    if (r.role !== 'guard') continue;
     for (const d of s.deposits) {
       if (Math.max(Math.abs(r.x - d.x), Math.abs(r.y - d.y)) > d.r + RIVAL.near) continue;
       const before = a.rivals.get(d.id) ?? -Infinity;
@@ -2089,6 +2135,10 @@ function senseRivals(s: Sim, a: Agent) {
 /** A hauler that keeps clear stays away from a deposit where it saw another fleet's agents, or lost a load, a short while ago. */
 const shunned = (s: Sim, a: Agent, d: Deposit) =>
   cfgOf(s, a).contest === 'avoid' && s.fleets.length > 1 && s.tick - (a.rivals.get(d.id) ?? -Infinity) < RIVAL.avoid;
+
+/** Whether a hauler that keeps clear is within `RIVAL.clear` cells of a deposit it is avoiding. */
+const nearShunned = (s: Sim, a: Agent) =>
+  cfgOf(s, a).contest === 'avoid' && s.deposits.some((d) => shunned(s, a, d) && Math.hypot(a.x - d.x, a.y - d.y) < d.r + RIVAL.clear);
 
 // ---------------------------------------------------------------- scouts
 
@@ -2352,6 +2402,21 @@ function chooseTarget(s: Sim, a: Agent) {
     a.lead = null;
     return;
   }
+  // A hauler keeping clear of a deposit turns to the nearest other one it knows has ore, from its own eyes or news.
+  if (cfgOf(s, a).contest === 'avoid' && a.rivals.size) {
+    const home = homeField(s).f;
+    let alt: Deposit | null = null;
+    let av = Infinity;
+    for (const [d, rep] of a.known) {
+      const v = home[s.grid.idx(d.x, d.y)];
+      if (rep.has && !shunned(s, a, d) && v < av) [alt, av] = [d, v];
+    }
+    if (alt && av < UNREACHED) {
+      a.target = alt;
+      a.lead = null;
+      return;
+    }
+  }
   // Look around first, so anything it picks by sight is also in what it knows.
   senseSites(s, a);
   let best: Deposit | null = null;
@@ -2494,7 +2559,8 @@ function actHauler(s: Sim, a: Agent) {
     a.cd = ROLES[a.role].stride;
     return;
   }
-  if (cfgOf(s, a).comm === 'trails' && followTrail(s, a)) {
+  // A hauler keeping clear does not follow scent while it is near a deposit it is avoiding: the trail leads back there.
+  if (cfgOf(s, a).comm === 'trails' && !nearShunned(s, a) && followTrail(s, a)) {
     a.cd = ROLES[a.role].stride;
     return;
   }
@@ -2670,7 +2736,7 @@ const BEHAVIORS: Record<Role, (s: Sim, a: Agent) => void> = {
   hauler: actHauler,
   beacon: actBeacon,
   digger: actDigger,
-  raider: actRaider,
+  guard: actGuard,
 };
 
 // ---------------------------------------------------------------- tick
@@ -2729,7 +2795,6 @@ export function step(s: Sim) {
     if (fleetOf(s, a).picture && cfgOf(s, a).board !== 'none' && atBase(s, a)) syncBoard(s, a);
     s.home = fleetOf(s, a).base;
     s.view = a.mind;
-    if (contested && a.role === 'hauler' && pushy(s, a)) jostle(s, a);
     if (!(a.worker && switchTask(s, a))) BEHAVIORS[a.role](s, a);
     s.view = null;
     if (VARY.speed && a.state !== 'planted') {
@@ -2858,13 +2923,13 @@ export function debrief(s: Sim): string[] {
     tips.push(`Agents gave up on a jammed path and took another way ${s.detours} times. Where there is no other way, they still have to shuffle through.`);
   if (hasRival(s.level)) {
     if (s.spilled > 0 && c.contest === 'share')
-      tips.push(`Raiders knocked ${s.spilled} ore out of your haulers in ${s.raids} raids, near the deposits the rival works. Haulers that keep clear of where they have seen it lose fewer loads.`);
+      tips.push(`Guards knocked ${s.spilled} ore out of your haulers, ${s.knocks} loads, near the deposits they claimed. The ore fell where it was knocked, and the guards marked the way to it for their own haulers.`);
     else if (s.spilled > 0)
-      tips.push(`Raiders still knocked ${s.spilled} ore out of your haulers. Each hauler keeps clear only of where it, or on radio someone near it, has seen the rival; with radio, more of the fleet hears in time.`);
-    if (c.rival !== 'hostile' && c.contest === 'avoid')
-      tips.push('Against a rival that does not raid, keeping clear only sends your haulers further for their ore. Ore the rival takes first is gone either way.');
-    if (c.rival === 'pushy' && s.shoves >= 20)
-      tips.push(`The rival jostled your agents ${s.shoves} times, most of a second each time.`);
+      tips.push(`Guards still knocked ${s.spilled} ore out of your haulers. Each hauler keeps clear only of where it has seen a guard itself, and on trails a hauler that turns away often has nowhere else it knows of to go.`);
+    if (c.rival === 'passive' && c.contest === 'avoid')
+      tips.push('A passive rival fields no guards, so there was nothing to keep clear of: the fleets were equal.');
+    if (c.rival !== 'passive' && s.shoves >= 20)
+      tips.push(`The rival's guards pushed your haulers away from the deposits they claimed ${s.shoves} times.`);
   }
   if (s.level.board && s.over === 'lose') {
     const p = player(s).picture!;

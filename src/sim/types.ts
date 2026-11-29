@@ -1,6 +1,6 @@
 import type { Grid, MapSize } from './grid';
 
-export type Role = 'scout' | 'hauler' | 'beacon' | 'digger' | 'raider';
+export type Role = 'scout' | 'hauler' | 'beacon' | 'digger' | 'guard';
 export type Comm = 'silent' | 'trails' | 'radio';
 /**
  * The link to the board in Common Picture: none, only when an agent is at base, or live while it is
@@ -8,8 +8,8 @@ export type Comm = 'silent' | 'trails' | 'radio';
  */
 export type Board = 'none' | 'base' | 'live';
 /**
- * How a fleet treats the other fleets on the map: it only competes for ore, it also shoves past their
- * agents, or it also fields raiders that knock the load out of their loaded haulers. See docs/rival-fleets.md.
+ * How a fleet treats the other fleets on the map: it only competes for ore; it fields guards that claim
+ * deposits and push the other fleets' haulers away; or its guards also knock loads loose. See docs/rival-fleets.md.
  */
 export type Aggression = 'passive' | 'pushy' | 'hostile';
 /** How hostile the rival fleet is on Contested Ground, as the player chooses it: the rival fleet's aggression. */
@@ -85,7 +85,7 @@ export interface Config {
   contest: Contest;
   /** What this fleet knew before the run: on 'survey', every agent starts knowing where the deposits were. */
   prior: Prior;
-  /** How this fleet treats other fleets' agents: pushy shoves past them, hostile also fields its raiders. */
+  /** How this fleet treats other fleets' agents: pushy fields guards that push them away, hostile guards also knock loads loose. */
   aggression: Aggression;
   /** How its haulers without radio pick among deposits they know of. */
   pick: Pick;
@@ -168,6 +168,8 @@ export interface DepositSpec {
   y: number;
   r: number;
   amt: number;
+  /** Ore a guard knocked out of a hauler, lying where it fell: anyone may pick it up, but it is not a deposit of the map. */
+  dropped?: boolean;
 }
 
 export interface DepositEvent extends DepositSpec {
@@ -227,8 +229,6 @@ export interface Agent {
   aside: number;
   /** Index of the fleet it belongs to (Sim.fleets). */
   fleet: number;
-  /** Raiders: the tick it may hunt again after knocking a load loose. */
-  rest: number;
   /** Deposits by id, and the tick it last saw another fleet's agents working there or lost a load near it: its own sightings, and warnings heard. */
   rivals: Map<number, number>;
   onTrail: boolean;
@@ -478,6 +478,8 @@ export interface Level {
   experiment?: { question: string; look: string[] };
   /** An experiment that also ends once the field is mined out: every deposit empty, none still to surface, and no ore on its way home. */
   endsMinedOut?: boolean;
+  /** The player sets only the rival's stance and how their haulers treat it: every other control is hidden, and fixed. */
+  rivalOnly?: boolean;
   build(g: MapBuilder): void;
 }
 
@@ -492,6 +494,8 @@ export interface DepositTrace {
   x: number;
   y: number;
   amt0: number;
+  /** Ore knocked loose by a guard, not a deposit of the map: the report leaves it out of its deposit table. */
+  dropped?: boolean;
   /** 0 for deposits there from the start, otherwise the tick it surfaced. */
   surfaced: number;
   seen: number;
@@ -504,7 +508,7 @@ export interface DepositTrace {
   delivered: number;
 }
 
-export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened' | 'closed' | 'cave-in' | 'raid';
+export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened' | 'closed' | 'cave-in' | 'knock';
 
 export interface Moment {
   t: number;
@@ -618,11 +622,11 @@ export interface Sim {
   /** Ground anyone on the map has seen, the player's fleets and any rival alike, and how many cells: the fog drawn by default. Drawing only. */
   shown: Uint8Array;
   shownCount: number;
-  /** Ore raiders knocked out of other fleets' haulers and lost, how many times, and how often a pushy fleet shoved past another's agents. */
+  /** Ore guards knocked out of other fleets' haulers (it lies where it fell), how many loads, and how often guards pushed another fleet's haulers. */
   spilled: number;
-  raids: number;
-  /** When the chatter log last noted a raid, so it notes one every so often. Log only. */
-  raidNoted: number;
+  knocks: number;
+  /** When the chatter log last noted a knock, so it notes one every so often. Log only. */
+  knockNoted: number;
   shoves: number;
   /** The base of the agent acting now, which its routes home lead to. */
   home: Point;

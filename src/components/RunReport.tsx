@@ -55,12 +55,12 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           )}
         </header>
 
-        {played(sim).length > 1 ? (
+        {sim.fleets.length > 1 ? (
           <div className="tiles">
-            {played(sim).map((f) => (
+            {sim.fleets.map((f) => (
               <Tile
                 key={f.id}
-                label={`${fleetLetter(f.id)}: ${f.name}`}
+                label={f.opponent ? 'The rival' : `${fleetLetter(f.id)}: ${f.name}`}
                 value={`${f.delivered} ore, ${pct(f.delivered / (sim.fleets.reduce((n, g) => n + g.delivered, 0) || 1))}`}
               />
             ))}
@@ -257,7 +257,7 @@ function Lesson({ sim }: { sim: Sim }) {
 // ---------------------------------------------------------------- ore over time
 
 const MOMENT_SHOWN: Moment['kind'][] = [
-  'found', 'known', 'first-ore', 'emptied', 'surfaced', 'deadlock', 'planted', 'dug', 'opened', 'closed', 'cave-in', 'raid',
+  'found', 'known', 'first-ore', 'emptied', 'surfaced', 'deadlock', 'planted', 'dug', 'opened', 'closed', 'cave-in', 'knock',
 ];
 const CW = 640;
 const CH = 210;
@@ -487,7 +487,7 @@ function DepositTable({ sim }: { sim: Sim }) {
           </tr>
         </thead>
         <tbody>
-          {sim.trace.deposits.map((d) => (
+          {sim.trace.deposits.filter((d) => !d.dropped).map((d) => (
             <tr key={d.id}>
               <td>
                 ({d.x},{d.y}){d.surfaced > 0 && <small> surfaced {clock(d.surfaced)}</small>}
@@ -560,7 +560,8 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   const max =Math.max(sim.quota, ...rows.map((r) => r.here?.delivered ?? 0)) || 1;
   // What the table measures: with several fleets, the player's share of all ore; on other experiments,
   // how long the short way stayed open; otherwise, wins.
-  const multi = played(sim).length > 1;
+  // With a rival too, the measure is the player's share of all the ore.
+  const multi = sim.fleets.length > 1;
   const exp = multi || !!sim.level.experiment;
   const measure = (r: Replay) => (multi ? r.share : r.open);
   const rank = exp ? (r: Row) => (r.here ? measure(r.here) : -1) : score;
@@ -575,7 +576,9 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
         Each row reruns this {random ? 'map' : 'mission'} from the rules you started with, changing one thing. The bar is the same
         map and the same dice as your run, so any difference comes from that one rule. The last column reruns it {seeds.length} more
         times with new dice{random ? ' on new random maps' : ''}, to show whether the result was luck.
-        {multi && ' Each change is to your fleet (A); the other fleets keep the rules they started with. The measure is your share of all the ore every fleet brought home.'}
+        {multi && (rivalFleet(sim)
+          ? ' The measure is your share of all the ore both fleets brought home.'
+          : ' Each change is to your fleet (A); the other fleets keep the rules they started with. The measure is your share of all the ore every fleet brought home.')}
         {sim.changes > 0 && ' You changed rules mid-run, so "Your rules" replays your opening rules and may not match what you watched.'}
       </p>
       <div className="wi-rows" role="table" aria-label="One-change replays">

@@ -12,7 +12,7 @@ export interface Palette {
   hauler: string;
   beacon: string;
   digger: string;
-  raider: string;
+  guard: string;
   ore: string;
   trail: string;
   danger: string;
@@ -31,7 +31,7 @@ export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (n: string) => css.getPropertyValue(n).trim();
   return {
-    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), raider: v('--danger'),
+    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), guard: v('--danger'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'), fleetB: v('--fleet-b'),
   };
@@ -43,7 +43,7 @@ const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square'> = {
   hauler: 'circle',
   beacon: 'diamond',
   digger: 'square',
-  raider: 'triangle',
+  guard: 'square',
 };
 
 const TAU = Math.PI * 2;
@@ -254,6 +254,14 @@ export function drawMap(
     if (!shown) continue;
     const px = (d.x + 0.5) * c;
     const py = (d.y + 0.5) * c;
+    // Ore a guard knocked loose: just the ore lying there, no ring or label, gone once picked up.
+    if (d.dropped) {
+      if (d.amt <= 0) continue;
+      const dot = Math.max(2, c * 0.34);
+      cx.fillStyle = P.ore;
+      for (let k = 0; k < Math.min(d.amt, d.dots.length); k++) cx.fillRect(px + d.dots[k][0] * c - dot / 2, py + d.dots[k][1] * c - dot / 2, dot, dot);
+      continue;
+    }
     cx.strokeStyle = P.ore;
     cx.globalAlpha = d.amt > 0 ? 0.35 : 0.15;
     cx.setLineDash([3, 4]);
@@ -394,7 +402,7 @@ export function drawMap(
   }
 
   // A rival's agents, where the fleet in view has seen the ground: haulers as hollow rings (a core
-  // while loaded), raiders as solid triangles.
+  // while loaded), scouts as hollow triangles, guards as solid squares.
   for (const a of s.agents) {
     if (!s.fleets[a.fleet].opponent || !seen[s.grid.idx(a.x, a.y)]) continue;
     const px = (a.rx + 0.5) * c;
@@ -406,17 +414,21 @@ export function drawMap(
       cx.fillRect(px - r / 2, py - r / 2, r, r);
       continue;
     }
-    if (a.role === 'raider') {
+    if (a.role === 'guard') {
+      const k = c * 0.66;
+      cx.fillRect(px - k / 2, py - k / 2, k, k);
+    } else if (a.role === 'scout') {
       const [dx, dy] = DIRS[a.heading];
       cx.save();
       cx.translate(px, py);
       cx.rotate(Math.atan2(dy, dx));
+      cx.lineWidth = 1.5;
       cx.beginPath();
       cx.moveTo(c * 0.5, 0);
       cx.lineTo(-c * 0.38, c * 0.36);
       cx.lineTo(-c * 0.38, -c * 0.36);
       cx.closePath();
-      cx.fill();
+      cx.stroke();
       cx.restore();
     } else {
       cx.lineWidth = 2;
