@@ -18,8 +18,6 @@ const REPLAN_TICKS = 15;
 const FRESH_TRAIL = 1.5;
 /** A scout does not walk the same find home twice within this many ticks. */
 const REWALK_TICKS = 300;
-/** A beacon that finds no way outward for this many turns plants where it is. */
-const BEACON_PATIENCE = 30;
 
 /** Map the 0..100 trail-memory slider to a per-tick scent multiplier (half-life about 4.6 s to 139 s). */
 export const decayOf = (memory: number) => 0.985 + (memory / 100) * 0.0145;
@@ -81,7 +79,7 @@ export function fleetPlan(s: Sim, f: Fleet = s.fleets[0]): Record<Role, number> 
   for (const def of ROLE_LIST) {
     if (def.role === FILLER) continue;
     const want = allowed.includes(def.role) ? Math.max(0, Math.floor(f.cfg.crew[def.role] ?? 0)) : 0;
-    const n = Math.min(want, Math.floor(left / def.cost));
+    const n = def.cost ? Math.min(want, Math.floor(left / def.cost)) : Math.min(want, def.max ?? want);
     plan[def.role] = n;
     left -= n * def.cost;
   }
@@ -440,7 +438,7 @@ export function applyConfig(s: Sim, patch: Partial<Config>, fleet = 0) {
   else s.changes++;
 }
 
-const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'deploy', digger: 'forage', raider: 'seek' };
+const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'planted', digger: 'forage', raider: 'seek' };
 
 /** Whether an agent's fleet knew where the ore was before the run: from the mission's survey, or its own. */
 const surveyed = (s: Sim, a: Agent) => !!s.level.surveyed || cfgOf(s, a).prior === 'survey';
@@ -451,8 +449,8 @@ function spawn(s: Sim, f: Fleet, role: Role): Agent {
   const a: Agent = {
     id: s.nextId++, role, n: ++f.counters[role], x, y, rx: x, ry: y,
     heading: (f.rand() * 8) | 0, state: START_STATE[role],
-    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, idle: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
-    post: role === 'beacon' ? { ...f.base } : null, onTrail: false,
+    carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
+    onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
     worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s), synced: -1,
     headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, aside: -1, fleet: f.id, rest: 0, rivals: new Map(),
@@ -467,6 +465,7 @@ function spawn(s: Sim, f: Fleet, role: Role): Agent {
   // only changes by what it sees itself (and, in its own fleet, hears).
   if (s.level.surveyed || f.cfg.prior === 'survey')
     for (const d of s.deposits) a.known.set(d, { has: d.amt > 0, t: 0, first: false, hop: 0 });
+  if (role === 'beacon') setOut(s, f, a);
   s.agents.push(a);
   s.byId.set(a.id, a);
   reveal(s, a);
@@ -626,6 +625,12 @@ function forgetCell(s: Sim, m: Mind, i: number) {
   m.mapV++;
 }
 
+/** How far this agent's radio carries: beacons and scouts may have stronger radios than the rest. */
+function reach(s: Sim, a: Agent): number {
+  const c = cfgOf(s, a);
+  return a.role === 'beacon' ? c.beaconRange ?? c.range : a.role === 'scout' ? c.scoutRange ?? c.range : c.range;
+}
+
 /** Whether this agent may pass on what it knows of a cell: its own sightings always; news within the relay-hop limit, or anything if it is a planted beacon. */
 function mayPass(s: Sim, a: Agent, i: number): boolean {
   const h = a.mind.heard[i];
@@ -645,7 +650,7 @@ function hopOf(a: Agent, i: number): number {
  */
 function sendMap(s: Sim, a: Agent) {
   const m = a.mind;
-  const r2 = cfgOf(s, a).range * cfgOf(s, a).range;
+  const r2 = reach(s, a) ** 2;
   const near = new Set<number>();
   let reached = 0;
   let whole: number[] | null = null;
@@ -667,13 +672,13 @@ function sendMap(s: Sim, a: Agent) {
   }
   m.met = near;
   m.fresh.clear();
-  if (reached) fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick });
+  if (reached) fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick, r: reach(s, a) });
 }
 
 /** Radio: tell every agent in range what this one saw of these cells. Rings on the map if anyone learned something. */
 function tellMind(s: Sim, a: Agent, cells: Iterable<number>) {
   const m = a.mind!;
-  const r2 = cfgOf(s, a).range * cfgOf(s, a).range;
+  const r2 = reach(s, a) ** 2;
   let reached = 0;
   for (const b of s.agents) {
     if (b === a || b.fleet !== a.fleet || !b.mind || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
@@ -681,7 +686,7 @@ function tellMind(s: Sim, a: Agent, cells: Iterable<number>) {
     for (const i of cells) if (setCell(s, b.mind, i, m.knownRock[i], m.knownAt[i], 1)) learned = true;
     if (learned) reached++;
   }
-  if (reached) fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick });
+  if (reached) fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick, r: reach(s, a) });
 }
 
 /** Each agent repeats on the radio what it has seen change lately, on its beat. */
@@ -757,7 +762,7 @@ function senseSites(s: Sim, a: Agent) {
  * report is newer, and store how many times it has been passed on. Returns how many learned something new.
  */
 function broadcast(s: Sim, a: Agent, d: Deposit, rep: Report, hop: number): number {
-  const r2 = cfgOf(s, a).range * cfgOf(s, a).range;
+  const r2 = reach(s, a) ** 2;
   let reached = 0;
   for (const b of s.agents) {
     if (b === a || b.fleet !== a.fleet || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
@@ -767,7 +772,7 @@ function broadcast(s: Sim, a: Agent, d: Deposit, rep: Report, hop: number): numb
     b.known.set(d, { has: rep.has, t: rep.t, first: false, hop, walked: old?.walked });
     if (rep.has && b.role === 'hauler' && !b.fleet) markKnown(s, d, 'radio');
   }
-  if (reached) fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick });
+  if (reached) fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick, r: reach(s, a) });
   return reached;
 }
 
@@ -1950,7 +1955,7 @@ export const RIVAL = {
  */
 function warnRivals(s: Sim, a: Agent, id: number) {
   if (cfgOf(s, a).comm !== 'radio') return;
-  const r2 = cfgOf(s, a).range * cfgOf(s, a).range;
+  const r2 = reach(s, a) ** 2;
   let heard = 0;
   for (const b of s.agents)
     if (b !== a && b.fleet === a.fleet && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2) {
@@ -1958,7 +1963,7 @@ function warnRivals(s: Sim, a: Agent, id: number) {
       if ((b.rivals.get(id) ?? -Infinity) < s.tick) b.rivals.set(id, s.tick);
     }
   const f = fleetOf(s, a);
-  f.pings.push({ x: a.x, y: a.y, t: s.tick });
+  f.pings.push({ x: a.x, y: a.y, t: s.tick, r: reach(s, a) });
   // The log keeps one warning per deposit every so often, not every repeat.
   if (s.tick - (f.warned.get(id) ?? -Infinity) >= WARN_LOG_TICKS) {
     f.warned.set(id, s.tick);
@@ -2150,63 +2155,60 @@ function outlook(s: Sim, a: Agent): number[] {
 
 // ---------------------------------------------------------------- beacons
 
+/** Draws to find a spot for a beacon that keeps its spacing, before it takes the best spot drawn. */
+const BEACON_DRAWS = 400;
+
 /**
- * A beacon heads for the farthest find it has heard of, or else the farthest ground the fleet has
- * seen. It plants itself once it is `spacing` cells past the last planted beacon it walked by (or the
- * base). Planted, it stands aside so others can pass, and relays radio.
+ * Beacons are set out before the run, as part of the fleet: each on a random open cell that can be reached
+ * from base, at least `spacing` cells from the fleet's other beacons and half that from base. If no drawn
+ * spot keeps that spacing, it takes the drawn spot farthest from the rest. Where they stand is the mission's
+ * doing, not a choice any agent makes. The draws come from the fleet's own dice.
  */
-function actBeacon(s: Sim, a: Agent) {
-  if (a.state === 'planted') {
-    a.cd = RADIO_REPEAT;
-    return;
+function setOut(s: Sim, f: Fleet, a: Agent) {
+  const g = s.grid;
+  const reached = new Uint8Array(g.size);
+  const start = g.idx(f.base.x, f.base.y);
+  const q = [start];
+  reached[start] = 1;
+  while (q.length) {
+    const i = q.pop()!;
+    const x = i % g.w;
+    const y = (i / g.w) | 0;
+    for (const [dx, dy] of DIRS) {
+      if (!g.canStep(s.rock, x, y, dx, dy)) continue;
+      const k = g.idx(x + dx, y + dy);
+      if (!reached[k] && s.rock[k] !== 1) {
+        reached[k] = 1;
+        q.push(k);
+      }
+    }
   }
-  a.cd = ROLES[a.role].stride;
-  // Any planted beacon in sight that is farther out than its current post becomes the new post.
-  const home = homeField(s).f;
-  const vr = vision(a);
-  for (const b of s.agents) {
-    if (!planted(b) || Math.hypot(b.x - a.x, b.y - a.y) > vr) continue;
-    const post = a.post ?? fleetOf(s, a).base;
-    if (home[s.grid.idx(b.x, b.y)] > home[s.grid.idx(post.x, post.y)]) a.post = { x: b.x, y: b.y };
+  const others = s.agents.filter((b) => b.role === 'beacon' && b.fleet === f.id);
+  const spacing = f.cfg.spacing;
+  // How well a spot keeps the spacing: 1 or more keeps it from every other beacon and from base.
+  const fit = (x: number, y: number) =>
+    Math.min(Math.hypot(x - f.base.x, y - f.base.y) / (spacing / 2), ...others.map((b) => Math.hypot(x - b.x, y - b.y) / spacing));
+  let best = -1;
+  let bestFit = -1;
+  for (let k = 0; k < BEACON_DRAWS; k++) {
+    const i = (f.rand() * g.size) | 0;
+    if (!reached[i] || s.rock[i] || s.free[i]) continue;
+    const v = fit(i % g.w, (i / g.w) | 0);
+    if (v > bestFit) {
+      best = i;
+      bestFit = v;
+    }
+    if (v >= 1) break;
   }
-  const post = a.post ?? fleetOf(s, a).base;
-  const far = Math.hypot(a.x - post.x, a.y - post.y) >= cfgOf(s, a).spacing;
-  const crowded = s.agents.some((b) => planted(b) && b.fleet === a.fleet && Math.hypot(b.x - a.x, b.y - a.y) <= vr);
-  if ((far && !crowded) || a.idle >= BEACON_PATIENCE) {
-    plant(s, a);
-    return;
-  }
-  const goal = beaconGoal(s, a);
-  const res = goal < 0 ? 'none' : travel(s, a, (force) => cellField(s, goal, force));
-  if (res === 'moved') a.idle = 0;
-  else if (res === 'blocked') a.idle++;
-  // Already as far out as anything it knows of: wait here for the fleet to find more.
-  else a.idle += 0.25;
+  if (best < 0) return;
+  a.x = a.rx = best % g.w;
+  a.y = a.ry = (best / g.w) | 0;
+  note(s, agentLabel(a), `set out at (${a.x},${a.y})`, 'b', a.fleet);
 }
 
-/** Where a deploying beacon walks to, as a cell index, or -1 if nowhere is farther out. */
-function beaconGoal(s: Sim, a: Agent): number {
-  const home = homeField(s).f;
-  let best = -1;
-  let bv = home[s.grid.idx(a.x, a.y)];
-  for (const [d, rep] of a.known) {
-    const i = s.grid.idx(d.x, d.y);
-    if (rep.has && home[i] < UNREACHED && home[i] > bv) {
-      bv = home[i];
-      best = i;
-    }
-  }
-  if (best >= 0) return best;
-  // No news to walk toward: the farthest open ground it has seen itself.
-  const m = mind(s);
-  let far = -1;
-  let fv = 0;
-  for (let i = 0; i < s.grid.size; i++)
-    if (m.seen[i] && !m.knownRock[i] && home[i] < UNREACHED && home[i] > fv) {
-      fv = home[i];
-      far = i;
-    }
-  return far >= 0 && fv > bv ? far : -1;
+/** A beacon stays where it was set out and relays radio: it passes on what it hears, on its beat, without using a hop. */
+function actBeacon(_s: Sim, a: Agent) {
+  a.cd = RADIO_REPEAT;
 }
 
 /** A route to any cell on the acting agent's own map, kept for a while. */
@@ -2216,15 +2218,6 @@ function cellField(s: Sim, i: number, force: boolean): Field {
   if (routes.size > 48 && !routes.has(i)) routes.clear();
   routes.set(i, f);
   return f;
-}
-
-function plant(s: Sim, a: Agent) {
-  a.state = 'planted';
-  a.cd = RADIO_REPEAT;
-  const i = s.grid.idx(a.x, a.y);
-  if (s.occ[i] === a.id) s.occ[i] = 0;
-  note(s, agentLabel(a), `planted at (${a.x},${a.y})`, 'b', a.fleet);
-  moment(s, 'planted', `${agentLabel(a)} planted at (${a.x},${a.y})`);
 }
 
 // ---------------------------------------------------------------- haulers
@@ -2285,11 +2278,10 @@ function loadLimit(s: Sim, a: Agent): number {
 /** Haulers stop heading to a deposit once they hear this many others say they are going there. */
 const MAX_CLAIMS = 5;
 
-/** How many other haulers within radio range have said they are heading to this deposit. */
+/** How many other haulers it has heard, within their radios' range, say they are heading to this deposit. */
 function claimsHeard(s: Sim, a: Agent, d: Deposit) {
-  const r2 = cfgOf(s, a).range * cfgOf(s, a).range;
   let n = 0;
-  for (const b of s.agents) if (b !== a && b.fleet === a.fleet && b.claim === d && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r2) n++;
+  for (const b of s.agents) if (b !== a && b.fleet === a.fleet && b.claim === d && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= reach(s, b) ** 2) n++;
   return n;
 }
 
@@ -2840,8 +2832,8 @@ export function debrief(s: Sim): string[] {
   if (c.comm === 'silent' && scouts > 0 && !board)
     tips.push('Your scouts found things but had no way to tell anyone. In silent mode they only use up budget.');
   if (beacons > 0 && c.comm !== 'radio') tips.push('Beacons only relay radio. Without radio they just stand there.');
-  if (beacons > 0 && c.comm === 'radio' && c.spacing > c.range)
-    tips.push(`Beacons planted ${c.spacing} cells apart, but radios only reach ${c.range}. Each beacon was out of earshot of the last, so news could not hop along the chain.`);
+  if (beacons > 1 && c.comm === 'radio' && c.spacing > (c.beaconRange ?? c.range))
+    tips.push(`Beacons set out ${c.spacing} cells apart, but their radios only reach ${c.beaconRange ?? c.range}. Each beacon was out of earshot of the next, so news could not hop along the chain.`);
   if (explored < 0.4 && s.over === 'lose')
     tips.push(`Only ${Math.round(explored * 100)}% of the map was ever seen. Scouts see 7 cells, haulers 2.`);
   if (c.policy === 0 && s.peakStuck >= 2)
@@ -2873,7 +2865,7 @@ export function debrief(s: Sim): string[] {
   if (c.comm === 'radio' && s.unheard >= 2)
     tips.push(`${s.unheard} finds were radioed with nobody in range to hear them. A longer radio range reaches more of the fleet.`);
   if (s.over === 'lose' && offersBeacons && c.comm === 'radio' && c.hops === 0 && beacons === 0)
-    tips.push('News from far away never made it back. Let agents pass on what they hear (relay hops), or plant beacons to carry it.');
+    tips.push('News from far away never made it back. Let agents pass on what they hear (relay hops), or set out beacons to carry it.');
   if (s.level.switching && s.over === 'lose') {
     const workers = s.agents.filter((a) => a.worker && !a.fleet).length;
     const peak = Math.max(0, ...s.trace.diggerSeries.map((d) => d.search + d.dig + d.carry + d.wait));

@@ -1,3 +1,4 @@
+import { LEVELS } from '../sim';
 import type { Settings } from '../sim';
 
 const STARS_KEY = 'swarm-dispatch-stars';
@@ -30,9 +31,28 @@ const INTRO_KEY = 'swarm-dispatch-intro-seen';
 export const introSeen = () => load<boolean>(INTRO_KEY, false);
 export const markIntroSeen = () => save(INTRO_KEY, true);
 
+/** Which revision of each mission the saved rules were made for (see `Level.revision`). */
+const REVISION_KEY = 'swarm-dispatch-settings-revision';
+const revisionOf = (id: string) => LEVELS.find((l) => l.id === id)?.revision ?? 0;
+
+/** Saved rules, keeping only those made for each mission's current revision. */
+function current<T>(all: Record<string, T>): Record<string, T> {
+  const made = load<Record<string, number>>(REVISION_KEY, {});
+  const out: Record<string, T> = {};
+  for (const [id, v] of Object.entries(all)) if ((made[id] ?? 0) === revisionOf(id)) out[id] = v;
+  return out;
+}
+
+function saveRevisions() {
+  save(REVISION_KEY, Object.fromEntries(LEVELS.map((l) => [l.id, l.revision ?? 0])));
+}
+
 /** The rules last used on each mission, so they survive Try again, mission switches and reloads. */
-export const loadSettings = () => load<Record<string, Partial<Settings>>>(SETTINGS_KEY, {});
-export const saveSettings = (all: Record<string, Partial<Settings>>) => save(SETTINGS_KEY, all);
+export const loadSettings = () => current(load<Record<string, Partial<Settings>>>(SETTINGS_KEY, {}));
+export const saveSettings = (all: Record<string, Partial<Settings>>) => {
+  save(SETTINGS_KEY, all);
+  saveRevisions();
+};
 
 /**
  * The rules last used for the other fleets (B, C...) on missions with several, per mission: index 0 is
@@ -40,5 +60,5 @@ export const saveSettings = (all: Record<string, Partial<Settings>>) => save(SET
  * load as fleet A unchanged.
  */
 const FLEET_SETTINGS_KEY = 'swarm-dispatch-fleet-settings';
-export const loadFleetSettings = () => load<Record<string, Partial<Settings>[]>>(FLEET_SETTINGS_KEY, {});
+export const loadFleetSettings = () => current(load<Record<string, Partial<Settings>[]>>(FLEET_SETTINGS_KEY, {}));
 export const saveFleetSettings = (all: Record<string, Partial<Settings>[]>) => save(FLEET_SETTINGS_KEY, all);

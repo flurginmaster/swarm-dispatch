@@ -276,7 +276,7 @@ export function drawMap(
     }
   }
 
-  // Radio broadcasts that reached someone new: a ring out to the radio range, fading.
+  // Radio broadcasts that reached someone new: a ring out to how far the sender's radio carries, fading.
   for (const f of s.fleets)
     for (const p of viewFleet != null && f.id !== viewFleet ? [] : f.pings) {
     const age = (s.tick - p.t) / PING_TICKS;
@@ -284,15 +284,15 @@ export function drawMap(
     cx.globalAlpha = 0.55 * (1 - age);
     cx.lineWidth = 1.5;
     cx.beginPath();
-    cx.arc((p.x + 0.5) * c, (p.y + 0.5) * c, player(s).cfg.range * c * (0.35 + 0.65 * age), 0, TAU);
+    cx.arc((p.x + 0.5) * c, (p.y + 0.5) * c, p.r * c * (0.35 + 0.65 * age), 0, TAU);
     cx.stroke();
   }
   cx.globalAlpha = 1;
 
-  // The beacon network: a line between planted beacons close enough to hear each other.
+  // The beacon network: a line between a fleet's beacons close enough to hear each other.
   const posts = s.agents.filter((a) => a.state === 'planted');
   if (posts.length) {
-    const r2 = player(s).cfg.range * player(s).cfg.range;
+    const reach = (a: Agent) => { const k = s.fleets[a.fleet].cfg; return k.beaconRange ?? k.range; };
     cx.strokeStyle = P.beacon;
     cx.lineWidth = 1;
     cx.globalAlpha = player(s).cfg.comm === 'radio' ? 0.45 : 0.15;
@@ -301,7 +301,7 @@ export function drawMap(
     for (let i = 0; i < posts.length; i++)
       for (let j = i + 1; j < posts.length; j++) {
         const [a, b] = [posts[i], posts[j]];
-        if ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 > r2) continue;
+        if (a.fleet !== b.fleet || (a.x - b.x) ** 2 + (a.y - b.y) ** 2 > reach(a) ** 2) continue;
         cx.moveTo((a.x + 0.5) * c, (a.y + 0.5) * c);
         cx.lineTo((b.x + 0.5) * c, (b.y + 0.5) * c);
       }
@@ -364,7 +364,7 @@ export function drawMap(
       cx.closePath();
       cx.fill();
       if (a.state === 'planted') {
-        // A planted beacon gets a mast ring, so the network's posts read at a glance.
+        // A beacon gets a mast ring, so the network's posts read at a glance.
         cx.strokeStyle = P[a.role];
         cx.lineWidth = 1;
         cx.beginPath();

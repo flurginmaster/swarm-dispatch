@@ -24,7 +24,7 @@ The lessons across the missions follow from how connected the agents are to each
 | Where others are heading | Heard on the radio within range (`claimsHeard`). | Yes, a signal. |
 | Scent, worn paths, rubble, deposit depletion | In the environment, sensed locally. | Yes. |
 | **Rock and walls (the route map)** | One map for the fleet (`s.knownRock`, `s.moves`), updated by whatever any agent sees. Every route is planned on it. Shifting Ground and All Hands have per-agent maps (`ownMaps`). | **No.** A hauler that sees 2 cells routes around walls only a scout has seen. |
-| **Where the fleet has looked** | One record for the fleet (`s.seen`). Scouts head for ground nobody has seen (`outlook`); beacons head for the farthest ground anyone has seen (`beaconGoal`); diggers drop only on ground anyone has seen (`dropOk`). | **No.** Scouts avoid each other's ground without being told: an "already searched" marker nobody laid. |
+| **Where the fleet has looked** | One record for the fleet (`s.seen`). Scouts head for ground nobody has seen (`outlook`); beacons (before they were set out at the start, see [beacons.md](beacons.md)) headed for the farthest ground anyone had seen (`beaconGoal`); diggers drop only on ground anyone has seen (`dropOk`). | **No.** Scouts avoid each other's ground without being told: an "already searched" marker nobody laid. |
 
 ## How much the leaks matter now
 

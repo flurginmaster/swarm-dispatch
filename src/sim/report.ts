@@ -393,7 +393,7 @@ export function variantsFor(s: Sim): Variant[] {
   }
   if (roles.includes('beacon') && c.comm === 'radio') {
     const b = c.crew.beacon ?? 0;
-    out.push(b ? { label: 'No beacons', patch: { crew: { ...c.crew, beacon: 0 } } } : { label: 'Four beacons', patch: { crew: { ...c.crew, beacon: 4 } } });
+    out.push(b ? { label: 'No beacons', patch: { crew: { ...c.crew, beacon: 0 } } } : { label: 'Three beacons', patch: { crew: { ...c.crew, beacon: 3 } } });
   }
   if (s.level.switching) {
     if (c.threshold * 2 <= 200) out.push({ label: `Threshold ${c.threshold * 2}`, patch: { threshold: c.threshold * 2 } });
@@ -405,8 +405,10 @@ export function variantsFor(s: Sim): Variant[] {
     for (const policy of [0, 1, 2] as Policy[])
       if (policy !== c.policy) out.push({ label: `${POLICY_NAME[policy]} right of way`, patch: { policy } });
   if (c.comm === 'radio') {
-    if (fixed.range === undefined && c.range + 6 <= 30) out.push({ label: `Radio range ${c.range + 6}`, patch: { range: c.range + 6 } });
-    if (fixed.range === undefined && c.range - 6 >= 3) out.push({ label: `Radio range ${c.range - 6}`, patch: { range: c.range - 6 } });
+    // Where scouts or beacons have radios of their own, the main range is the haulers'.
+    const radio = c.scoutRange !== undefined || c.beaconRange !== undefined ? 'Hauler radio' : 'Radio range';
+    if (fixed.range === undefined && c.range + 6 <= 30) out.push({ label: `${radio} ${c.range + 6}`, patch: { range: c.range + 6 } });
+    if (fixed.range === undefined && c.range - 6 >= 3) out.push({ label: `${radio} ${c.range - 6}`, patch: { range: c.range - 6 } });
     if (fixed.hops === undefined && c.hops < 4) out.push({ label: `${c.hops + 1} relay hop${c.hops ? 's' : ''}`, patch: { hops: c.hops + 1 } });
   }
   if (c.comm === 'trails' && fixed.memory === undefined) {

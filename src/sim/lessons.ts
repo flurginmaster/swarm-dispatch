@@ -118,16 +118,17 @@ export const LESSONS: Record<string, Lesson> = {
   'echo-canyon': {
     concept: 'Networks and relays',
     idea:
-      'A radio only reaches so far. News of a find deep in the canyon gets home only if agents pass on what they heard, so relay hops turn a scattered fleet into a network.',
-    claim: 'With relay hops, news of the far finds spreads through the fleet, and it does better than without.',
+      "A radio carries only as far as its sender's power, so news of a find deep in the canyon gets home only if something passes it on. Haulers' short radios reach only those nearby, and scouts' stronger ones reach farther. A beacon stands still with the strongest radio of all and passes on everything it hears, so a scout that comes within its own range of one has its news carried far in a single step.",
+    claim: 'With beacons to relay it, news of the far finds reaches the fleet, and it does better than without.',
     other: (c) =>
       c.comm !== 'radio'
-        ? { label: 'radio with one relay hop', patch: { comm: 'radio', hops: 1 }, mineBetter: false }
-        : c.hops > 0
-          ? { label: 'no relay hops', patch: { hops: 0 }, mineBetter: true }
-          : { label: 'one relay hop', patch: { hops: 1 }, mineBetter: false },
+        ? { label: 'radio with three beacons', patch: { comm: 'radio', crew: { ...c.crew, beacon: 3 } }, mineBetter: false }
+        : (c.crew.beacon ?? 0) > 0
+          ? { label: 'no beacons', patch: { crew: { ...c.crew, beacon: 0 } }, mineBetter: true }
+          : { label: 'three beacons', patch: { crew: { ...c.crew, beacon: 3 } }, mineBetter: false },
     measure: RESULT,
-    caveat: 'A hauler already deep in the canyon can hear a scout directly, with no relay. When enough haulers are there early, the hops have little to add.',
+    caveat:
+      'Beacons are set out at random. A beacon a scout never comes within range of hears nothing to pass on, and a hauler already deep in the canyon can hear a scout directly. When the beacons land badly, or enough haulers are there early, they have little to add.',
   },
   'shifting-ground': {
     concept: 'Stigmergy',
@@ -164,7 +165,7 @@ export const LESSONS: Record<string, Lesson> = {
   sandbox: {
     concept: 'Emergence at scale',
     idea:
-      'With 52 agents, the patterns get bigger than any one agent: streams of haulers, crowds at a deposit, beacons spreading out. None of it is planned. It comes from each agent following its own rules.',
+      'With 52 agents, the patterns get bigger than any one agent: streams of haulers, crowds at a deposit, jams in the narrows. None of it is planned. It comes from each agent following its own rules.',
     claim: '',
   },
   'all-hands': {

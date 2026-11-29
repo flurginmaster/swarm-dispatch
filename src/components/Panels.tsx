@@ -59,8 +59,7 @@ const STATE_TEXT: Record<string, string> = {
   explore: 'exploring the dark',
   verify: 'heading in to check a find',
   recruit: 'walking a find home, laying a trail',
-  deploy: 'walking out to plant itself',
-  planted: 'planted, relaying radio',
+  planted: 'standing where it was set out, relaying radio',
   forage: 'looking for the biggest pile of rubble in sight',
   dig: 'digging rubble',
   dump: 'carrying rubble to drop',
@@ -181,13 +180,13 @@ export function FleetPanel({ sim, fleet = 0, configure }: ConfigProps) {
             <b>{c.spacing} cells</b>
           </div>
           <input
-            type="range" id="spacing" min={4} max={24} step={1} value={c.spacing} disabled={isFixed(sim, 'spacing')}
+            type="range" id="spacing" min={4} max={40} step={1} value={c.spacing} disabled={isFixed(sim, 'spacing')}
             onChange={(e) => configure({ spacing: Number(e.target.value) })}
           />
           <div className="note">
-            {c.spacing > c.range
-              ? `Wider than radio range (${c.range}), so each beacon will be out of earshot of the last.`
-              : 'Each beacon plants this far from the base and from the beacons it can hear.'}
+            {c.spacing > (c.beaconRange ?? c.range)
+              ? `Wider than a beacon's radio (${c.beaconRange ?? c.range}), so no beacon will hear the next.`
+              : 'Beacons are set out at random before the run, at least this far apart, and half that from base. They come on top of the budget.'}
           </div>
         </Ctl>
       )}
@@ -203,6 +202,8 @@ export function FleetPanel({ sim, fleet = 0, configure }: ConfigProps) {
 
 export function CommsPanel({ sim, fleet = 0, configure }: ConfigProps) {
   const c = sim.fleets[fleet].cfg;
+  // Where scouts or beacons have radios of their own, the main range is the haulers'.
+  const byRole = c.scoutRange !== undefined || c.beaconRange !== undefined;
   const memLabel = c.memory < 34 ? 'short' : c.memory < 67 ? 'medium' : 'long';
   const commFixed = isFixed(sim, 'comm');
   return (
@@ -263,14 +264,39 @@ export function CommsPanel({ sim, fleet = 0, configure }: ConfigProps) {
       </Ctl>
       <Ctl dim={c.comm !== 'radio'} fixed={isFixed(sim, 'range')}>
         <div className="row">
-          <label htmlFor="range">Radio range</label>
+          <label htmlFor="range">{byRole ? 'Hauler radio' : 'Radio range'}</label>
           <b>{c.range} cells</b>
         </div>
         <input
           type="range" id="range" min={3} max={30} step={1} value={c.range} disabled={isFixed(sim, 'range')}
           onChange={(e) => configure({ range: Number(e.target.value) })}
         />
+        {byRole && <div className="note">A message is heard only within its sender's range.</div>}
       </Ctl>
+      {c.scoutRange !== undefined && (
+        <Ctl dim={c.comm !== 'radio'} fixed={isFixed(sim, 'scoutRange')}>
+          <div className="row">
+            <label htmlFor="scoutRange">Scout radio</label>
+            <b>{c.scoutRange} cells</b>
+          </div>
+          <input
+            type="range" id="scoutRange" min={3} max={30} step={1} value={c.scoutRange} disabled={isFixed(sim, 'scoutRange')}
+            onChange={(e) => configure({ scoutRange: Number(e.target.value) })}
+          />
+        </Ctl>
+      )}
+      {c.beaconRange !== undefined && (
+        <Ctl dim={c.comm !== 'radio' || !c.crew.beacon} fixed={isFixed(sim, 'beaconRange')}>
+          <div className="row">
+            <label htmlFor="beaconRange">Beacon radio</label>
+            <b>{c.beaconRange} cells</b>
+          </div>
+          <input
+            type="range" id="beaconRange" min={3} max={40} step={1} value={c.beaconRange} disabled={isFixed(sim, 'beaconRange')}
+            onChange={(e) => configure({ beaconRange: Number(e.target.value) })}
+          />
+        </Ctl>
+      )}
       <Ctl dim={c.comm !== 'radio'} fixed={isFixed(sim, 'hops')}>
         <div className="row">
           <span>Relay hops</span>

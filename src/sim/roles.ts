@@ -14,8 +14,10 @@ export interface RoleDef {
   vision: number;
   /** Ore it can carry at once. 0 means it carries nothing. */
   capacity: number;
-  /** Budget slots it takes. */
+  /** Budget slots it takes. 0 means it comes on top of the budget, up to `max`. */
   cost: number;
+  /** The most a fleet may field, for a type that takes no budget. */
+  max?: number;
   /** Ticks per step when empty. Lower is faster. */
   stride: number;
   /** Ticks per step when carrying ore. */
@@ -35,9 +37,10 @@ export const ROLES: Record<Role, RoleDef> = {
     role: 'hauler', name: 'hauler', letter: 'H', vision: 2, capacity: 1, cost: 1,
     stride: 3, loadedStride: 4, rank: 1, blurb: 'carry ore, see 2',
   },
+  // Beacons never move: they are set out before the run, and come on top of the budget.
   beacon: {
-    role: 'beacon', name: 'beacon', letter: 'B', vision: 3, capacity: 0, cost: 1,
-    stride: 2, loadedStride: 2, rank: 0, blurb: 'walk out, plant, relay radio',
+    role: 'beacon', name: 'beacon', letter: 'B', vision: 3, capacity: 0, cost: 0, max: 6,
+    stride: 2, loadedStride: 2, rank: 0, blurb: 'set out at the start, relay radio far',
   },
   digger: {
     role: 'digger', name: 'digger', letter: 'D', vision: 4, capacity: 4, cost: 1,

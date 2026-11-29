@@ -12,7 +12,7 @@ const ROLE_ORDER: Role[] = ['scout', 'hauler', 'beacon', 'digger'];
 const ROLE_JOB: Record<Role, string> = {
   scout: 'Explores. Sees far, carries nothing.',
   hauler: 'Carries ore home. Sees little.',
-  beacon: 'Walks out, plants itself, and relays radio.',
+  beacon: 'Set out across the map before the run. Never moves; relays radio farther than anyone.',
   digger: 'Moves rubble out of the way.',
   raider: "Knocks the load out of other fleets' haulers. Only a hostile fleet fields them.",
 };

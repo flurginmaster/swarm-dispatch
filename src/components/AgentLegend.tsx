@@ -37,7 +37,6 @@ export function AgentLegend({ sim }: { sim: Sim }) {
   );
   if (has('beacon'))
     yours.push(
-      { icon: <Icon><polygon points="8,2 14,8 8,14 2,8" fill="var(--beacon)" /></Icon>, label: 'Beacon walking out' },
       {
         icon: (
           <Icon>
@@ -45,7 +44,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
             <circle cx="8" cy="8" r="7" fill="none" stroke="var(--beacon)" strokeWidth="1" />
           </Icon>
         ),
-        label: 'Beacon planted, relaying radio',
+        label: 'Beacon, set out at the start, relaying radio',
       },
     );
   if (has('digger'))
