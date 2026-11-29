@@ -46,11 +46,11 @@ export const ROLES: Record<Role, RoleDef> = {
     role: 'digger', name: 'digger', letter: 'D', vision: 4, capacity: 4, cost: 1,
     stride: 4, loadedStride: 5, rank: 0, blurb: 'move rubble, see 4',
   },
-  // Only a hostile fleet fields guards (Contested Ground's rival). As quick as an empty hauler, so
-  // quicker than a loaded one.
+  // Only a pushy or hostile fleet fields guards (Contested Ground's rival). As quick as an empty hauler,
+  // so quicker than a loaded one.
   guard: {
-    role: 'guard', name: 'guard', letter: 'R', vision: 7, capacity: 0, cost: 1,
-    stride: 3, loadedStride: 3, rank: 0, blurb: 'knock loads out of other fleets\' haulers',
+    role: 'guard', name: 'guard', letter: 'G', vision: 7, capacity: 0, cost: 1,
+    stride: 3, loadedStride: 3, rank: 0, blurb: 'claim a deposit, push intruders away',
   },
 };
 
