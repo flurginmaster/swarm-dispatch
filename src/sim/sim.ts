@@ -2,7 +2,7 @@ import { DIRS, Grid, RADIO_COST, TPS, UNREACHED, dirIndex, mulberry32, visionOff
 import { LEVELS } from './levels';
 import { BASIC_ROLES, FILLER, ROLES, ROLE_LIST } from './roles';
 import type {
-  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, Field, Fleet, Level, LogKind, MapBuilder, Mind, MomentKind, Report, Rockfall, Role, Settings, Sim,
+  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, Field, Fleet, FleetSpec, Level, LogKind, MapBuilder, Mind, MomentKind, Report, Rockfall, Role, Settings, Sim,
 } from './types';
 
 /** The run report samples ore delivered every this many ticks. */
@@ -55,10 +55,20 @@ export const otherFleets = (s: Sim): Config[] => s.fleets.slice(1).map((f) => wi
 export function fleetDefaults(level: Level, k: number): Settings {
   const d = level.defaults;
   const spec = k > 0 ? level.fleets?.[k - 1] : undefined;
+  if (spec?.opponent) return follow(level, spec, d);
   const own = spec?.defaults;
-  const out = { ...d, ...own, crew: { ...d.crew, ...own?.crew } };
-  // A rival the player does not set starts as hostile as the mission's stance says.
-  return spec?.opponent ? { ...out, aggression: { ...d, ...level.fixed }.rival } : out;
+  return { ...d, ...own, crew: { ...d.crew, ...own?.crew } };
+}
+
+/**
+ * A rival the player does not set plays by the player's rules (how its agents share news, right of way,
+ * curiosity and the rest), apart from what is its own: its crew and whatever else its spec sets (on
+ * Contested Ground, its survey, working the nearest deposit, and how it treats the player's haulers). Its
+ * aggression is the stance the player picks, a setting of the world.
+ */
+function follow<T extends Settings>(level: Level, spec: FleetSpec, c: T): T {
+  const own = spec.defaults ?? {};
+  return { ...c, ...own, crew: { ...own.crew }, aggression: { ...c, ...level.fixed }.rival };
 }
 /** Agent types this mission lets the player field. */
 export const rolesOf = (level: Level) => level.roles ?? BASIC_ROLES;
@@ -165,9 +175,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
   // Fleets besides the player's: their own base, rules and dice.
   (level.fleets ?? []).forEach((spec, j) => {
     const k = j + 1;
-    const c0 = cfgs[k] ?? withDefaults(level, fleetDefaults(level, k));
-    // A rival the player does not set takes its aggression from the player's choice of stance (a setting of the world).
-    const c = spec.opponent ? { ...c0, aggression: { ...cfg, ...level.fixed }.rival } : c0;
+    // A rival the player does not set always plays by the player's rules (follow); other fleets by their own.
+    const c = spec.opponent ? follow(level, spec, { ...cfg, ...level.fixed }) : (cfgs[k] ?? withDefaults(level, fleetDefaults(level, k)));
     fleets.push({
       id: k,
       name: spec.name,
@@ -430,9 +439,9 @@ export function applyConfig(s: Sim, patch: Partial<Config>, fleet = 0) {
   Object.assign(f.cfg, patch, s.level.fixed);
   if (patch.crew) f.cfg.crew = { ...patch.crew };
   if (patch.memory !== undefined) f.cfg.decay = decayOf(patch.memory);
-  // The stance the player picks for a rival is that rival fleet's aggression.
-  const rivals = fleet === 0 && patch.rival !== undefined ? s.fleets.filter((g) => g.opponent) : [];
-  for (const g of rivals) g.cfg.aggression = f.cfg.rival;
+  // A rival follows the player's rules, apart from its own (follow); the stance the player picks is its aggression.
+  const rivals = fleet === 0 ? s.fleets.filter((g) => g.opponent) : [];
+  for (const g of rivals) g.cfg = { ...follow(s.level, s.level.fleets![g.id - 1], f.cfg), decay: f.cfg.decay };
   syncFleet(s);
   if (s.tick === 0) for (const g of [f, ...rivals]) g.startCfg = settingsOf(g.cfg);
   else s.changes++;

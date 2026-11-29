@@ -406,7 +406,7 @@ export const LEVELS: Level[] = [
       },
     },
     goal: 'Deliver 86 ore. A rival fleet mines the same field from its base on the far side.',
-    brief: 'The rival surveyed the field before you arrived, so it knows where the ore was; it learns the rest by its own eyes, and it works the deposits nearest its base first. Choose how hostile it is, from passive (it only takes ore first) through pushy (it shoves past your agents) to hostile (raiders knock the load out of your haulers). Then choose whether your haulers work alongside it or keep clear of deposits where they have seen it.',
+    brief: 'The rival surveyed the field before you arrived, so it knows where the ore was; it learns the rest by its own eyes, and it works the deposits nearest its base first. It plays by the rules you set, such as how agents share news and right of way, but fields no scouts. Choose how hostile it is, from passive (it only takes ore first) through pushy (it shoves past your agents) to hostile (raiders knock the load out of your haulers). Then choose whether your haulers work alongside it or keep clear of deposits where they have seen it.',
     quota: 86,
     time: 180,
     budget: 16,
@@ -415,8 +415,8 @@ export const LEVELS: Level[] = [
     // trails or scouts, and fields 10 haulers, plus 3 raiders while hostile (the stance is the player's
     // `rival` setting, which sets this fleet's aggression).
     fleets: [{
-      name: 'Rival', base: [59, 21], opponent: true, budget: 13, roles: ['hauler', 'raider'],
-      defaults: { comm: 'silent', crew: { scout: 0, raider: 3 }, prior: 'survey', pick: 'nearest', contest: 'share' },
+      name: 'Rival', base: [59, 21], opponent: true, budget: 16, roles: ['hauler', 'raider'],
+      defaults: { crew: { scout: 0, raider: 3 }, prior: 'survey', pick: 'nearest', contest: 'share' },
     }],
     defaults: { comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'hostile', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     build(g) {

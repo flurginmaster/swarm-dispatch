@@ -1002,19 +1002,30 @@ describe('Contested Ground', () => {
     expect(s.agents.every((a) => a.fleet === 0 || a.fleet === r.id)).toBe(true);
   });
 
-  it('the rival is a fleet of its own: no tab, its own rules, and it learns nothing from the player', () => {
-    const s = createSim(level, withDefaults(level, { comm: 'radio' }), levelSeed(i));
+  it("the rival is a fleet of its own: no tab, the player's rules apart from its own, and it learns nothing from the player", () => {
+    const s = createSim(level, withDefaults(level, { comm: 'radio', crew: { scout: 3 } }), levelSeed(i));
     const r = rivalFleet(s)!;
     expect(played(s)).toEqual([player(s)]);
     expect(r.opponent).toBe(true);
-    expect(r.cfg.comm).toBe('silent');
+    // It shares news the way the player's fleet does, but keeps its own crew, survey and choice of deposit.
+    expect(r.cfg.comm).toBe('radio');
+    expect(r.cfg.crew.scout).toBe(0);
     expect(r.cfg.prior).toBe('survey');
+    expect(r.cfg.pick).toBe('nearest');
+    expect(s.agents.some((a) => a.fleet === r.id && a.role === 'scout')).toBe(false);
     // From the survey, every rival agent knows where the ore was before the run; the player's do not.
     for (const a of s.agents) expect(a.known.size).toBe(a.fleet === r.id ? s.deposits.length : 0);
     for (let t = 0; t < 60 * TPS; t++) step(s);
-    // The player's fleet radios all run; nothing it says reaches the rival.
+    // Radio stays inside each fleet: the rival hears only its own, so it never holds news of a cell it has not seen
+    // or heard from its own agents, and never more than its own eyewitness passed on.
     for (const a of s.agents.filter((b) => b.fleet === r.id)) for (const rep of a.known.values()) expect(rep.hop).toBe(0);
-    expect(r.pings.length).toBe(0);
+    // Its rules follow the player's mid-run: on trails, it lays its own scent.
+    applyConfig(s, { comm: 'trails' });
+    expect(r.cfg.comm).toBe('trails');
+    expect(r.cfg.crew.scout).toBe(0);
+    const before = r.ph.reduce((n, v) => n + v, 0);
+    for (let t = 0; t < 60 * TPS; t++) step(s);
+    expect(r.ph.reduce((n, v) => n + v, 0)).toBeGreaterThan(before);
   });
 
   it('a stance changed mid-run fields or recalls the raiders', () => {

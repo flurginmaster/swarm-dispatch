@@ -4,16 +4,17 @@ Contested Ground is the mission about **competition between swarms**. A second f
 
 ## The rival fleet
 
-The rival is a **fleet of its own** (`Level.fleets[0]` on the mission, `Sim.fleets[1]` in a run, `rivalFleet(s)` in `src/sim/sim.ts`), like the fleets of Two Fleets, with one difference: it is an `opponent`, a fleet the player does not set. It gets no settings tab, and it is drawn in red. Its agents follow its own rules (`cfgOf`), roll its own dice and keep to its own signals, as every fleet's do ([competing-fleets-plan.md](competing-fleets-plan.md)). Its rules are fixed by the mission:
+The rival is a **fleet of its own** (`Level.fleets[0]` on the mission, `Sim.fleets[1]` in a run, `rivalFleet(s)` in `src/sim/sim.ts`), like the fleets of Two Fleets, with one difference: it is an `opponent`, a fleet the player does not set. It gets no settings tab, and it is drawn in red. Its agents follow their own fleet's rules (`cfgOf`), roll its own dice and keep to its own signals, as every fleet's do ([competing-fleets-plan.md](competing-fleets-plan.md)). Those rules are **the player's** (`follow` in `src/sim/sim.ts`): how its agents share news, right of way, curiosity, radio range and the rest are whatever the player sets, mid-run changes included, so on trails both fleets lay trails and on radio both radio (each only to its own). The rules are copied into the rival's config before the run and on each change; no agent reads the player's fleet. What stays the rival's own is set by the mission:
 
 - **A survey before the run** (`prior: 'survey'`): each rival agent knows where every deposit was when the run began. That is a prior, stated in the brief, as on Shifting Ground. Everything else it learns with its own eyes: which deposits have run dry, the rock in its way.
-- **Silent**, with no scouts and no board: rivals send no signal, and, like any fleet, hear none of the player's. Each has its own map (`Agent.mind`), as every agent does ([world-models.md](world-models.md)).
-- **Every hauler to the nearest deposit** (`pick: 'nearest'`): a silent hauler usually picks among the deposits it knows of at random, nearer ones more likely, so a fleet spreads out. The rival's all pick the nearest with ore by their own route home, so the rival works the field from its base toward the middle.
-- **13 slots**: 10 haulers, and 3 raiders (the `raider` role), which only a hostile fleet sends out (`aggression: 'hostile'`). Raiders keep their slots whatever the stance, so a calmer rival does not field more haulers.
+- **No scouts**: its crew is its own, whatever the player fields. Like any fleet it hears none of the player's signals, and each agent has its own map (`Agent.mind`), as every agent does ([world-models.md](world-models.md)).
+- **Every hauler to the nearest deposit** (`pick: 'nearest'`): a hauler with no news to go on usually picks among the deposits it knows of at random, nearer ones more likely, so a fleet spreads out. The rival's all pick the nearest with ore by their own route home, so the rival works the field from its base toward the middle.
+- **16 slots**: 3 raiders (the `raider` role), which only a hostile fleet sends out (`aggression: 'hostile'`), and haulers in the rest. Radio costs the rival 3 slots, as it costs the player, so on the mission's default radio it fields 10 haulers. Raiders keep their slots whatever the stance, so a calmer rival does not field more haulers.
+- **Working alongside the player's haulers** (`contest: 'share'`): it never keeps clear. How the player's haulers treat it is the player's choice.
 
 Its sightings lift the fog on the drawn map, as every fleet's do (its `Fleet.seen`, and `Sim.shown` for everyone's together), but they are drawing only: no agent reads them, and they never enter the player's fleet's own record (`Sim.seen`). Above the map, **Map shows** switches between what both fleets have seen, what yours has, and what the rival has.
 
-- **Haulers** (10) are ordinary haulers on the rival fleet's rules: they go to the deposit with ore nearest their own base, mine it, and carry the ore home. When one runs dry they move on to the next nearest, and like any hauler they take ore they see on the way.
+- **Haulers** (10 on radio, 13 on trails or silent) are ordinary haulers on the rival fleet's rules: they go to the deposit with ore nearest their own base, mine it, and carry the ore home. When one runs dry they move on to the next nearest, and like any hauler they take ore they see on the way.
 - **Raiders** (3, hostile only) guard the deposit with ore nearest their base, so they turn up where their fleet's haulers work without anyone telling them. There they patrol. A raider that sees a loaded hauler of another fleet within 5 cells chases it; beside it, it knocks the load out, and the ore is lost. It then rests 4 s before it hunts again, walking back to the deposit it guards. Raiders are as quick as an empty hauler, so quicker than a loaded one.
 
 The rival is not scored against the player, who still has a quota (86 ore in 3 minutes). The HUD shows the rival's haul and the ore lost to raids, and the run report draws the rival's ore beside the player's.
@@ -43,27 +44,27 @@ A medium map, the player's base on the left and the rival's on the right. A smal
 
 An earlier layout put the rich ore in two pairs, each nearer one base. Each fleet worked its own pair and they hardly met, so no stance made any difference. A layout with ore spread evenly was mined out by the two fleets together, so keeping clear only handed ore to the rival.
 
-The rival and everything it leaves on the map are drawn in red: its agents, its base, its radio rings, and its scent if it lays trails (it runs silent by its defaults, so it lays none today). The rival's settings are never saved in the player's browser: it always starts on its own defaults, with its stance taken from the player's choice.
+The rival and everything it leaves on the map are drawn in red: its agents, its base, its radio rings, and its scent when the player's rules are trails. The rival's settings are never saved in the player's browser: they always come from the player's rules and its own.
 
 ## Results
 
-40 seeds (`studies/rivals.study.ts`), at the mission's defaults: radio, 2 scouts, Priority right of way. Rerun when the rival became a fleet of its own (phase 3 of [competing-fleets-plan.md](competing-fleets-plan.md)).
+40 seeds (`studies/rivals.study.ts`), at the mission's defaults: radio, 2 scouts, Priority right of way, so the rival radios too. Rerun when the rival began to play by the player's rules, with 16 slots. It had 13 when it was always silent; paying for radio then left it 10 slots, it took a quarter less ore, and against a hostile rival working alongside won 27 runs in 40, so the lesson was lost on the mission's own seed.
 
 | Rival | Your haulers | Runs reaching 86 | Your ore | Rival's ore | Your ore lost to raids | Shoves | Own seed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Passive | Work alongside | 39 of 40 | 86.0 | 85.7 | 0 | 0 | win 2:30 |
-| Passive | Keep clear | 40 of 40 | 86.1 | 85.8 | 0 | 0 | win 2:30 |
-| Pushy | Work alongside | 40 of 40 | 86.0 | 85.8 | 0 | 19 | win 2:34 |
-| Pushy | Keep clear | 40 of 40 | 86.0 | 86.2 | 0 | 18 | win 2:36 |
-| Hostile (defaults) | Work alongside | 17 of 40 | 82.2 | 90.9 | 45.1 | 40 | lose, 85 |
-| Hostile | Keep clear | 35 of 40 | 85.8 | 92.4 | 26.6 | 23 | win 2:42 |
+| Passive | Work alongside | 39 of 40 | 86.0 | 88.4 | 0 | 0 | win 2:29 |
+| Passive | Keep clear | 40 of 40 | 86.0 | 88.2 | 0 | 0 | win 2:30 |
+| Pushy | Work alongside | 40 of 40 | 86.0 | 88.8 | 0 | 16 | win 2:29 |
+| Pushy | Keep clear | 40 of 40 | 86.0 | 88.7 | 0 | 14 | win 2:29 |
+| Hostile (defaults) | Work alongside | 18 of 40 | 80.9 | 92.8 | 45.0 | 26 | lose, 78 |
+| Hostile | Keep clear | 33 of 40 | 85.6 | 95.0 | 27.9 | 21 | win 2:32 |
 
 What it shows:
 
-- **Keep clear of a hostile rival.** Raiders knock about 45 loads a run out of haulers working alongside the rival. Keeping clear takes that down to about 27, and wins 35 runs in 40 against 17.
+- **Keep clear of a hostile rival.** Raiders knock about 45 loads a run out of haulers working alongside the rival. Keeping clear takes that down to about 28, and wins 33 runs in 40 against 18.
 - **A rival that is not hostile is not worth avoiding.** Against a passive or pushy rival, keeping clear wins no more, and is no faster on the mission's own seed: ore the rival takes first is gone either way.
-- **The lesson check** (`studies/missions.study.ts`, the run report's own check, from the defaults against keeping clear) shows the claim in 20 of 40 pairs, goes against it in 2, and is too close to call in 18. On the mission's own seed it is shown: working alongside loses with 85 of 86, keeping clear wins at 2:42. That clears the bar (at least 40% of pairs, more than twice as often as against), though by less than before the rival became a fleet (26 shown, 1 against, 13 even), and the own seed is now a near thing.
-- **Pushy rivals barely slow the player here.** About 20 shoves a run, most of a second each, do not move the player's ore. A tighter quota, or a map where haulers queue, would show it.
+- **The lesson check** (`studies/missions.study.ts`, the run report's own check, from the defaults against keeping clear) shows the claim in 23 of 40 pairs, goes against it in 2, and is too close to call in 15, from either side. On the mission's own seed it is shown: working alongside loses with 78 of 86, keeping clear wins at 2:32. That clears the bar (at least 40% of pairs, more than twice as often as against). With an always-silent rival it was 20 shown, 2 against, 18 even, and before the rival became a fleet 26, 1, 13.
+- **Pushy rivals barely slow the player here.** About 15 shoves a run, most of a second each, do not move the player's ore. A tighter quota, or a map where haulers queue, would show it.
 
 **What moving the rival onto the fleet model changed.** Its haulers are now ordinary haulers, so they vary in speed and strength as every fleet's do (`VARY`), take ore they see on the way, and give way by their own fleet's right-of-way rule rather than the player's. As plain silent haulers they spread over the three centre deposits, while the raiders still guarded the nearest. Keeping clear then shunned every centre deposit alike, and helped much less (27 wins in 40 against 20). The brief says the rival works the deposits nearest its base first, so the rival fleet picks the nearest (`pick: 'nearest'`), and keeping clear pays again. Two Fleets' runs with keep clear on also changed, because keeping clear now works between any two fleets; every other mission plays exactly as before (the fingerprint test).
 
