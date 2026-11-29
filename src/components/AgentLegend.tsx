@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { hasRival, played, rolesOf, player } from '../sim';
+import { hasRival, played, rivalFleet, rolesOf, player } from '../sim';
 import type { Sim } from '../sim';
 
 /** One legend icon, drawn the way drawMap draws it, in a 16 × 16 box. */
@@ -82,8 +82,13 @@ export function AgentLegend({ sim }: { sim: Sim }) {
           ),
           label: 'Rival hauler carrying ore',
         },
-        { icon: <Icon>{tri('var(--danger)')}</Icon>, label: 'Rival raider (hostile only)' },
+        { icon: <Icon><polygon points="14,8 3,3 3,13" fill="none" stroke="var(--danger)" strokeWidth="1.5" /></Icon>, label: 'Rival scout' },
+        { icon: <Icon><polygon points="3,3 13,3 13,9 8,14 3,9" fill="var(--danger)" stroke="var(--ink)" strokeWidth="1.2" /></Icon>, label: 'Rival guard (pushy or hostile only)' },
+        { icon: <Icon><rect x="6" y="6" width="4" height="4" fill="var(--ore)" /></Icon>, label: 'Ore a guard knocked loose' },
         { icon: <Icon><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="var(--danger)" strokeDasharray="3 2" /></Icon>, label: 'Rival base' },
+        ...(rivalFleet(sim)?.cfg.comm === 'trails'
+          ? [{ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--danger)" opacity="0.5" /></Icon>, label: "Rival's scent trail" }]
+          : []),
       ]
     : [];
 

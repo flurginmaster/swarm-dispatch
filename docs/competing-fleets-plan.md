@@ -160,6 +160,11 @@ Built on fleets with growth. Each **agent carries a genome**: the dispositions t
 - **What the player sets:** the starting population, the mutation rate, and the pressures. The player then watches the population drift. They do not set the rules.
 - **What it shows:** trait distributions over time (a histogram strip per trait, like the activity charts), population per fleet, and ore. A reasonable claim, for example: under a raiding rival the population drifts toward keeping clear; without one it drifts back.
 - **Runs** are long: many generations. They need the existing 8× speed plus a fast-forward that skips drawing. Studies run headless.
+- **Responses a pressure might select for** (ideas, 29 November): Contested Ground keeps its two fleets equal but for the rival's hostility and the player's choice to keep clear, so it shows how two fixed strategies interact. Evolution is where strategies themselves change under pressure. An overly aggressive rival might select for:
+  - more aggression in return (raiders of one's own);
+  - **deception:** laying scent that looks like the rival's and leads nowhere. This needs a fleet able to sense another fleet's scent (eavesdropping, section 2.5), and deceptive scent is still a signal, a false one, in the ontology;
+  - **defence:** agents that form a wall around rival agents or around deposits. Blocking is physical interference, neither signal nor stigmergy;
+  - changes in agent capabilities (speed, capacity, vision) and in fleet mix.
 - **Ontology:** inheritance is neither a signal nor stigmergy. It is a third channel, from parent to offspring, carrying dispositions, not news. The world-models rule holds: a genome is how an agent is built, not anything it knows about the map. Both docs get a row.
 
 ## 6. Phases

@@ -26,14 +26,14 @@ const BOARD_NOTE: Record<Board, string> = {
 };
 
 const RIVAL_NOTE: Record<RivalStance, string> = {
-  passive: 'The rival only mines. It takes ore first where it gets there first, and gives way by your right-of-way rule like any of your agents.',
-  pushy: 'The rival mines, gives way to none of your agents, and jostles any it passes, even on the shared ground around a deposit and base. A jostled agent loses most of a second.',
-  hostile: 'Pushy, and raiders guard the deposits the rival works. A raider chases any loaded hauler of yours it sees nearby and knocks the load out of it. The ore is lost.',
+  passive: 'The rival only mines, exactly as your fleet does. It fields no guards.',
+  pushy: 'Three of the rival\'s haulers become guards. Each claims the biggest deposit it knows of, gives way to none of your agents, and pushes your haulers away from it.',
+  hostile: 'Pushy, and a guard also knocks the load out of a loaded hauler of yours near its deposit. The ore falls where it was knocked, and the guard walks back to its deposit, marking the way with the rival\'s scent so its haulers find the loose ore.',
 };
 
 const CONTEST_NOTE: Record<Contest, string> = {
   share: 'Your haulers ignore the rival and go wherever their own rules send them.',
-  avoid: 'A hauler counts a deposit where it saw rival agents, or lost a load, in the last 40 s as 40 cells further away, so it picks another if there is one. Only its own sightings count, and on radio, warnings from agents in range.',
+  avoid: 'A hauler stays away from a deposit where it saw a rival guard, or lost a load, in the last 40 s, and goes to another it knows of if there is one. Only its own sightings count.',
 };
 
 const HOPS_NOTE = (h: number) =>
@@ -483,16 +483,16 @@ export function RivalPanel({ sim, fleet = 0, configure }: ConfigProps) {
   const c = sim.fleets[fleet].cfg;
   const r = rivalFleet(sim)!;
   const haulers = sim.agents.filter((a) => a.fleet === r.id && a.role === 'hauler').length;
-  const raiders = r.cfg.crew.raider ?? 0;
+  const guards = sim.agents.filter((a) => a.fleet === r.id && a.role === 'guard').length;
+  const scouts = sim.agents.filter((a) => a.fleet === r.id && a.role === 'scout').length;
   return (
     <section className="panel">
       <h3>
         <em>R</em>The rival fleet
       </h3>
       <div className="note">
-        {haulers} haulers{c.rival === 'hostile' ? ` and ${raiders} raiders` : ''}, from their own base on the far side. They
-        surveyed the field before the run, so they know where the ore was, and work the deposits nearest their base first.
-        So far they have taken {r.delivered} ore home.
+        {haulers} haulers and {scouts} scouts{c.rival !== 'passive' ? `, and ${guards} guards` : ''}, from a base that mirrors yours. The
+        rival works exactly as your fleet does; only its guards differ. So far it has taken {r.delivered} ore home.
       </div>
       <Ctl fixed={isFixed(sim, 'rival')}>
         <div className="row">

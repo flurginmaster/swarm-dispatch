@@ -4,7 +4,7 @@ import { formatTicks } from '../game/format';
 
 /**
  * Recent fleet messages, newest first: every fleet's, each in its own color. On Contested Ground the
- * rival sends none, so what it does that the player should know of (raids, mining a deposit out) is
+ * rival sends none, so what it does that the player should know of (knocking loads loose, mining a deposit out) is
  * logged under RIVAL.
  */
 export function ChatterLog({ sim }: { sim: Sim }) {
