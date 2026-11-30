@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
-  fleetLetter, judge, lessonFor, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet,
+  fleetLetter, judge, lessonFor, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
 import type { Activity, DigActivity, Moment, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
@@ -296,6 +296,10 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
   const lo = Math.min(...spread);
   const hi = Math.max(...spread);
   const yTicks = [0, Math.round(top / 2), top];
+  // Where each rich deposit ran out, on runs with several fleets: the stretches the report compares.
+  const phases = richPhases(sim);
+  const phase = hover != null ? phases.find((p) => ht >= p.from && ht < p.to) ?? phases[phases.length - 1] : null;
+  const phaseOre = phase ? phase.delivered.reduce((a, b) => a + b, 0) : 0;
 
   return (
     <div className="chart">
@@ -328,6 +332,16 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
         ))}
         <polyline className="series" points={pts} />
         <circle className="series-end" cx={x(sim.tick)} cy={y(player(sim).delivered)} r={4} />
+        {/* Each rich deposit running out, as a dashed line with how many are left. */}
+        {/* Labels step down a row each, so deposits that run out close together stay readable. */}
+        {phases.slice(1).map((p, k) => (
+          <g key={p.from}>
+            <line className="phase-mark" x1={x(p.from)} x2={x(p.from)} y1={PAD.t} y2={CH - PAD.b} />
+            <text className="axis phase-label" x={x(p.from) - 3} y={PAD.t + 8 + k * 11} textAnchor="end">
+              {p.left ? `${p.left} rich left` : 'none left'}
+            </text>
+          </g>
+        ))}
         {/* Key moments, as ticks on a lane under the axis. */}
         {moments.map((m, k) => (
           <line
@@ -374,12 +388,15 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
             {sim.level.route && sim.trace.route[hover] !== undefined && (
               <> · short way {sim.trace.route[hover] <= sim.level.route.open ? 'open' : 'closed'}</>
             )}
+            {phase && phaseOre > 0 && (
+              <> · {phase.left ? `${phase.left} rich deposit${phase.left === 1 ? '' : 's'} left` : 'no rich ore left'}: you took {pct(phase.delivered[0] / phaseOre)} of the {phaseOre} ore brought home in this stretch</>
+            )}
             {near.map((m, k) => (
               <span key={k}> · {m.text}</span>
             ))}
           </>
         ) : (
-          <span>Hover the chart to read it. Ticks under the time axis mark key moments.</span>
+          <span>Hover the chart to read it. Ticks under the time axis mark key moments{phases.length ? '; dashed lines mark each rich deposit running out' : ''}.</span>
         )}
       </div>
       <details>

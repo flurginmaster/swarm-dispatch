@@ -204,6 +204,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chart .series { fill: none; stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .series-end { fill: var(--s1); stroke: var(--panel); stroke-width: 2; }
 .chart .moment { stroke: var(--mute); stroke-width: 1.5; }
+.chart .phase-mark { stroke: var(--mute); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.8; }
 .chart .moment.on { stroke: var(--ink); stroke-width: 2.5; }
 .chart .cross { stroke: var(--ink); stroke-width: 1; opacity: 0.6; }
 .chart-read { font: 400 12px/1.5 var(--font-mono); color: var(--mute); min-height: 3em; }

@@ -560,6 +560,21 @@ export interface Trace {
   /** How many haulers, and diggers, were doing each activity at each sample. */
   haulerSeries: Record<Activity, number>[];
   diggerSeries: Record<DigActivity, number>[];
+  /**
+   * On missions with a rival fleet, a snapshot each time one of the rich deposits (see `isRich` in sim.ts) ran
+   * out: how many rich deposits still held ore, and each fleet's ore home so far (by fleet id).
+   * For drawing and the report only: no agent reads it.
+   */
+  richOut: RichOut[];
+  /** On missions with a rival fleet, guards holding a rich deposit that still has ore, sampled with `delivered`. */
+  richGuards: number[];
+}
+
+/** One rich deposit running out, on a run with several fleets (Trace.richOut). */
+export interface RichOut {
+  t: number;
+  left: number;
+  delivered: number[];
 }
 
 export interface Sim {

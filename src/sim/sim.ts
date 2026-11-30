@@ -2,7 +2,7 @@ import { DIRS, Grid, RADIO_COST, TPS, UNREACHED, dirIndex, mulberry32, visionOff
 import { LEVELS } from './levels';
 import { BASIC_ROLES, FILLER, ROLES, ROLE_LIST } from './roles';
 import type {
-  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, Field, Fleet, FleetSpec, Level, LogKind, MapBuilder, Mind, MomentKind, Report, Rockfall, Role, Settings, Sim,
+  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, DepositTrace, Field, Fleet, FleetSpec, Level, LogKind, MapBuilder, Mind, MomentKind, Report, Rockfall, Role, Settings, Sim,
 } from './types';
 
 /** The run report samples ore delivered every this many ticks. */
@@ -213,7 +213,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       moved: 0, fresh: 0, cleared: 0, newPiles: 0, digging: { search: 0, dig: 0, carry: 0, wait: 0 },
       route: [], caveIns: 0, fell: 0, onPath: 0, drops: 0, carryDist: 0,
       fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
-      switches: 0,
+      switches: 0, richOut: [], richGuards: [],
     },
     grid,
     rand,
@@ -2132,6 +2132,55 @@ function actGuard(s: Sim, a: Agent) {
   s.shoves++;
 }
 
+/**
+ * The deposits that hold most of the field: those at least half the size of the largest, not counting ore
+ * knocked loose. On Contested Ground, the three on the centre line. Read from the trace, so the report can
+ * use it after the run.
+ */
+export function isRich(all: DepositTrace[], d: DepositTrace): boolean {
+  if (d.dropped) return false;
+  const big = Math.max(...all.filter((x) => !x.dropped).map((x) => x.amt0));
+  return d.amt0 * 2 >= big;
+}
+
+/** A rich deposit has just run out: note how the fleets stood, and where the guards were (Trace.richOut). */
+function noteRichOut(s: Sim) {
+  const live = liveRich(s);
+  s.trace.richOut.push({
+    t: s.tick,
+    left: live.length,
+    delivered: s.fleets.map((f) => f.delivered),
+  });
+}
+
+/** The rich deposits that still hold ore. */
+const liveRich = (s: Sim) => s.deposits.filter((d) => d.amt > 0 && isRich(s.trace.deposits, s.trace.deposits[d.id - 1]));
+
+/** One stretch of a run between rich deposits running out: from tick `from` to `to`, with `left` of them holding ore. */
+export interface RichPhase {
+  from: number;
+  to: number;
+  left: number;
+  /** Ore each fleet brought home in it, by fleet id. */
+  delivered: number[];
+  /** The most guards holding one of the rich deposits left at any sample in it. */
+  guards: number;
+}
+
+/** A run against a rival fleet, cut where each rich deposit ran out (Trace.richOut). Empty when there is nothing to cut. */
+export function richPhases(s: Sim): RichPhase[] {
+  const rich = s.trace.deposits.filter((d) => !d.surfaced && isRich(s.trace.deposits, d)).length;
+  const cuts = s.trace.richOut;
+  if (!hasRival(s.level) || rich < 2 || !cuts.length) return [];
+  const starts = [{ t: 0, left: rich, delivered: s.fleets.map(() => 0) }, ...cuts];
+  const g = s.trace.richGuards;
+  return starts.map((p, i) => {
+    const end = cuts[i] ?? { t: s.tick, delivered: s.fleets.map((f) => f.delivered) };
+    const inside = g.slice(Math.ceil(p.t / TRACE_EVERY), Math.ceil(end.t / TRACE_EVERY)).filter((v) => v !== undefined);
+    return { from: p.t, to: end.t, left: p.left, delivered: end.delivered.map((v, k) => v - p.delivered[k]), guards: Math.max(0, ...inside) };
+  });
+}
+
 /** Who a rival's doings are logged under: RIVAL for a fleet the player does not set, otherwise the agent. */
 const rivalWho = (s: Sim, a: Agent) => (fleetOf(s, a).opponent ? 'RIVAL' : agentLabel(a));
 
@@ -2525,6 +2574,7 @@ function actHauler(s: Sim, a: Agent) {
       a.carry = take;
       if (!d.amt) {
         s.trace.deposits[d.id - 1].emptied = s.tick;
+        if (hasRival(s.level) && isRich(s.trace.deposits, s.trace.deposits[d.id - 1])) noteRichOut(s);
         moment(s, 'emptied', `The deposit at (${d.x},${d.y}) ran out`);
         // A rival sends no news, so the log notes for the player when it mines a deposit out.
         if (fleetOf(s, a).opponent) note(s, 'RIVAL', `took the last ore at (${d.x},${d.y})`, 'r', a.fleet);
@@ -2835,9 +2885,39 @@ export function step(s: Sim) {
     const k = Math.ceil(s.tick / TRACE_EVERY);
     s.trace.delivered[k] = s.fleets[0].delivered;
     for (const f of s.fleets) f.series[k] = f.delivered;
+    if (hasRival(s.level)) {
+      const live = liveRich(s);
+      s.trace.richGuards[k] = s.agents.filter((g) => g.role === 'guard' && !!g.target && live.includes(g.target)).length;
+    }
     if (s.level.route) sampleRoute(s);
     sampleFlows(s, k);
   }
+}
+
+/**
+ * How fleet A's share changed as the rich deposits ran out, and, where guards gathered on what was left,
+ * why. Stretches with too little ore home to judge are left out, as is the last one, with no rich ore left.
+ */
+function phaseLines(s: Sim): string[] {
+  const phases = richPhases(s).filter((p) => p.left > 0);
+  const judged = phases.filter((p) => p.delivered.reduce((a, b) => a + b, 0) >= 6);
+  if (judged.length < 2) return [];
+  const share = (p: RichPhase) => p.delivered[0] / p.delivered.reduce((a, b) => a + b, 0);
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const rich = phases[0].left;
+  const parts = judged.map((p, i) => {
+    const when = p.left === rich ? `While all ${rich} rich deposits had ore` : `with ${p.left} left`;
+    return `${when}, ${i ? '' : 'fleet A took '}${pct(share(p))}`;
+  });
+  const out = [`${parts.join('; ')} of the ore brought home.`];
+  const last = judged[judged.length - 1];
+  const fell = share(judged[0]) - share(last) >= 0.05;
+  if (last.guards > last.left)
+    out.push(
+      `By then up to ${last.guards} guards held the ${last.left === 1 ? 'last rich deposit' : `last ${last.left} rich deposits`}: each guard whose deposit ran dry moved on to one that still had ore, so the guards gathered where the ore was` +
+        (fell ? ', and so did every hauler that wanted any. Guards make most difference where ore is scarce and in few places.' : '.'),
+    );
+  return out;
 }
 
 /** What a run with several fleets suggests trying next: how the ore split, and what to compare. */
@@ -2847,6 +2927,7 @@ function fleetObservations(s: Sim): string[] {
   const out: string[] = [];
   if (!total) return ['No fleet brought any ore home. Add haulers, or scouts to find the deposits.'];
   out.push(`Of ${total} ore brought home, ${s.fleets.map((f) => `fleet ${fleetLetter(f.id)} took ${pct(f.delivered / total)}`).join(' and ')}.`);
+  out.push(...phaseLines(s));
   const same = s.fleets.every((f) => JSON.stringify(f.startCfg) === JSON.stringify(s.fleets[0].startCfg));
   const rival = rivalFleet(s);
   // A rival follows the player's rules, so the only difference between the fleets is its stance.
