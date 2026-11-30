@@ -3,7 +3,7 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, fleetDefaults, played, rivalFleet,
+  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, fleetDefaults, played, rivalFleet, richPhases,
 } from './sim';
 import type { Config, Sim } from './types';
 import { fallResponses, replay, replayMine, story, variantsFor } from './report';
@@ -1061,6 +1061,30 @@ describe('Contested Ground', () => {
     }
     expect(guarded).toBeLessThan(calm);
   }, 120_000);
+
+  it('cuts the run where each rich deposit ran out, and says how the share and the guards moved', () => {
+    const i = at('contested-ground');
+    const s = runToEnd(createSim(LEVELS[i], withDefaults(LEVELS[i]), levelSeed(i)));
+    // The three rich deposits on the centre line run out one by one.
+    expect(s.trace.richOut.map((r) => r.left)).toEqual([2, 1, 0]);
+    const phases = richPhases(s);
+    expect(phases.map((p) => p.left)).toEqual([3, 2, 1, 0]);
+    // The stretches cover the whole run and every ore brought home.
+    expect(phases[0].from).toBe(0);
+    expect(phases[phases.length - 1].to).toBe(s.tick);
+    s.fleets.forEach((f, k) => expect(phases.reduce((n, p) => n + p.delivered[k], 0)).toBe(f.delivered));
+    // Guards whose deposit ran dry move on: by the last rich deposit, more than one holds it.
+    expect(phases[0].guards).toBeLessThanOrEqual(3);
+    expect(phases[2].guards).toBeGreaterThan(1);
+    const text = debrief(s).join(' ');
+    expect(text).toMatch(/While all 3 rich deposits had ore, fleet A took \d+%; with 2 left, \d+%; with 1 left, \d+% of the ore brought home\./);
+    expect(text).toMatch(/guards held the last rich deposit/);
+    // No rival: nothing recorded, and nothing to compare.
+    const fl = at('two-fleets');
+    const one = runToEnd(createSim(LEVELS[fl], withDefaults(LEVELS[fl]), levelSeed(fl)));
+    expect(one.trace.richOut).toEqual([]);
+    expect(richPhases(one)).toEqual([]);
+  }, 60_000);
 });
 
 describe('Fleets', () => {

@@ -73,6 +73,28 @@ What it shows:
 - **Guards slow the field down,** with about 400 to 600 pushes a run: it is mined out in 4½ to 5½ minutes, against 3:23 with no guards.
 - **The lesson check** compares the rival as it is with a passive rival on the same map and dice, by the player's share of the field (3 points either way counts as too close to call). From the defaults it is shown in all 40 pairs, from either side, and on the mission's own seed (38% against a hostile rival, 50% against a passive one).
 
+## Where the edge appears
+
+On the ore chart the two fleets run level for the first two minutes or so, then the rival's line pulls away. `studies/phases.study.ts` cuts each run where each of the three rich deposits on the centre line runs out, and takes the player's share of the ore brought home in each stretch (40 seeds):
+
+| Rival, your haulers | 3 rich deposits left | 2 left | 1 left | Guards per rich deposit left |
+| --- | --- | --- | --- | --- |
+| Passive (the control) | 49.5% | 49.3% | 50.7% | none |
+| Pushy, work alongside | 48.3% | 46.5% | 42.1% | 0.8, 1.4, 2.2 |
+| Hostile, work alongside | 45.2% | 41.4% | 36.6% | 0.8, 1.4, 2.3 |
+| Hostile, keep clear (defaults) | 40.4% | 28.9% | 21.0% | 0.8, 1.4, 2.3 |
+
+On the mission's own seed at the defaults: 43%, 30%, 23%.
+
+Why it happens:
+- **The guards gather.** A guard whose deposit runs dry moves on to the biggest it still knows has ore. So the guards gather on the last rich deposits, just when every hauler of both fleets has to go there, since it is the only ore left.
+- **The counterfactual.** Guards were allowed to move on but not to double up on a deposit. This was a throwaway probe that read every guard's target, which no agent may do. Results:
+  - **Working alongside a hostile rival:** the late fall vanished. The share held at 42% to 44% in every stretch.
+  - **Keeping clear:** a smaller fall remained (36% to 28%). With one guarded deposit left, a hauler that keeps clear has nowhere else to go.
+  - **The whole run:** the share came out about the same either way (42% against 44% working alongside). Gathering moves the guards' edge to the end of the run more than it enlarges it.
+
+The run report shows this. The ore chart marks each rich deposit running out with a dashed line, and hovering it gives the player's share in that stretch. The debrief states the shares stretch by stretch, and how many guards held the last rich deposit (`Trace.richOut`, `Trace.richGuards`, `richPhases` in `sim.ts`). It does so only on missions with a rival fleet.
+
 ## How we got here
 
 - **A rival with advantages of its own.** The first rival had surveyed the field, worked the deposits nearest its base first, and fielded raiders that hunted any loaded hauler within 5 cells and destroyed its load. The lesson "keep clear of a hostile rival" held (33 wins in 40 against 18), but it came from the rival's head start: its haulers bunched where its raiders stood. With the fleets made equal, keeping clear no longer paid on radio by pair, and on trails it never paid at all: a hauler that turns away from the trail has nowhere else to go.

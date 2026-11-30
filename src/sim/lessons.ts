@@ -211,7 +211,7 @@ export const LESSONS: Record<string, Lesson> = {
   'contested-ground': {
     concept: 'Competition between swarms',
     idea:
-      'Two fleets that are equal in every way cannot outdo each other except by chance: each takes about half the field. Give one a single advantage, guards that claim a deposit and knock the other fleet\'s loads loose, and it takes the larger share more often than not. Guards that only push give little edge against haulers that work alongside them, but a real one against a fleet that keeps clear. Whether keeping clear helps depends on what it costs: walking, and ore given up.',
+      'Two fleets that are equal in every way cannot outdo each other except by chance: each takes about half the field. Give one a single advantage, guards that claim a deposit and knock the other fleet\'s loads loose, and it takes the larger share more often than not. Guards that only push give little edge against haulers that work alongside them, but a real one against a fleet that keeps clear. The edge grows as the field runs out: a guard whose deposit runs dry moves on to one that still has ore, so the guards gather where the last ore is, just when every hauler has to go there. Whether keeping clear helps depends on what it costs: walking, and ore given up.',
     claim: 'Between two otherwise equal fleets, the one whose guards knock loads loose takes the larger share of the field.',
     // A pushy rival is compared with what the premise says tells it apart: a hostile one when you work
     // alongside (pushing alone barely shows there), a passive one when you keep clear (there it does).
