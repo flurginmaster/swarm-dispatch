@@ -211,12 +211,16 @@ export const LESSONS: Record<string, Lesson> = {
   'contested-ground': {
     concept: 'Competition between swarms',
     idea:
-      'Two fleets that are equal in every way cannot outdo each other except by chance: each takes about half the field. Give one a single advantage, guards that claim a deposit and push the other fleet\'s haulers away from it, or knock their loads loose, and it takes the larger share more often than not. Whether keeping clear of the guards helps depends on what keeping clear costs: walking, and ore given up.',
-    claim: 'Between two otherwise equal fleets, the one with guards takes the larger share of the field.',
+      'Two fleets that are equal in every way cannot outdo each other except by chance: each takes about half the field. Give one a single advantage, guards that claim a deposit and knock the other fleet\'s loads loose, and it takes the larger share more often than not. Guards that only push give little edge against haulers that work alongside them, but a real one against a fleet that keeps clear. Whether keeping clear helps depends on what it costs: walking, and ore given up.',
+    claim: 'Between two otherwise equal fleets, the one whose guards knock loads loose takes the larger share of the field.',
+    // A pushy rival is compared with what the premise says tells it apart: a hostile one when you work
+    // alongside (pushing alone barely shows there), a passive one when you keep clear (there it does).
     other: (c) =>
       c.rival === 'passive'
-        ? { label: 'a hostile rival, with guards', patch: { rival: 'hostile' }, mineBetter: true }
-        : { label: 'a passive rival, with no guards', patch: { rival: 'passive' }, mineBetter: false },
+        ? { label: 'a hostile rival, whose guards knock loads loose', patch: { rival: 'hostile' }, mineBetter: true }
+        : c.rival === 'pushy' && c.contest === 'share'
+          ? { label: 'a hostile rival, whose guards also knock loads loose', patch: { rival: 'hostile' }, mineBetter: true }
+          : { label: 'a passive rival, with no guards', patch: { rival: 'passive' }, mineBetter: false },
     measure: SHARE,
     caveat: 'Any one run is a single draw: guards that claim a deposit your haulers seldom use cost you little, and with no guards either fleet can come out ahead by chance.',
   },

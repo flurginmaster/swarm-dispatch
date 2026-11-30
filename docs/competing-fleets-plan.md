@@ -1,6 +1,6 @@
 # Plan: competing fleets, then an evolving swarm
 
-**Status:** phases 1 to 3 are built: fleets as objects, with every mission playing out exactly as before (the fingerprint test); a first two-fleet mission with per-fleet settings and a shared view; and Contested Ground's rival rebuilt as a fleet of its own. The open questions are decided: see section 8. It covers four requests:
+**Status:** phases 1 to 3 are built: fleets as objects, with every mission playing out exactly as before (the fingerprint test); a first two-fleet mission with per-fleet settings and a shared view; and Contested Ground's rival rebuilt as a fleet of its own. On 30 November the plan was trimmed: the tournament study and the competition missions (section 3) are dropped, growth (section 4) becomes the first part of Evolution, and eavesdropping (section 2.5) waits until Evolution wants deception. See the phase table (section 6) and the decisions (section 8). It covers four requests:
 
 - a view of the map that lifts as *any* fleet discovers ground;
 - options that are set per fleet;
@@ -55,7 +55,7 @@ interface Fleet {
 - **Physical interactions stay shared.** Deposits, rock, rubble and occupancy are one world. Depletion couples the fleets, which is stigmergy between fleets as the ontology already records. Blocking is physical: when agents of two fleets meet, each applies its own fleet's right-of-way rule. A Stubborn agent never yields; a Priority agent compares ranks across fleets.
 - **Contested Ground moves onto the model.**
   - The rival becomes an ordinary fleet: the survey becomes a fleet option (`prior: 'survey'`), comm is silent, and there are no scouts.
-  - Pushy behaviour becomes a fleet option (`aggression: 'none' | 'pushy'`), and raiders become a role any fleet can field (a `raider` in `ROLES`, costing a slot).
+  - Pushy behaviour becomes a fleet option (`aggression: 'none' | 'pushy'`), and raiders become a role any fleet can field (a `raider` in `ROLES`, costing a slot). (Later replaced: raiders became **guards**, and only guards push. See [rival-fleets.md](rival-fleets.md).)
   - `actRival` and `actRaider` are retired: a rival harvester is a hauler.
   - The mission and its lesson stay. Its numbers are rechecked, since a hauler's rules differ in detail from `actRival`'s.
 
@@ -112,7 +112,9 @@ How it works and what it means:
 - **Ontology.** A signal received by someone it was not meant for is still a signal, an intercepted one, never stigmergy. `ontology.md` and `world-models.md` get a row each: an eavesdropper learns from another fleet only through that fleet's own signals.
 - **What it shows.** A trail is a lasting record any eavesdropper can follow, while radio is gone once said and only those in range at the moment hear it. That trade-off gets its own claim in the tournament (section 3): does a trails fleet lose more to an eavesdropper than a radio fleet does?
 
-## 3. The competition mission type
+## 3. The competition mission type (dropped)
+
+**Dropped on 30 November.** Contested Ground already teaches competition between fleets with one clear advantage, and Two Fleets showed that on a mirrored field how fleets share news hardly decides the split (radio against trails, 0/0/40). A tournament and two more missions would cost a great deal of balancing for a lesson the game largely has. Where strategies change under pressure is Evolution (section 5). The design below is kept as a record; `objective: 'share'` exists already as share scoring for any run with more than one fleet.
 
 **Lesson:** *different approaches carry different competitive advantages, and which one wins depends on the environment.* A fleet whose way of working suits the field takes more of it, and, once ore pays for new agents (section 4), grows while the other shrinks. That is how one species out-competes another and comes to dominate.
 
@@ -135,10 +137,12 @@ A **tournament study** (`studies/tournament.study.ts`) comes first. It plays eve
 
 ## 4. Growth: turning advantage into dominance
 
-Share alone shows advantage. *Dominance*, one population displacing another, needs populations that change in size. Growth comes in with the competition missions (decided), as a level setting (`growth: { cost, cap, attrition }`):
+Share alone shows advantage. *Dominance*, one population displacing another, needs populations that change in size. Growth is the first part of Evolution (decided 30 November), as a level setting (`growth: { cost, cap, life }`), off unless a level turns it on, so every existing mission's fingerprint stays unchanged:
 
-- **Reproduction.** A fleet turns ore at its base into new agents: every `cost` ore (say 8) spawns one agent of the kind its crew mix calls for, up to a cap.
-- **Attrition.** Agents wear out: each has a working life, drawn per agent. A raided hauler may also be lost.
+- **Reproduction.** A fleet turns ore at its base into new agents: every `cost` ore (say 8) spawns one agent of the kind its crew mix calls for, up to a cap. The ore spent is kept apart from the ore delivered, so scoring is unchanged.
+- **Attrition.** Agents wear out: each has a working life, drawn per agent from its own fleet's dice. Whether a guard can also end an agent's life is left for Evolution to decide.
+- **A newborn knows nothing yet** but where its base is: it starts with a blank map, so the world-models rule holds.
+- **The field must last.** A population needs ore over many generations, so a growth level needs deposits that resurface (as on Running Dry); a field mined out in five minutes cannot carry one.
 - **What it shows:** a fleet that gathers faster grows, takes still more, and squeezes the other out (competitive exclusion), unless the map gives each a niche it alone exploits well (coexistence). The share-over-time chart becomes population-over-time, alongside ore.
 
 This is the bridge to evolution: once agents are born, they can inherit.
@@ -158,7 +162,8 @@ Built on fleets with growth. Each **agent carries a genome**: the dispositions t
   - **rival:** a second population, fixed or itself evolving;
   - or both.
 - **What the player sets:** the starting population, the mutation rate, and the pressures. The player then watches the population drift. They do not set the rules.
-- **What it shows:** trait distributions over time (a histogram strip per trait, like the activity charts), population per fleet, and ore. A reasonable claim, for example: under a raiding rival the population drifts toward keeping clear; without one it drifts back.
+- **What it shows:** trait distributions over time (a histogram strip per trait, like the activity charts), population per fleet, and ore. A claim, for example: under a guarding rival the population's keep-clear disposition shifts, and shifts back once the rival is gone. **The direction is for a study to find, not to assume:** on Contested Ground keeping clear does *not* pay on trails (a hauler that turns away knows of nowhere else to go), so on trails selection may favour working alongside; on radio it may favour keeping clear.
+- **Most dispositions are not per agent yet.** Speed and capacity are drawn per agent (`VARY`), but independently, not as a trade-off. Curiosity and keeping clear (`contest`, an on/off choice) are fleet settings, and patience (`SHUFFLE.giveUp`) and the keep-clear timings (`RIVAL.avoid`, `detour`) are game-wide constants. Each trait that evolves has to become a number on the agent first, filled from the fleet's setting so that missions without evolution play exactly as before.
 - **Runs** are long: many generations. They need the existing 8× speed plus a fast-forward that skips drawing. Studies run headless.
 - **Responses a pressure might select for** (ideas, 29 November): Contested Ground keeps its two fleets equal but for the rival's hostility and the player's choice to keep clear, so it shows how two fixed strategies interact. Evolution is where strategies themselves change under pressure. An overly aggressive rival might select for:
   - more aggression in return (raiders of one's own);
@@ -174,9 +179,10 @@ Built on fleets with growth. Each **agent carries a genome**: the dispositions t
 | 1. Fleets, no behaviour change (done) | `Fleet`, `cfg(s)`, per-fleet trails/radio/board/dice, fingerprint test | Every mission's fingerprint matches exactly; tests and lesson checks unchanged |
 | 2. Shared view and fleet UI (done) | Union view and view control, fleet colours, fleet tabs, per-fleet saved settings with migration, two-fleet HUD | A two-fleet test map is playable with different comm per fleet; old saved settings load as Fleet A |
 | 3. Contested Ground on fleets (done) | Rival as a fleet; `prior`, `aggression`, raider role; `actRival` retired | Its study and lesson check rerun and the doc updated; the claim still holds |
-| 4. Eavesdropping and growth | Read rival trails, overhear rival radio; reproduction, attrition, population chart; tests for each | Tests cover eavesdropping only when switched on, births, deaths and caps; the ontology and world-models rows are written |
-| 5. Competition missions | Tournament study (with growth and eavesdropping), `objective: 'share'`, two-fleet lesson check with side swap, share and population charts; Head to Head, Two Niches, and an eavesdropping mission if the study supports one | Each claim shown in ≥ 40% of 40 seed pairs (both sides), more than twice as often as against, and on the mission's own seed |
-| 6. Evolution | Genomes, inheritance with mutation, trait charts, fast-forward, the evolution mission | A study shows a trait shifting under a pressure and back without it, over many seeds |
+| 4. Growth | `Level.growth` (births from ore, a working life per agent, a cap), resurfacing ore on a growth test map, population chart and HUD counter; tests | Tests cover births, deaths and the cap; every existing fingerprint matches exactly with growth off; a study shows a population that neither explodes nor dies out over many seeds |
+| 5. Genomes and inheritance | Dispositions moved onto each agent, filled from the fleet's settings; a newborn inherits from an agent whose ore paid for it, with mutation at a rate the player sets; ontology and world-models rows (inheritance: a third channel, parent to offspring) | Every existing fingerprint matches exactly; tests cover inheritance and mutation |
+| 6. Evolution | Trait charts, fast-forward that skips drawing, the Evolution mission with a pressure that can come and go | A study shows a trait shifting under a pressure and back without it, over many seeds and on the mission's own seed |
+| Dropped | Tournament study, Head to Head, Two Niches; eavesdropping (section 2.5) parked until Evolution wants deception | – |
 
 Each phase ships as its own PR through the automated pipeline. Phases 1, 2 and 4 are the bulk of the engineering. Phases 5 and 6 are mostly design and balance, driven by studies.
 
@@ -191,9 +197,10 @@ Each phase ships as its own PR through the automated pipeline. Phases 1, 2 and 4
 
 1. **Who controls Fleet B:** the player sets both fleets on competition missions, a lab for comparing approaches; each mission ships with defaults that pose a question.
 2. **What winning means:** share of all ore delivered by the storm; more than half wins, two thirds or more is dominance.
-3. **Eavesdropping:** yes, as two per-fleet options, read rival trails and overhear rival radio, off by default (2.5).
+3. **Eavesdropping:** yes, as two per-fleet options, read rival trails and overhear rival radio, off by default (2.5). Parked on 30 November until Evolution wants deception.
 4. **Contested Ground:** kept as its own mission, rebuilt on the fleet model (phase 3).
-5. **Growth:** comes in with the competition missions (phase 4), so dominance shows as one population displacing the other.
+5. **Growth:** the first part of Evolution (30 November; it was to come with the competition missions, which are dropped).
+6. **Competition missions and the tournament study:** dropped (30 November; section 3).
 
 ## Phase 1: what was done
 

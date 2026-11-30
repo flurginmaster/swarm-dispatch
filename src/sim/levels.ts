@@ -425,7 +425,7 @@ export const LEVELS: Level[] = [
     rivalOnly: true,
     endsMinedOut: true,
     experiment: {
-      question: 'Between two otherwise equal fleets, does the one with guards take the larger share?',
+      question: 'Between two otherwise equal fleets, does the one whose guards knock loads loose take the larger share?',
       look: [
         'Each fleet\'s ore, and your share of the field, above the map.',
         'Where the guards stand, who they push away, and where the ore they knock loose ends up.',
