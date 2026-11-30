@@ -56,18 +56,20 @@ A medium map. A small deposit (12 ore) sits near each base, and the rich ore, th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Passive | Either (no guards, so the same) | 49.6% | 17 of 40 | 116.0 | 118.0 | 0 | 40 of 40, at 3:23 | 50% |
 | Pushy | Work alongside | 48.8% | 7 of 40 | 114.2 | 119.8 | 0 | 40 of 40, at 4:16 | 49% |
-| Pushy | Keep clear | 41.7% | 0 of 40 | 97.5 | 136.5 | 0 | 40 of 40, at 4:51 | 40% |
+| Pushy | Keep clear | 41.9% | 0 of 40 | 98.1 | 135.9 | 0 | 40 of 40, at 4:48 | 48% |
 | Hostile | Work alongside | 44.8% | 3 of 40 | 104.8 | 129.2 | 26 | 40 of 40, at 4:39 | 45% |
-| Hostile (defaults) | Keep clear | 39.8% | 0 of 40 | 93.1 | 140.9 | 12 | 40 of 40, at 5:01 | 36% |
+| Hostile (defaults) | Keep clear | 40.1% | 0 of 40 | 93.7 | 140.3 | 14 | 40 of 40, at 5:03 | 40% |
+
+Rerun on 30 November, after a keeping-clear hauler stopped learning of guards at deposits it had never seen or heard of (`senseRivals` now looks only through its own `known`). Only the keep-clear rows moved.
 
 What it shows:
 
 - **Equal fleets split the field.** With no guards, the player's share averages half, and either fleet comes out ahead by chance.
 - **Hostile guards give the rival the larger share.** Working alongside a hostile rival, the player's share falls to 45%, and the player comes out ahead in 3 runs in 40. The guards cost the rival 3 haulers, and it still comes out ahead.
-- **Pushy guards alone give little.** Pushed haulers walk back in, and a pushy guard lets loaded ones go, so working alongside a pushy rival comes out close to even (49%, ahead in 7 runs in 40).
+- **Pushy guards alone give little.** Pushed haulers walk back in, and a pushy guard lets loaded ones go, so working alongside a pushy rival comes out close to even (49%, ahead in 7 runs in 40; by pair against a passive rival, 8 better, 4 worse, 28 even). Against a fleet that keeps clear they pay: 33 of 40 pairs shown, none against. So the claim names the guards that knock loads loose, and the lesson check compares a pushy rival with a hostile one when the player works alongside (18 shown, 3 against, 19 even), and with a passive one when the player keeps clear.
 - **On trails, keeping clear does not pay.** It cuts the loads knocked loose by two thirds, but a hauler on trails knows little besides the deposit its trail leads to, so one that turns away spends its time searching. Ore it gives up at the guarded deposits goes to the rival.
 - **Guards slow the field down,** with about 1,200 pushes a run: it is mined out in 4 to 5 minutes, against 3:23 with no guards.
-- **The lesson check** compares the rival as it is with a passive rival on the same map and dice, by the player's share of the field (3 points either way counts as too close to call). From the defaults it is shown in all 40 pairs, from either side, and on the mission's own seed (36% against a hostile rival, 50% against a passive one).
+- **The lesson check** compares the rival as it is with a passive rival on the same map and dice, by the player's share of the field (3 points either way counts as too close to call). From the defaults it is shown in 38 of 40 pairs (2 even, none against), from either side, and on the mission's own seed (40% against a hostile rival, 50% against a passive one).
 
 ## How we got here
 

@@ -2139,7 +2139,8 @@ function senseRivals(s: Sim, a: Agent) {
   for (const r of s.agents) {
     if (r.fleet === a.fleet || Math.hypot(r.x - a.x, r.y - a.y) > vr) continue;
     if (r.role !== 'guard') continue;
-    for (const d of s.deposits) {
+    // Only deposits it knows of: a guard tells it nothing about ore it has never seen or heard of.
+    for (const d of a.known.keys()) {
       if (Math.max(Math.abs(r.x - d.x), Math.abs(r.y - d.y)) > d.r + RIVAL.near) continue;
       const before = a.rivals.get(d.id) ?? -Infinity;
       a.rivals.set(d.id, s.tick);
@@ -2542,8 +2543,8 @@ function actHauler(s: Sim, a: Agent) {
     if (cfgOf(s, a).comm === 'trails') lay(s, a, a.x, a.y, 1);
     if (atBase(s, a)) {
       fleetOf(s, a).delivered += a.carry;
-      // The deposits' story in the report is of the fleets the player sets.
-      if (a.mem && !fleetOf(s, a).opponent) {
+      // The deposits' story in the report is the player's fleet's (A), as its sightings and news are.
+      if (a.mem && !a.fleet) {
         const tr = s.trace.deposits[a.mem.id - 1];
         if (tr.firstOre < 0) {
           tr.firstOre = s.tick;
@@ -2842,12 +2843,20 @@ function fleetObservations(s: Sim): string[] {
   if (!total) return ['No fleet brought any ore home. Add haulers, or scouts to find the deposits.'];
   out.push(`Of ${total} ore brought home, ${s.fleets.map((f) => `fleet ${fleetLetter(f.id)} took ${pct(f.delivered / total)}`).join(' and ')}.`);
   const same = s.fleets.every((f) => JSON.stringify(f.startCfg) === JSON.stringify(s.fleets[0].startCfg));
-  if (same)
+  const rival = rivalFleet(s);
+  // A rival follows the player's rules, so the only difference between the fleets is its stance.
+  if (rival)
+    out.push(
+      rival.startCfg.aggression === 'passive'
+        ? 'The rival was passive, so both fleets worked the same way: any gap between them came from the dice.'
+        : `The rival was ${rival.startCfg.aggression}: its guards were the one thing it had that your fleet did not. Run it again with the rival passive to see the split with nothing but chance between the fleets.`,
+    );
+  else if (same)
     out.push('Both fleets started on the same rules, so any gap between them came from the dice and where their bases sit. Give one fleet a different rule and see whether it pulls ahead.');
   else
     out.push('The fleets started on different rules. Set them the same and run again: if the split stays where it was, the rules were not what made the difference.');
   if (s.deposits.every((d) => d.amt <= 0))
-    out.push('Every deposit ran dry before the storm. Once the field is mined out, a faster fleet cannot pull further ahead, so look at who got there first: the ore chart in this report shows when each fleet\'s line flattens.');
+    out.push('Every deposit ran dry. Once the field is mined out, a faster fleet cannot pull further ahead, so look at who got there first: the ore chart in this report shows when each fleet\'s line flattens.');
   return out;
 }
 

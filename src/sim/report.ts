@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, createSim, fleetLetter, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player, otherFleets, hasRival } from './sim';
+import { TRACE_EVERY, createSim, fleetLetter, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player, otherFleets, hasRival, rivalFleet } from './sim';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
 
 /** Ticks as m:ss. */
@@ -258,7 +258,14 @@ export function story(s: Sim): string[] {
       `${p(share.ore)} loading and carrying, and ${p(share.wait)} waiting on each other.`,
   );
   if (share.wait >= 0.15) out.push('That much waiting means traffic was a real limit: agents queued in narrow places.');
-  else if (share.search >= 0.4) out.push('Most of the fleet spent the run with nothing to go on. Getting news to haulers sooner is the lever here.');
+  else if (share.search >= 0.4) {
+    // Say why haulers had nothing to go on: shunning guarded deposits, slow news, or finds nobody made.
+    const rival = rivalFleet(s);
+    if (rival && rival.cfg.aggression !== 'passive' && player(s).cfg.contest === 'avoid')
+      out.push('Most of the fleet spent the run searching with no lead: keeping clear of guarded deposits sent haulers away from ore they knew of.');
+    else if (slow || unheard.length) out.push('Most of the fleet spent the run with nothing to go on. Getting news to haulers sooner is the lever here.');
+    else out.push('Most of the fleet spent the run with nothing to go on, though news of each find reached a hauler quickly. Finding the ore, not passing the word, was the limit.');
+  }
   else if (share.ore >= 0.55 && !s.level.switching) out.push('Haulers were busy most of the run, so faster news would not help much. Distance and the number of haulers set the pace.');
 
   if (s.over === 'lose') {

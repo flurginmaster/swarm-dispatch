@@ -359,7 +359,9 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
           .{' '}
           {hi - lo > Math.max(4, 0.2 * hi)
             ? 'That is a wide spread: read this run as one draw, not as what these rules always do.'
-            : 'The runs agree closely, so this run is a fair picture of these rules.'}
+            : hi - lo > Math.max(4, 0.1 * hi)
+              ? 'The runs vary a little, so read this run as typical of these rules, not exact.'
+              : 'The runs agree closely, so this run is a fair picture of these rules.'}
         </p>
       )}
       <div className="chart-read" aria-live="polite">
