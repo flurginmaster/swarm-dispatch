@@ -2114,6 +2114,7 @@ function actGuard(s: Sim, a: Agent) {
   }
   // Push it a cell away from the deposit, if there is room, and stagger it; the guard follows and pushes
   // again while it stays in the zone. A hauler pushed off the ore it was loading has to walk back in.
+  let moved = 0;
   for (let k = 0; k < RIVAL.push; k++) {
     const p0 = prey;
     const away = DIRS.filter(([dx, dy]) => s.grid.canStep(s.rock, p0.x, p0.y, dx, dy))
@@ -2121,7 +2122,11 @@ function actGuard(s: Sim, a: Agent) {
       .filter((o) => !s.occ[s.grid.idx(p0.x + o.dx, p0.y + o.dy)] || s.free[s.grid.idx(p0.x + o.dx, p0.y + o.dy)])
       .sort((p, q) => q.v - p.v)[0];
     if (!away || away.v <= off(p0.x, p0.y) || !tryMove(s, p0, away.dx, away.dy).ok) break;
+    moved++;
   }
+  // A push with nowhere to go (rock or agents behind the hauler) moves nobody, so it staggers nobody:
+  // otherwise the guard, pushing again every turn, would hold the hauler frozen beside it for good.
+  if (!moved) return;
   if (prey.state === 'mining' && off(prey.x, prey.y) > 0) prey.state = 'seek';
   prey.cd = Math.max(prey.cd, RIVAL.shove);
   s.shoves++;
