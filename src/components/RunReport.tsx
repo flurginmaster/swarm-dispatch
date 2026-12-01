@@ -6,7 +6,7 @@ import {
 } from '../sim';
 import type { Activity, DigActivity, Moment, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
-import { ActivityTimeline, FlowChart } from './Dynamics';
+import { ActivityTimeline, FlowChart, RoleTimeline } from './Dynamics';
 
 const HAULER_KEYS: Activity[] = ['search', 'lead', 'ore', 'wait'];
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
@@ -104,6 +104,13 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
         </section>
 
         <Lesson sim={sim} />
+
+        {sim.level.switching && (
+          <section>
+            <h3>Hauling and digging, over time</h3>
+            <RoleTimeline sim={sim} />
+          </section>
+        )}
 
         <section>
           <h3>{sim.level.route ? 'Ore home, and the short way, over time' : 'Ore home over time'}</h3>

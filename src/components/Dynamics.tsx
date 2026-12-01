@@ -194,3 +194,77 @@ export function ActivityTimeline<K extends string>({
     </div>
   );
 }
+
+/**
+ * Workers switching task (All Hands): how many were hauling and how many digging, moment by moment, whatever
+ * each was doing within its task. Shaded where the road was shut, over the bands; a dashed line at each rockfall, marked where
+ * it closed the road.
+ */
+export function RoleTimeline({ sim }: { sim: Sim }) {
+  const haul = sim.trace.haulerSeries;
+  const dig = sim.trace.diggerSeries;
+  const n = Math.min(haul.length, dig.length);
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const sum = (r: Record<string, number> | undefined) => (r ? Object.values(r).reduce((a, b) => a + b, 0) : 0);
+  const rows = Array.from({ length: n }, (_, k) => ({ dig: sum(dig[k]), haul: sum(haul[k]) }));
+  const count = Math.max(1, ...rows.map((r) => r.dig + r.haul));
+  const H = 150;
+  const y = (v: number) => H - PAD.b - (v / count) * (H - PAD.t - PAD.b);
+  const pts = (lo: (k: number) => number, hi: (k: number) => number) => {
+    const top = rows.map((_, k) => `${x(tickOf(sim, k)).toFixed(1)},${y(hi(k)).toFixed(1)}`);
+    const bottom = rows.map((_, k) => `${x(tickOf(sim, k)).toFixed(1)},${y(lo(k)).toFixed(1)}`).reverse();
+    return [...top, ...bottom].join(' ');
+  };
+  // Stretches with the road shut, from the route samples.
+  const open = sim.level.route?.open ?? Infinity;
+  const shut: [number, number][] = [];
+  // Laid out as the ore chart's road strip lays it out, so the two line up.
+  for (let k = 0; k < sim.trace.route.length; k++) {
+    if (sim.trace.route[k] <= open) continue;
+    const t0 = k * TRACE_EVERY;
+    const t1 = Math.min((k + 1) * TRACE_EVERY, sim.tick);
+    const last = shut[shut.length - 1];
+    if (last && last[1] === t0) last[1] = t1;
+    else shut.push([t0, t1]);
+  }
+  const falls = sim.falls.filter((f) => f.t <= sim.tick);
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  const shutAt = (t: number) => shut.some(([a, b]) => t >= a && t < b);
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`How many of the ${count} workers were hauling and how many digging, over the run`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, count]} y={y} />
+        <polygon className="band s2" points={pts(() => 0, (k) => rows[k].dig)} />
+        <polygon className="band s3" points={pts((k) => rows[k].dig, (k) => rows[k].dig + rows[k].haul)} />
+        {/* Over the bands: every worker is hauling or digging, so they fill the chart. */}
+        {shut.map(([a, b]) => (
+          <rect key={a} className="shut-span" x={x(a)} y={PAD.t} width={Math.max(1, x(b) - x(a))} height={H - PAD.t - PAD.b} />
+        ))}
+        {falls.map((f) => (
+          <g key={f.t}>
+            <line className="phase-mark" x1={x(f.t)} x2={x(f.t)} y1={PAD.t} y2={H - PAD.b} />
+            {f.closes && <text className="axis" x={x(f.t) + 3} y={PAD.t + 9}>road shut</text>}
+          </g>
+        ))}
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        <li><i className="s3" /> hauling</li>
+        <li><i className="s2" /> digging</li>
+        <li><i className="shut-key" /> road shut</li>
+        <li><i className="fall-key" /> rockfall</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? (
+          <>
+            <b>{clock(ht)}</b>
+            <span> · {rows[hover].haul} hauling · {rows[hover].dig} digging{shutAt(ht) ? ' · road shut' : ''}</span>
+          </>
+        ) : (
+          <span>Every worker is either hauling or digging, whatever it is doing within that task. Watch the digging rise after each fall that shuts the road, and fall away once it opens. Hover to read it.</span>
+        )}
+      </div>
+    </div>
+  );
+}

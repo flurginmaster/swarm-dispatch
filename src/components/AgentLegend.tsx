@@ -111,6 +111,8 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       { icon: <Icon><rect x="3" y="3" width="10" height="10" fill="var(--rubble)" /></Icon>, label: 'Rubble (block size: how much)' },
       { icon: <Icon><rect x="1" y="1" width="14" height="14" fill="var(--line)" /></Icon>, label: 'Path worn by haulers' },
     );
+  if (sim.level.groundOre)
+    map.push({ icon: <Icon><rect x="6" y="6" width="4" height="4" fill="var(--ore)" /></Icon>, label: 'Ore a worker set down to dig, until someone picks it up' });
   if (sim.level.board)
     map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeDasharray="3 2" /></Icon>, label: 'Live link reach (Common Picture)' });
 

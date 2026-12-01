@@ -33,12 +33,43 @@ Rubble it can get past does not count. A task left undone presses harder the lon
 
 **Switching.** A worker starts digging once its urge passes its threshold. Once a way opens, the urge fades, and when it has fallen the gap below the threshold the worker goes back to hauling. A small gap sends it back soon after a way opens; a large one keeps it digging longer. It always finishes what it is doing first:
 - an empty worker switches at once;
-- a loaded worker keeps hauling unless it is cut off from home, in which case it digs and keeps the ore;
+- a loaded worker keeps hauling unless it is cut off from home, in which case it sets its ore down where it stands and digs (see "Ore on the ground" below);
 - a digger empties its load before going back.
 
 **Going to the blockage.** A cut-off worker walks the way it would go if the rubble were not there, home if it carries ore and otherwise toward the nearest ore it knows of, until the rubble stops it. It knows that way from the hard rock of the canyon. There it waits, and sees what is in the way, until its urge carries it into digging.
 
 While digging, a worker moves and sees like a digger and follows the Clear out drop rule. On the map it is a tan square. It keeps its label, W and a number, whichever task it is on.
+
+## Ore on the ground
+
+Ore is a physical thing on this mission (`Level.groundOre`). A worker does not dig with a load in hand:
+- **Setting down.** A loaded worker about to dig sets its ore down on the cell where it stands, and remembers where (`Agent.stash`). Until it hauls again it judges whether it is cut off by its way home, as if still carrying the ore, since it still means to take it there.
+- **Fetching.** When it goes back to hauling it heads for that ore, unless it has since seen it gone. Ore it sees on its way comes first (`HAUL.sight`). If its ore is gone and it sees none, it goes to a deposit as usual.
+- **Other workers.** A worker picks up ore lying on the ground when it sees it on its way. It never plans a trip to a pile it only remembers: piles are a load or two, and most were gone by the time anyone came back for them.
+- **Rubble.** Ore on the ground is ordinary ground, walked over. Diggers drop no rubble on it, and cave-ins skip it. A rockfall about to land on it pushes it to the nearest open cell outside the fall.
+- **Radio.** Ore on the ground is never radioed; workers learn of it only by seeing it.
+
+Haulers carry 1 ore, so a set-down load is a single ore.
+
+**What it costs** (40 seeds, at the defaults, against the same rules with workers keeping their ore in hand; measured with the earlier rockfalls, 5 or 6 a run, and a quota of 125):
+
+| | Ore in hand (before) | Ore set down |
+| --- | --- | --- |
+| Radio: runs reaching 125 | 24 of 40 | 21 of 40 |
+| Radio: average ore | 117.8 | 117.6 |
+| Silent: runs reaching 125 | 8 of 40 | 11 of 40 |
+| Silent: average ore | 100.7 | 100.5 |
+| Lesson check (shown / against / even) | 32 / 1 / 7 | 32 / 1 / 7 |
+| Own seed, radio against silent | 116 against 84 | 110 against 105 (about even) |
+| Ore set down a run, and picked back up | none | 34.5, 33.7 |
+
+Both columns include the reach rule for working diggers (below). Over many seeds, setting ore down costs almost nothing; on the mission's own seed it narrows radio's lead until the check calls it even.
+
+**Which way a digger with ore set down goes.** With no rubble in sight, a cut-off worker walks toward the blockage the way it would go if the rubble were not there. One that has set its ore down goes the way home, as if still carrying it. At first it went toward the nearest ore, as an empty worker does: on the far side that led it away from the blockage and into an ore field, where it saw no rubble and wandered. Diggers spent 7% of their time in the ore fields that way, and the fleet brought home about 5 ore less a run.
+
+**Reach.** A worker digging because it is cut off works only rubble it can walk up to on its own map. Rubble it sees across the blockage is on the far side, where it cannot go. Without this a thin patch on the far side pulled it back and forth: it turned toward it, lost sight of it, took up the near rubble again, and saw the far patch again. A pile with ore beside it showed this most, since rubble never lands on the ore and the gap lets a worker see through. Shifting Ground's diggers are not workers, and can often reach far rubble the long way round, so the rule is not theirs (applied to them, the road was open 83% of the last third instead of 97%).
+
+Tried and dropped: haulers taking ore off the ground to fill up a part load (they carry only 1), and walking to remembered piles (83% of those walks found the ore gone).
 
 ## The mission
 
@@ -46,27 +77,42 @@ While digging, a worker moves and sees like a digger and follows the Clear out d
 
 **Rubble.** Background cave-ins come at 1 a minute. On top of those, every run draws its own rockfalls (`drawFalls` in `src/sim/sim.ts`, set by `rockfalls` in the level):
 
-- **When.** The first comes down between 0:15 and 0:50. After that, one every 55 to 100 s, until a minute before the end: about 5 or 6 a run.
-- **Whether it closes the road.** The first does 85% of the time, each later one 60% of the time. One that does not leaves a gap two rows wide, at a random place across the road.
-- **Where.** Anywhere along the canyon except across the necks of the spoil chambers (x 29 to 33), where a fall would leave a way round. Each fall is a group of cells: a core two or three columns wide in every row, with perhaps one more cell either side in each row, so no two look alike. 10 units of rubble a cell.
+- **Two big falls close the road** (`closures`): one between 0:20 and 0:55, the other between 4:40 and 5:20. Each fills every row, 5 columns deep with straight edges: 35 cells, 350 units of rubble.
+- **Smaller falls never quite close it.** The first comes down between 0:35 and 1:10, then one every 55 to 100 s until a minute before the end: about 5 a run. Each is 2 columns deep, with perhaps one more cell either side in each row, and leaves a gap two rows wide at a random place across the road. Nobody clears these, since they cut nobody off, so their rubble stays; one landing beside an old one, with its gap in other rows, would close the road between them. So a smaller fall that would close the road lands, the same shape, at the nearest place along the canyon where a way stays open, and a background cave-in that would close it does not come down (`closesRoad` in `src/sim/sim.ts`). Without this the road shut 55 times in 40 runs with no big fall, for about 50 s each.
+- **Where.** Anywhere along the canyon except across the necks of the spoil chambers (x 29 to 33), where a fall would leave a way round. 10 units of rubble a cell.
 
 The game starts every run of this mission, and of Shifting Ground, on new dice, so the rubble never falls the same way twice. Tests and studies still name their seeds.
 
-Over 40 seeds, the first fall closed the road inside the first minute in 32, and the road closed again 2 or more times later in most runs.
+Over 40 seeds each big fall shut the road for about a minute and a half (93 s on average with radio, 100 s silent). The first worker turned to digging 6 to 8 s after each, and at the peak the whole crew of 18 was digging. On radio the last went back to hauling about 2 s after the road reopened, silent about 10 s. The road was open 59% of the run, and shut only after the big falls.
 
-Until this change, three rockfalls were scripted: a gap at 1:00, the only closure at 3:20, and a gap at 5:40, the same every run. The study tables below are from those runs, at a quota of 160.
+Why two: before, 5 or 6 falls a run came down, about 60% of them closing the road, each up to 5 cells deep with ragged edges. The crew spent so much of the run digging that its turn to digging and back was hard to see. With two big closures it shows twice, clearly, on the report's chart of haulers and diggers. Four columns deep was tried too: the road reopened sooner (81 s on radio, 84 s silent) and the fleet brought home about 10 ore more, but radio's edge narrowed: the lesson check came out 30, 6 and 4, against 33, 1 and 6 at 5 deep, and the mission's own seed came out even.
+
+Before that, three rockfalls were scripted: a gap at 1:00, the only closure at 3:20, and a gap at 5:40, the same every run. The older study tables below are from those runs.
 
 Agents under a rockfall scramble clear to the nearest open cell outside it before it lands. A digger walled in by rubble drops its load at once, onto the fullest cell beside it that has room and never back where it took it from. This rule is shared with Shifting Ground.
 
-**The fleet.** There are 18 slots, all workers, with or without radio. The quota is 125 ore in 8 minutes. It was 160 when the road closed once a run; with closures from the first minute on, the defaults reach 125 in about half of runs.
+**The fleet.** There are 18 slots, all workers, with or without radio. The mission is an experiment, with no quota: it runs the full 8 minutes and reports the ore home. A quota only stood for how quickly the crew turns to digging and back, which depends as much on where the rocks fall, and a run that showed the lesson was reported as lost for falling 2 ore short. It was 125 ore, and 160 when the road closed once a run.
+
+**The report.** A chart shows how many workers were hauling and how many digging over the run, whatever each was doing within its task, with the times the road was shut shaded and each rockfall marked (`RoleTimeline` in `src/components/Dynamics.tsx`). The suggestions at the end say how the crew answered each big fall: how soon the first worker dug, when the road reopened, and when the last went back to hauling (`closureResponses` in `src/sim/sim.ts`).
 
 **Defaults.** Radio, range 8, threshold 80, spread 50%, gap 30%.
 
 ## What the study found
 
-### With rockfalls drawn each run
+### With two big falls
 
-40 seeds (`studies/missions.study.ts`), with map snapshots on the radio and old rubble doubted:
+40 seeds, at the defaults, the whole 8 minutes:
+
+| Comm | Ore home | Road open | Switches |
+| --- | --- | --- | --- |
+| Radio (defaults) | 138.8 | 59% | 82 |
+| Silent | 117.4 | | |
+
+The run report's check (ore home, within 5 counts as even) finds radio ahead in 33 of 40 pairs, behind in 1, and too close to call in 6. On the mission's own seed radio brings home 142 and silent 112. Radio makes the crew turn to digging only a little sooner (6 s after a big fall against 8 s), and the road reopens about 7 s sooner. It shows most in the turn back: on radio the last digger is hauling again about 2 s after the road opens, silent about 10 s, since news of the way through reaches diggers before they find it themselves.
+
+### With rockfalls drawn each run (before)
+
+5 or 6 falls a run, about 60% of them closing the road, and a quota of 125. 40 seeds (`studies/missions.study.ts`), with map snapshots on the radio and old rubble doubted:
 
 | Comm | Runs reaching 125 | Average win | Ore |
 | --- | --- | --- | --- |

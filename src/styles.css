@@ -244,6 +244,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .road-open { fill: var(--s3); }
 .road-closed { fill: var(--line); }
 .road-key { background: var(--line); }
+.chart .shut-span { fill: var(--ink); opacity: 0.22; pointer-events: none; }
+.shut-key { background: var(--ink); opacity: 0.35; }
+.fall-key { width: 0 !important; border-left: 1px dashed var(--mute); }
 .road .legend-row { margin-top: 4px; }
 .question { font-size: 15px; color: var(--ink); margin: 0 0 6px; }
 /* What the mission teaches: the idea, then the claim checked against this run. */

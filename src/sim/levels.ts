@@ -307,32 +307,43 @@ export const LEVELS: Level[] = [
     complexity: {
       rank: 5,
       profile: {
-        environment: { level: 3, note: 'Rockfalls close the only road early and again and again, never the same way twice.' },
+        environment: { level: 3, note: 'Two big rockfalls close the only road, one early and one late, with smaller falls between that never quite close it.' },
         agents: { level: 3, note: 'Every worker hauls or digs, and switches by its own threshold.' },
         purpose: { level: 3, note: 'Ore home, but only while enough hands keep the road clear.' },
         connectivity: { level: 3, note: 'Each worker knows only what it has seen, or what those near it say on the radio.' },
         time: { level: 3, note: 'The urge to dig builds and fades, so the crew lags the road.' },
       },
     },
-    goal: 'Deliver 125 ore through a canyon where rockfalls keep coming down. Every worker hauls ore and can also dig.',
-    brief: 'Nobody assigns jobs, and digging is a last resort. A worker that finds itself cut off grows an urge to dig, the longer the stronger; once it passes that worker\'s own threshold it digs, and once a way opens it hauls again. Each knows only what it has seen, or heard on the radio from those near it. The first rockfall most likely closes the road inside the first minute, and more follow every minute or two, most of them closing it again. Where and when they fall is different every run.',
-    // 125, not 160: rockfalls close the road far more often now. See docs/task-switching.md.
-    quota: 125,
+    goal: 'An experiment, with no quota. Rockfalls close the only road to the ore twice. Every worker hauls ore and can also dig: watch how the crew turns to digging, and back.',
+    brief: 'Nobody assigns jobs, and digging is a last resort. A worker that finds itself cut off grows an urge to dig, the longer the stronger; once it passes that worker\'s own threshold it digs, and once a way opens it hauls again. Each knows only what it has seen, or heard on the radio from those near it. A big rockfall closes the road inside the first minute, and another about five minutes in. Smaller falls come down between, each leaving a way through. Where and when they fall is different every run.',
+    // No quota: how much ore comes home only stands for how quickly the crew turns to digging and back.
+    quota: 0,
+    experiment: {
+      question: 'With nobody assigning jobs, how quickly does a crew turn to digging when the road closes, and back to hauling once it opens?',
+      look: [
+        'The chart of haulers and diggers over time: how long after each big fall the digging starts, how far it rises, and how soon it falls away.',
+        'Run it silent: each worker then finds the road closed, and open again, only by walking up to it.',
+        'Move the threshold and the gap: a low threshold answers sooner, and a wide gap keeps workers digging after the road opens.',
+      ],
+    },
     time: 480,
     budget: 18,
     size: 'medium',
     roles: ['hauler'],
     switching: true,
+    // A worker sets its load down to dig, and fetches it later. See docs/task-switching.md.
+    groundOre: true,
     surveyed: true,
     // Radio here is workers talking to whoever is near, not a network to pay for.
     radioCost: 0,
     faults: [[21, 18, 42, 24]],
     caveIn: 30,
     route: { x: 57, y: 21, open: 60 },
-    // Each run draws its own rockfalls: the first inside the first minute, most likely closing the road,
-    // then one every minute or two, more often closing it than not. None lands across the necks of the
-    // spoil chambers (x 29 to 33), where a way round would be left. See docs/task-switching.md.
-    rockfalls: { spans: [[23, 28], [34, 41]], rows: [18, 24], first: [15, 50], every: [55, 100], closeFirst: 0.85, close: 0.6, units: 10 },
+    // Each run draws its own rockfalls: two big ones, 5 columns deep, that close the road, one inside the first
+    // minute and one about five minutes in; and smaller ones, 2 columns deep with ragged edges, every minute or
+    // two, each leaving a gap two rows wide. None lands across the necks of the spoil chambers (x 29 to 33),
+    // where a way round would be left. See docs/task-switching.md.
+    rockfalls: { spans: [[23, 28], [34, 41]], rows: [18, 24], first: [35, 70], every: [55, 100], closeFirst: 0, close: 0, width: [2, 2], units: 10, closures: { at: [[20, 55], [280, 320]], width: 5 } },
     fixed: { hops: 0, memory: 60, curiosity: 0.1, drop: 'clear', avoidPaths: true },
     // Digging is a last resort: a high threshold, and a small gap so a way opening sends workers back
     // to hauling soon. Radio reaches only those nearby. See docs/task-switching.md.
