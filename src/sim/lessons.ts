@@ -71,6 +71,14 @@ const SHARE: Measure = {
   tol: 0.03,
   show: (s) => `${pct(shareOfField(s))} of the field (${player(s).delivered} of ${s.fleets.reduce((n, f) => n + f.delivered, 0)} ore)`,
 };
+/** Ore home by the end of a run with no quota. Within 5 ore counts as even. */
+const ORE: Measure = {
+  name: 'ore home',
+  of: (s) => player(s).delivered,
+  higher: true,
+  tol: 5,
+  show: (s) => `${player(s).delivered} ore home`,
+};
 const RESULT: Measure = {
   name: 'how the run ended',
   of: progress,
@@ -184,13 +192,13 @@ export const LESSONS: Record<string, Lesson> = {
     concept: 'Task switching',
     idea:
       'Nobody assigns jobs, and digging is a last resort: a worker digs only once it has been cut off long enough for its urge to pass its own threshold, and goes back to hauling once a way opens. Each knows only what it has seen, so a worker finds the road blocked by walking up to it. On the radio, workers tell whoever is near what they have just seen change, so the news of a blockage, and of a way through again, reaches others sooner.',
-    claim: 'Workers that tell those nearby what they have just seen bring the ore home sooner than workers who each find out by walking up to it.',
+    claim: 'Workers that tell those nearby what they have just seen bring more ore home than workers who each find out by walking up to it.',
     other: (c) =>
       c.comm === 'radio'
         ? { label: 'each worker finding out for itself (silent)', patch: { comm: 'silent' }, mineBetter: true }
         : { label: 'workers telling those nearby on the radio', patch: { comm: 'radio' }, mineBetter: false },
-    measure: RESULT,
-    caveat: 'On this map the canyon is the only road, and every worker walks it all the time, so each blockage found for yourself costs only seconds. It is the many closures in a run that add those seconds up.',
+    measure: ORE,
+    caveat: 'On this map the canyon is the only road, and every worker walks it all the time, so each blockage found for yourself costs only seconds, and where the falls land can matter more.',
   },
   'common-picture': {
     concept: 'Shared situational awareness',

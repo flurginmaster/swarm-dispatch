@@ -607,12 +607,13 @@ describe('Stigmergy', () => {
     expect(ignored.reduce((n, s) => n + s.trace.onPath, 0)).toBeGreaterThan(0);
   }, 60_000);
 
-  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only it, Two Fleets and Contested Ground are experiments', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Two Fleets and Contested Ground are experiments', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
       expect(s.hasRubble).toBe(level.id === 'all-hands');
       // Two Fleets has no quota until competition missions score by share (see docs/competing-fleets-plan.md).
-      if (level.id !== 'two-fleets' && level.id !== 'contested-ground') expect(level.experiment).toBeUndefined();
+      // All Hands has no quota: the ore home only stands for how quickly the crew turns to digging and back.
+      if (level.id !== 'two-fleets' && level.id !== 'contested-ground' && level.id !== 'all-hands') expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
@@ -655,16 +656,33 @@ describe('Task switching', () => {
     return { gap: mean(gap), closed: mean(closed) };
   };
 
-  it('rockfalls differ from run to run; the first most often closes the road inside the first minute, and more follow', () => {
+  it('rockfalls differ from run to run: two close the road, 5 deep, one inside the first minute and one about five minutes in, and smaller ones between leave a gap', () => {
     const runs = SEEDS.map((seed) => createSim(LEVELS[i], withDefaults(LEVELS[i]), seed).falls);
     expect(new Set(runs.map((f) => f.map((x) => `${x.t}:${x.x0}`).join())).size).toBe(runs.length);
-    const early = runs.filter((f) => f[0].closes && f[0].t <= 60 * TPS).length;
-    expect(early).toBeGreaterThanOrEqual(runs.length * 0.6);
-    for (const f of runs) expect(f.length).toBeGreaterThanOrEqual(4);
-    // Later falls close the road too, most runs more than once.
-    const later = runs.map((f) => f.slice(1).filter((x) => x.closes).length);
-    expect(later.filter((n) => n >= 2).length).toBeGreaterThanOrEqual(runs.length * 0.7);
+    for (const f of runs) {
+      const big = f.filter((x) => x.closes);
+      expect(big.length).toBe(2);
+      expect(big[0].t).toBeLessThanOrEqual(60 * TPS);
+      expect(big[1].t).toBeGreaterThanOrEqual(270 * TPS);
+      expect(big[1].t).toBeLessThanOrEqual(330 * TPS);
+      for (const x of big) expect(x.x1 - x.x0 + 1).toBe(5);
+      expect(f.length - big.length).toBeGreaterThanOrEqual(3);
+      // In time order.
+      for (let k = 1; k < f.length; k++) expect(f[k].t).toBeGreaterThanOrEqual(f[k - 1].t);
+    }
   });
+
+  it('only the big falls shut the road: smaller falls and cave-ins always leave a way through', () => {
+    for (const seed of SEEDS.slice(0, 6)) {
+      const s = play(i, {}, seed);
+      const open = s.level.route!.open;
+      const big = s.falls.filter((f) => f.closes).map((f) => f.t);
+      const r = s.trace.route;
+      for (let k = 1; k < r.length; k++)
+        if (r[k] > open && r[k - 1] <= open)
+          expect(big.some((t) => k * TRACE_EVERY >= t && k * TRACE_EVERY - t < 10 * TPS), `seed ${seed}, shut at ${(k * TRACE_EVERY) / TPS} s`).toBe(true);
+    }
+  }, 60_000);
 
   it('a rockfall that closes the road leaves no way through, and one that does not leaves a gap', () => {
     const level = LEVELS[i];

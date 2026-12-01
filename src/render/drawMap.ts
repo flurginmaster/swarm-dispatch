@@ -254,7 +254,7 @@ export function drawMap(
     if (!shown) continue;
     const px = (d.x + 0.5) * c;
     const py = (d.y + 0.5) * c;
-    // Ore a guard knocked loose: just the ore lying there, no ring or label, gone once picked up.
+    // Ore on the ground (knocked loose by a guard, or set down by a worker to dig): just the ore lying there, no ring or label, gone once picked up.
     if (d.dropped) {
       if (d.amt <= 0) continue;
       const dot = Math.max(2, c * 0.34);

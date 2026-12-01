@@ -213,7 +213,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       moved: 0, fresh: 0, cleared: 0, newPiles: 0, digging: { search: 0, dig: 0, carry: 0, wait: 0 },
       route: [], caveIns: 0, fell: 0, onPath: 0, drops: 0, carryDist: 0,
       fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
-      switches: 0, richOut: [], richGuards: [],
+      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0,
     },
     grid,
     rand,
@@ -249,6 +249,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     shownCount: 0,
     knockNoted: -Infinity,
     spilled: 0,
+    loose: new Map(),
     knocks: 0,
     shoves: 0,
     home: g.base,
@@ -345,7 +346,8 @@ function rebuildFree(s: Sim) {
   s.free.fill(0);
   for (const p of s.fleets.map((f) => f.base))
     for (let y = p.y - 1; y <= p.y + 1; y++) for (let x = p.x - 1; x <= p.x + 1; x++) s.free[s.grid.idx(x, y)] = 1;
-  for (const d of s.deposits)
+  // Ore a worker set down (All Hands) is ordinary ground: no sharing, and rubble is kept off it by rule instead.
+  for (const d of s.deposits.filter((d) => !groundPile(s, d)))
     for (let y = d.y - d.r - 1; y <= d.y + d.r + 1; y++)
       for (let x = d.x - d.r - 1; x <= d.x + d.r + 1; x++)
         if (s.grid.inBounds(x, y) && !s.rock[s.grid.idx(x, y)]) s.free[s.grid.idx(x, y)] = 1;
@@ -463,7 +465,7 @@ function spawn(s: Sim, f: Fleet, role: Role): Agent {
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
-    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s), synced: -1,
+    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s), synced: -1, stash: null,
     headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, aside: -1, fleet: f.id, rivals: new Map(),
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * f.rand() - 1);
@@ -716,13 +718,13 @@ function senseSites(s: Sim, a: Agent) {
     // For drawing: a rival's sightings are marked apart from the player's fleets'.
     if (rival) d.rivalSeen = true;
     else if (!d.seen) d.seen = true;
-    if (!a.fleet && s.trace.deposits[d.id - 1].seen < 0) {
+    if (!a.fleet && s.trace.deposits[d.id - 1].seen < 0 && !groundPile(s, d)) {
       const tr = s.trace.deposits[d.id - 1];
       tr.seen = s.tick;
       tr.seenBy = agentLabel(a);
       moment(s, 'found', `${agentLabel(a)} spotted ${d.amt0} ore at (${d.x},${d.y})`);
     }
-    if (has && a.role === 'hauler' && !a.fleet) markKnown(s, d, a.lead === 'trail' ? 'trail' : 'saw it');
+    if (has && a.role === 'hauler' && !a.fleet && !groundPile(s, d)) markKnown(s, d, a.lead === 'trail' ? 'trail' : 'saw it');
     const before = a.known.get(d);
     const rep: Report = { has, t: s.tick, first: true, hop: 0, walked: before?.walked };
     a.known.set(d, rep);
@@ -773,6 +775,8 @@ function senseSites(s: Sim, a: Agent) {
  * report is newer, and store how many times it has been passed on. Returns how many learned something new.
  */
 function broadcast(s: Sim, a: Agent, d: Deposit, rep: Report, hop: number): number {
+  // Ore a worker set down is learned by seeing it, never by radio.
+  if (groundPile(s, d)) return 0;
   const r2 = reach(s, a) ** 2;
   let reached = 0;
   for (const b of s.agents) {
@@ -1018,7 +1022,7 @@ function openDest(s: Sim, a: Agent): number {
   let best = -1;
   let bv = Infinity;
   for (const i of allOpen(s)) {
-    if (f[i] >= UNREACHED || f[i] < near || s.free[i] || s.wear[i] >= WORN) continue;
+    if (f[i] >= UNREACHED || f[i] < near || s.free[i] || s.wear[i] >= WORN || oreUnder(s, i)) continue;
     // A spoil heap with room left will do; it is walked to by the open ground beside it.
     if (s.rock[i] && (s.rubble[i] + a.load > capAt(s, a, i) || !exposed(s, i))) continue;
     const v = f[i] + 2 * Math.sqrt(around(s, a, i)) + roll(s, a) * 3;
@@ -1152,6 +1156,17 @@ function pickupGoal(s: Sim, a: Agent): number {
   for (const [p, n] of sizes)
     if (p !== skip && n > bestSize && (!sparse || hasWorth(s, a, p, worth))) [bestPile, bestSize] = [p, n];
   if (bestPile < 0) return -1;
+  // A worker digs because it is cut off, so rubble it sees across the blockage is on the far side, where it
+  // cannot go. It works only rubble it can walk up to on its own map. Without this, a thin patch on the far
+  // side pulls it back and forth: it turns toward it, loses sight of it, takes up the near rubble, sees it again.
+  const f = a.worker ? cellField(s, s.grid.idx(a.x, a.y), false).f : null;
+  const reach = (i: number) => {
+    if (!f) return true;
+    const x = i % s.grid.w;
+    const y = (i / s.grid.w) | 0;
+    for (const [dx, dy] of DIRS) if (s.grid.inBounds(x + dx, y + dy) && f[s.grid.idx(x + dx, y + dy)] < UNREACHED) return true;
+    return false;
+  };
   let best = -1;
   let bd = Infinity;
   for (const [dx, dy] of visionOffsets(vision(a))) {
@@ -1159,7 +1174,7 @@ function pickupGoal(s: Sim, a: Agent): number {
     const y = a.y + dy;
     if (!s.grid.inBounds(x, y)) continue;
     const i = s.grid.idx(x, y);
-    if (s.rock[i] !== 2 || pile[i] !== bestPile || !exposed(s, i) || !worth(i)) continue;
+    if (s.rock[i] !== 2 || pile[i] !== bestPile || !exposed(s, i) || !worth(i) || !reach(i)) continue;
     const d = (DIG.pick === 'thin' ? s.rubble[i] * 4 : 0) + dx * dx + dy * dy + roll(s, a) * 0.5;
     if (d < bd) [best, bd] = [i, d];
   }
@@ -1180,7 +1195,7 @@ function dropOk(s: Sim, a: Agent, i: number, sizes: Map<number, number>): number
   const x = i % grid.w;
   const y = (i / grid.w) | 0;
   // Only ground it has seen for itself.
-  if (!mind(s).seen[i] || s.free[i] || s.occ[i] || rock[i] === 1) return -1;
+  if (!mind(s).seen[i] || s.free[i] || s.occ[i] || rock[i] === 1 || oreUnder(s, i)) return -1;
   // Ground worn into a path by haulers is where the work goes on, so keep it clear.
   if (cfgOf(s, a).avoidPaths && s.wear[i] >= WORN) return -1;
   if (a.from >= 0 && Math.hypot(x - (a.from % grid.w), y - ((a.from / grid.w) | 0)) < DIG.dropMin) return -1;
@@ -1416,7 +1431,7 @@ function dumpLoad(s: Sim, a: Agent) {
       if (!s.grid.inBounds(a.x + dx, a.y + dy)) continue;
       const k = s.grid.idx(a.x + dx, a.y + dy);
       // Carried twice too long, or walled in on what is the road anyway, a worn path will do too.
-      if (s.rock[k] === 1 || s.occ[k] || s.free[k] || (cfgOf(s, a).avoidPaths && !stuck && !walled && s.wear[k] >= WORN) || (s.rock[k] === 2 && s.rubble[k] + a.load > DIG.cellCap)) continue;
+      if (s.rock[k] === 1 || s.occ[k] || s.free[k] || oreUnder(s, k) || (cfgOf(s, a).avoidPaths && !stuck && !walled && s.wear[k] >= WORN) || (s.rock[k] === 2 && s.rubble[k] + a.load > DIG.cellCap)) continue;
       // Walled in, it piles the load on the fullest cell with room, so the thin ones open into a way out.
       const back = Number(k === a.from) - Number(best === a.from);
       const fuller = walled ? s.rubble[k] > s.rubble[best] : s.rubble[k] < s.rubble[best];
@@ -1445,7 +1460,7 @@ function dropSome(s: Sim, a: Agent) {
   for (const [dx, dy] of DIRS) {
     if (!s.grid.inBounds(a.x + dx, a.y + dy)) continue;
     const k = s.grid.idx(a.x + dx, a.y + dy);
-    if (s.rock[k] === 1 || s.occ[k] || s.free[k]) continue;
+    if (s.rock[k] === 1 || s.occ[k] || s.free[k] || oreUnder(s, k)) continue;
     const r = capAt(s, a, k) - s.rubble[k];
     if (r > room) [best, room] = [k, r];
   }
@@ -1521,14 +1536,26 @@ function drawFalls(level: Level, seed: number): Rockfall[] {
   const out: Rockfall[] = [];
   // Falls stop a minute before the end, so the last one is not one nobody has time to answer.
   const last = (level.time - 60) * TPS;
-  for (let t = Math.round(between(spec.first) * TPS); t <= last; t += Math.round(between(spec.every) * TPS)) {
+  const [w0, w1] = spec.width ?? [2, 3];
+  for (let t = Math.round(between(spec.first) * TPS); t <= last && out.length < (spec.count ?? Infinity); t += Math.round(between(spec.every) * TPS)) {
     const closes = r() < (out.length ? spec.close : spec.closeFirst);
-    const w = 2 + ((r() * 2) | 0);
+    const w = w0 + ((r() * (w1 - w0 + 1)) | 0);
     const [sx0, sx1] = spec.spans[(r() * spec.spans.length) | 0];
     const x0 = sx0 + ((r() * (sx1 - sx0 - w + 2)) | 0);
     // A gap two rows wide, anywhere across the road.
     const gap0 = zy0 + ((r() * (zy1 - zy0)) | 0);
-    out.push({ t, x0, x1: x0 + w - 1, y0: zy0, y1: zy1, units: spec.units, closes, gap0, gap1: closes ? -1 : gap0 + 1 });
+    out.push({ t, x0, x1: x0 + w - 1, y0: zy0, y1: zy1, units: spec.units, closes, gap0, gap1: closes ? -1 : gap0 + 1, ragged: spec.ragged ?? true });
+  }
+  // The big falls, each closing the road, drawn after the others so those come out as they always have.
+  if (spec.closures) {
+    const w = spec.closures.width;
+    for (const win of spec.closures.at) {
+      const t = Math.round(between(win) * TPS);
+      const [sx0, sx1] = spec.spans[(r() * spec.spans.length) | 0];
+      const x0 = sx0 + ((r() * (sx1 - sx0 - w + 2)) | 0);
+      out.push({ t, x0, x1: x0 + w - 1, y0: zy0, y1: zy1, units: spec.units, closes: true, gap0: -1, gap1: -1, ragged: false });
+    }
+    out.sort((p, q) => p.t - q.t);
   }
   return out;
 }
@@ -1543,8 +1570,8 @@ function fallCells(s: Sim, f: Rockfall): number[] {
   const out: number[] = [];
   for (let y = f.y0; y <= f.y1; y++) {
     if (y >= f.gap0 && y <= f.gap1) continue;
-    const left = (r() * 2) | 0;
-    const right = (r() * 2) | 0;
+    const left = f.ragged ? (r() * 2) | 0 : 0;
+    const right = f.ragged ? (r() * 2) | 0 : 0;
     for (let x = f.x0 - left; x <= f.x1 + right; x++) if (s.grid.inBounds(x, y)) out.push(s.grid.idx(x, y));
   }
   return out;
@@ -1588,8 +1615,23 @@ function scramble(s: Sim, cells: Set<number>) {
  * leaving a gap. Agents under it scramble clear first; the cell of any that cannot is spared.
  */
 function rockfall(s: Sim, f: Rockfall) {
-  const cells = fallCells(s, f);
+  let cells = fallCells(s, f);
+  // A fall meant to leave a gap must leave one. Nobody clears such a fall, since it cuts nobody off, so its
+  // rubble stays; a later one landing beside it, with its gap in other rows, would close the road between
+  // them. Then it lands, the same shape, at the nearest place along the canyon where a way stays open.
+  // (While the road is already shut, by a big fall still being dug, it lands where it was drawn.)
+  if (!f.closes && s.level.route && s.level.rockfalls && closesRoad(s, cells) && !closesRoad(s, [])) {
+    const spans = s.level.rockfalls.spans;
+    const shifts: number[] = [];
+    for (const [a, b] of spans) for (let x0 = a; x0 + (f.x1 - f.x0) <= b; x0++) if (x0 !== f.x0) shifts.push(x0 - f.x0);
+    shifts.sort((p, q) => Math.abs(p) - Math.abs(q) || p - q);
+    const fit = shifts.find((dx) => !closesRoad(s, cells.map((i) => i + dx)));
+    if (fit === undefined) return;
+    cells = cells.map((i) => i + fit);
+    f = { ...f, x0: f.x0 + fit, x1: f.x1 + fit };
+  }
   scramble(s, new Set(cells));
+  if (s.level.groundOre) shovePiles(s, new Set(cells));
   let units = 0;
   for (const i of cells) {
     if (!fallable(s, i % s.grid.w, (i / s.grid.w) | 0)) continue;
@@ -1606,6 +1648,17 @@ function rockfall(s: Sim, f: Rockfall) {
   note(s, 'SYS', 'A rockfall in the canyon. Nobody is told; workers find out when they come to it.', 'w');
 }
 
+/** Whether rubble on these cells, with what already lies there, would leave no short way through (`Level.route`). */
+function closesRoad(s: Sim, cells: number[]): boolean {
+  const r = s.level.route!;
+  const rock = new Uint8Array(s.grid.size);
+  for (let i = 0; i < rock.length; i++) rock[i] = s.rock[i] ? 1 : 0;
+  // Agents standing there scramble clear before it lands, so their cells fill too.
+  for (const i of cells) if (s.grid.inBounds(i % s.grid.w, (i / s.grid.w) | 0) && !s.rock[i] && !s.free[i]) rock[i] = 1;
+  const base = player(s).base;
+  return s.grid.bfs(rock, r.x, r.y)[s.grid.idx(base.x, base.y)] > r.open;
+}
+
 /**
  * The ground gives way somewhere in a fault zone: a small heap of rubble drops onto open ground,
  * never onto an agent, the base or a deposit. Nobody is told; diggers find it when they see it.
@@ -1614,26 +1667,32 @@ function caveIn(s: Sim) {
   const faults = s.level.faults!;
   const r = s.caveRand;
   const [x0, y0, x1, y1] = faults[(r() * faults.length) | 0];
-  const open = (x: number, y: number) => fallable(s, x, y);
+  const open = (x: number, y: number) => fallable(s, x, y) && !oreUnder(s, s.grid.idx(x, y));
   const cx = x0 + ((r() * (x1 - x0 + 1)) | 0);
   const cy = y0 + ((r() * (y1 - y0 + 1)) | 0);
   if (!open(cx, cy)) return;
   let left = s.level.caveIn ?? 40;
+  // Where it lands, worked out before any of it does.
+  const heap = new Map<number, number>();
   const cells: [number, number][] = [[cx, cy]];
   while (left > 0 && cells.length) {
     const [x, y] = cells.shift()!;
-    if (!open(x, y)) continue;
-    const i = s.grid.idx(x, y);
+    if (!open(x, y) || heap.has(s.grid.idx(x, y))) continue;
     const n = Math.min(left, DIG.caveCell);
-    s.rock[i] = 2;
-    s.rubble[i] = n;
+    heap.set(s.grid.idx(x, y), n);
     left -= n;
-    s.trace.fell += n;
-    // A cave-in can spill past the edge of its zone; only what lands inside flows into the zone's stock.
-    if (faultMask(s)[i]) s.trace.fellIn += n;
     // Spread to a random neighbour next.
     const [dx, dy] = DIRS[(r() * 8) | 0];
     cells.push([x + dx, y + dy], [x - dx, y - dy]);
+  }
+  // Where rockfalls close the road on purpose (All Hands), a cave-in never closes it too: it does not come down.
+  if (s.level.rockfalls && s.level.route && closesRoad(s, [...heap.keys()]) && !closesRoad(s, [])) return;
+  for (const [i, n] of heap) {
+    s.rock[i] = 2;
+    s.rubble[i] = n;
+    s.trace.fell += n;
+    // A cave-in can spill past the edge of its zone; only what lands inside flows into the zone's stock.
+    if (faultMask(s)[i]) s.trace.fellIn += n;
   }
   s.pileV++;
   s.terrainV++;
@@ -2022,14 +2081,67 @@ function guardPost(s: Sim, a: Agent): Deposit | null {
 }
 
 /** Ore knocked out of a hauler lies where it fell, as a small pile anyone may pick up. */
-function dropOre(s: Sim, x: number, y: number, amt: number) {
+function dropOre(s: Sim, x: number, y: number, amt: number): Deposit {
   const pile = s.deposits.find((d) => d.dropped && d.x === x && d.y === y && d.amt > 0);
   if (pile) {
     pile.amt += amt;
     pile.amt0 += amt;
-    return;
+    return pile;
   }
   addDeposit(s, { x, y, r: 0, amt, dropped: true });
+  const d = s.deposits[s.deposits.length - 1];
+  s.loose.set(s.grid.idx(x, y), d);
+  return d;
+}
+
+/** Ore a worker set down on All Hands (`Level.groundOre`): ordinary ground, kept clear of rubble, learned only by sight. */
+const groundPile = (s: Sim, d: Deposit) => !!d.dropped && !!s.level.groundOre;
+/** Whether ore lies on this cell, on a mission where ore on the ground keeps rubble off it. */
+const oreUnder = (s: Sim, i: number) => !!s.level.groundOre && s.loose.has(i);
+
+/** All Hands: a worker about to dig sets its load down where it stands, and remembers where, to fetch it later. */
+function setDown(s: Sim, a: Agent) {
+  const p = dropOre(s, a.x, a.y, a.carry);
+  p.origin ??= a.mem ?? undefined;
+  a.known.set(p, { has: true, t: s.tick, first: true, hop: 0 });
+  s.trace.setDown += a.carry;
+  a.stash = p;
+  a.carry = 0;
+}
+
+/**
+ * A rockfall is about to land on ore lying on the ground: the ore is pushed to the nearest open cell outside
+ * it. It becomes a new pile there, so a worker that remembers the old one finds it gone when it looks, and
+ * learns of the new one only by seeing it.
+ */
+function shovePiles(s: Sim, cells: Set<number>) {
+  for (const [i, p] of [...s.loose]) {
+    if (!cells.has(i) || p.amt <= 0) continue;
+    const seen = new Set([i]);
+    const queue = [i];
+    let to = -1;
+    for (let h = 0; h < queue.length && to < 0; h++) {
+      const k = queue[h];
+      const x = k % s.grid.w;
+      const y = (k / s.grid.w) | 0;
+      if (!cells.has(k) && !s.rock[k] && !s.loose.has(k)) to = k;
+      for (const [dx, dy] of DIRS) {
+        if (!s.grid.canStep(s.rock, x, y, dx, dy)) continue;
+        const j = s.grid.idx(x + dx, y + dy);
+        if (!seen.has(j)) {
+          seen.add(j);
+          queue.push(j);
+        }
+      }
+    }
+    if (to < 0) continue;
+    const amt = p.amt;
+    p.amt = 0;
+    s.loose.delete(i);
+    s.trace.deposits[p.id - 1].emptied = s.tick;
+    const q = dropOre(s, to % s.grid.w, (to / s.grid.w) | 0, amt);
+    q.origin ??= p.origin;
+  }
 }
 
 /**
@@ -2426,6 +2538,8 @@ function chooseTarget(s: Sim, a: Agent) {
     if (radio) {
       let bv = Infinity;
       for (const [d, rep] of a.known) {
+        // Ore on the ground: a worker goes for its own set-down load, or for ore it sees on its way, never for a pile it only remembers.
+        if (groundPile(s, d)) continue;
         if (!rep.has) continue;
         const v = home[s.grid.idx(d.x, d.y)] + (shunned(s, a, d) ? RIVAL.detour : 0);
         if (v < bv && claimsHeard(s, a, d) < MAX_CLAIMS) {
@@ -2442,6 +2556,8 @@ function chooseTarget(s: Sim, a: Agent) {
       const opts: [Deposit, Report, number][] = [];
       let total = 0;
       for (const [d, rep] of a.known) {
+        // Ore on the ground: a worker goes for its own set-down load, or for ore it sees on its way, never for a pile it only remembers.
+        if (groundPile(s, d)) continue;
         const v = home[s.grid.idx(d.x, d.y)];
         if (!rep.has || v >= UNREACHED) continue;
         const w = (1 / Math.max(1, v + (shunned(s, a, d) ? RIVAL.detour : 0))) ** HAUL.pull;
@@ -2479,6 +2595,8 @@ function chooseTarget(s: Sim, a: Agent) {
     let alt: Deposit | null = null;
     let av = Infinity;
     for (const [d, rep] of a.known) {
+      // Ore on the ground: a worker goes for its own set-down load, or for ore it sees on its way, never for a pile it only remembers.
+      if (groundPile(s, d)) continue;
       const v = home[s.grid.idx(d.x, d.y)];
       if (rep.has && !shunned(s, a, d) && v < av) [alt, av] = [d, v];
     }
@@ -2572,15 +2690,18 @@ function actHauler(s: Sim, a: Agent) {
       const take = Math.min(loadLimit(s, a), d.amt);
       d.amt -= take;
       a.carry = take;
+      if (groundPile(s, d)) s.trace.pickedUp += take;
       if (!d.amt) {
         s.trace.deposits[d.id - 1].emptied = s.tick;
+        if (d.dropped) s.loose.delete(s.grid.idx(d.x, d.y));
         if (hasRival(s.level) && isRich(s.trace.deposits, s.trace.deposits[d.id - 1])) noteRichOut(s);
-        moment(s, 'emptied', `The deposit at (${d.x},${d.y}) ran out`);
+        if (!groundPile(s, d)) moment(s, 'emptied', `The deposit at (${d.x},${d.y}) ran out`);
         // A rival sends no news, so the log notes for the player when it mines a deposit out.
         if (fleetOf(s, a).opponent) note(s, 'RIVAL', `took the last ore at (${d.x},${d.y})`, 'r', a.fleet);
       }
       a.lead = null;
-      a.mem = d;
+      // Ore picked up off the ground counts as the deposit it was mined from, and that is where the hauler goes back to.
+      a.mem = d.origin ?? d;
       a.claim = null;
       a.target = null;
       a.state = 'return';
@@ -2702,9 +2823,12 @@ function rubbleInSight(s: Sim, a: Agent): { n: number; near: number } {
  */
 function cutOff(s: Sim, a: Agent): boolean {
   const here = s.grid.idx(a.x, a.y);
-  if (a.carry) return homeField(s).f[here] >= UNREACHED;
+  // A worker that set its load down to dig still means to take it home: it is cut off while home is.
+  if (a.carry || a.stash) return homeField(s).f[here] >= UNREACHED;
   let knows = false;
   for (const [d, rep] of a.known) {
+    // Ore on the ground: a worker goes for its own set-down load, or for ore it sees on its way, never for a pile it only remembers.
+    if (groundPile(s, d)) continue;
     if (!rep.has) continue;
     knows = true;
     if (siteField(s, d).f[here] < UNREACHED) return false;
@@ -2740,11 +2864,14 @@ function clearRoute(s: Sim, x: number, y: number): Int16Array {
  */
 function towardBlockage(s: Sim, a: Agent): boolean {
   let f: Int16Array | null = null;
-  if (a.carry) f = clearRoute(s, fleetOf(s, a).base.x, fleetOf(s, a).base.y);
+  // Ore set down to dig still means to go home, so it heads home too, not off to the ore field.
+  if (a.carry || a.stash) f = clearRoute(s, fleetOf(s, a).base.x, fleetOf(s, a).base.y);
   else {
     const here = s.grid.idx(a.x, a.y);
     let bv = Infinity;
     for (const [d, rep] of a.known) {
+      // Ore on the ground: a worker goes for its own set-down load, or for ore it sees on its way, never for a pile it only remembers.
+      if (groundPile(s, d)) continue;
       if (!rep.has) continue;
       const g = clearRoute(s, d.x, d.y);
       if (g[here] < bv) [bv, f] = [g[here], g];
@@ -2783,6 +2910,8 @@ function switchTask(s: Sim, a: Agent): boolean {
       a.cd = a.carry ? ROLES[a.role].loadedStride : ROLES[a.role].stride;
       return true;
     }
+    // Where ore is a physical thing, it does not dig with a load in hand: it sets the ore down first.
+    if (a.carry && s.level.groundOre) setDown(s, a);
     dropTarget(a);
     a.role = 'digger';
     a.state = 'forage';
@@ -2797,6 +2926,13 @@ function switchTask(s: Sim, a: Agent): boolean {
     a.role = FILLER;
     a.state = a.carry ? 'return' : 'seek';
     a.goal = a.work = -1;
+    // Back to the ore it set down, unless it has since seen it gone. Ore it sees on the way comes first (HAUL.sight).
+    const p = a.stash;
+    a.stash = null;
+    if (p && !a.carry && a.known.get(p)?.has) {
+      a.target = p;
+      a.lead = null;
+    }
   }
   s.trace.switches++;
   return false;
@@ -2949,6 +3085,7 @@ function fleetObservations(s: Sim): string[] {
 /** What an experiment run suggests trying next. Not hints toward a win: there is none. */
 function observations(s: Sim): string[] {
   if (s.fleets.length > 1) return fleetObservations(s);
+  if (s.level.switching) return switchObservations(s);
   const c = player(s).cfg;
   const tr = s.trace;
   const diggers = c.crew.digger ?? 0;
@@ -2967,6 +3104,60 @@ function observations(s: Sim): string[] {
   const again = tr.moved - tr.fresh;
   if (tr.moved && again > tr.moved * 0.3 && c.drop !== 'clear')
     out.push(`${pct(again / tr.moved)} of the rubble diggers picked up had been moved before. Try a different pile limit and watch how many piles form.`);
+  return out;
+}
+
+/**
+ * How the crew answered each rockfall that closed the road: when the first worker turned to digging, when
+ * the road reopened, and when the last went back to hauling. Times are seconds after the fall, -1 if it
+ * never happened before the run ended.
+ */
+export function closureResponses(s: Sim) {
+  const open = s.level.route?.open ?? Infinity;
+  const digging = (k: number) => {
+    const d = s.trace.diggerSeries[k];
+    return d ? d.search + d.dig + d.carry + d.wait : 0;
+  };
+  const n = s.trace.route.length;
+  const secs = (k: number, k0: number) => ((k - k0) * TRACE_EVERY) / TPS;
+  return s.falls
+    .filter((f) => f.closes && f.t <= s.tick)
+    .map((f) => {
+      const k0 = Math.ceil(f.t / TRACE_EVERY);
+      let dig = -1, reopen = -1, done = -1, peak = 0;
+      for (let k = k0; k < n; k++) {
+        if (dig < 0 && digging(k) > 0) dig = secs(k, k0);
+        if (reopen < 0 && k > k0 && s.trace.route[k] <= open) reopen = secs(k, k0);
+        if (reopen < 0) peak = Math.max(peak, digging(k));
+        if (reopen >= 0 && digging(k) === 0) { done = secs(k, k0); break; }
+      }
+      return { t: f.t, dig, reopen, done, peak };
+    });
+}
+
+/** All Hands: how the crew answered the big falls, and what to try next. */
+function switchObservations(s: Sim): string[] {
+  const c = player(s).cfg;
+  const at = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
+  const out: string[] = [];
+  const rs = closureResponses(s);
+  for (const r of rs)
+    out.push(
+      `The fall at ${at(r.t)} closed the road. ` +
+        (r.dig < 0 ? 'Nobody turned to digging.' : `The first worker turned to digging ${Math.round(r.dig)} s later, and up to ${r.peak} dug at once. `) +
+        (r.dig < 0 ? '' : r.reopen < 0 ? 'The road never reopened.' : r.done < 0 ? `The road reopened after ${Math.round(r.reopen)} s, and some were still digging at the end.` : `The road reopened after ${Math.round(r.reopen)} s, and the last digger went back to hauling ${Math.round(r.done - r.reopen)} s after that.`),
+    );
+  out.push(
+    c.comm === 'radio'
+      ? 'Run it silent and compare: when each worker finds the road closed only by walking up to it, how much later does the digging start?'
+      : 'Turn the radio on and compare: news of the closure, and of the way through, reaches workers before they walk up to it.',
+  );
+  const slow = rs.some((r) => r.dig > 20);
+  out.push(
+    slow
+      ? `With a threshold of ${c.threshold}, workers waited a while before digging. Lower it and see whether the road opens sooner, or too many dig at once.`
+      : `Raise the threshold above ${c.threshold} and watch the digging start later, or widen the gap and see how long workers keep digging once the road opens.`,
+  );
   return out;
 }
 

@@ -168,7 +168,10 @@ export interface DepositSpec {
   y: number;
   r: number;
   amt: number;
-  /** Ore a guard knocked out of a hauler, lying where it fell: anyone may pick it up, but it is not a deposit of the map. */
+  /**
+   * Ore lying on the ground, not a deposit of the map: knocked out of a hauler by a guard (Contested Ground),
+   * or set down by a worker about to dig (All Hands, `Level.groundOre`). Anyone who sees it may pick it up.
+   */
   dropped?: boolean;
 }
 
@@ -187,6 +190,8 @@ export interface Deposit extends DepositSpec {
   announced: boolean;
   /** A rival fleet the player does not set (Contested Ground) has seen it. Drawing only. */
   rivalSeen: boolean;
+  /** Ore set down on the ground: the deposit it was mined from, so ore taken from it counts as that deposit's. */
+  origin?: Deposit;
 }
 
 /** A route around agents an agent saw jamming its path, planned on its own map. */
@@ -274,6 +279,8 @@ export interface Agent {
   mind: Mind;
   /** Tick it last synced with the board (Common Picture), or -1. */
   synced: number;
+  /** All Hands: the ore it set down to dig, which it fetches once it hauls again. Its own memory, like any other. */
+  stash: Deposit | null;
 }
 
 /**
@@ -390,6 +397,8 @@ export interface Rockfall {
   closes: boolean;
   gap0: number;
   gap1: number;
+  /** Whether each row may reach one cell farther either side than the core. */
+  ragged: boolean;
 }
 
 /**
@@ -410,6 +419,17 @@ export interface Rockfalls {
   close: number;
   /** Rubble per cell. */
   units: number;
+  /** How many fall in a run at most. Unset: one after another until a minute before the end. */
+  count?: number;
+  /** Columns in a fall's core, fewest and most. Unset: 2 to 3. */
+  width?: [number, number];
+  /** Whether each row may reach one cell farther either side than the core. Unset: it may. */
+  ragged?: boolean;
+  /**
+   * Big falls on top of the others, one in each time window (seconds): each closes the road, with a core
+   * this many columns wide, and straight edges.
+   */
+  closures?: { at: [number, number][]; width: number };
 }
 
 export type ComplexityRank = 1 | 2 | 3 | 4 | 5;
@@ -478,6 +498,13 @@ export interface Level {
   experiment?: { question: string; look: string[] };
   /** An experiment that also ends once the field is mined out: every deposit empty, none still to surface, and no ore on its way home. */
   endsMinedOut?: boolean;
+  /**
+   * Ore is a physical thing (All Hands). A worker about to dig sets its load down where it stands, and fetches it
+   * once it hauls again; any hauler that comes across ore on the ground picks it up. Ore on the ground is ordinary
+   * ground, walked over; no rubble is dropped or falls on it (a rockfall pushes it aside), and it is never
+   * radioed: workers learn of it by seeing it.
+   */
+  groundOre?: boolean;
   /** The player sets only the rival's stance and how their haulers treat it: every other control is hidden, and fixed. */
   rivalOnly?: boolean;
   build(g: MapBuilder): void;
@@ -568,6 +595,9 @@ export interface Trace {
   richOut: RichOut[];
   /** On missions with a rival fleet, guards holding a rich deposit that still has ore, sampled with `delivered`. */
   richGuards: number[];
+  /** All Hands (`Level.groundOre`): ore workers set down to dig, and ore picked back up off the ground, in units. */
+  setDown: number;
+  pickedUp: number;
 }
 
 /** One rich deposit running out, on a run with several fleets (Trace.richOut). */
@@ -639,6 +669,8 @@ export interface Sim {
   shownCount: number;
   /** Ore guards knocked out of other fleets' haulers (it lies where it fell), how many loads, and how often guards pushed another fleet's haulers. */
   spilled: number;
+  /** Ore lying on the ground, by cell (`Deposit.dropped`), while it has any left. */
+  loose: Map<number, Deposit>;
   knocks: number;
   /** When the chatter log last noted a knock, so it notes one every so often. Log only. */
   knockNoted: number;
