@@ -128,7 +128,9 @@ export function FleetPanel({ sim, fleet = 0, configure }: ConfigProps) {
   const maxFor = (role: Role) => {
     const def = ROLES[role];
     const others = adjustable.reduce((sum, d) => sum + (d.role === role ? 0 : plan[d.role] * d.cost), 0);
-    return Math.floor((fs - ROLES[FILLER].cost - others) / def.cost);
+    // A type that costs no slots (beacons) is limited only by its own most; dividing by its cost would give no limit at all.
+    const byBudget = def.cost ? Math.floor((fs - ROLES[FILLER].cost - others) / def.cost) : Infinity;
+    return Math.max(0, Math.min(byBudget, def.max ?? byBudget));
   };
   const total = roles.reduce((sum, d) => sum + plan[d.role], 0);
   const beacons = roles.some((d) => d.role === 'beacon');
@@ -184,9 +186,13 @@ export function FleetPanel({ sim, fleet = 0, configure }: ConfigProps) {
             onChange={(e) => configure({ spacing: Number(e.target.value) })}
           />
           <div className="note">
-            {c.spacing > (c.beaconRange ?? c.range)
-              ? `Wider than a beacon's radio (${c.beaconRange ?? c.range}), so no beacon will hear the next.`
-              : 'Beacons are set out at random before the run, at least this far apart, and half that from base. They come on top of the budget.'}
+            {!plan.beacon
+              ? 'Greyed out while there are no beacons: add some above for this to matter.'
+              : c.comm !== 'radio'
+                ? 'Greyed out because beacons relay only radio: choose Radio under How they share news for this to matter.'
+                : c.spacing > (c.beaconRange ?? c.range)
+                  ? `Wider than a beacon's radio (${c.beaconRange ?? c.range}), so no beacon will hear the next.`
+                  : 'Beacons are set out at random before the run, at least this far apart, and half that from base. They come on top of the budget.'}
           </div>
         </Ctl>
       )}
@@ -295,6 +301,11 @@ export function CommsPanel({ sim, fleet = 0, configure }: ConfigProps) {
             type="range" id="beaconRange" min={3} max={40} step={1} value={c.beaconRange} disabled={isFixed(sim, 'beaconRange')}
             onChange={(e) => configure({ beaconRange: Number(e.target.value) })}
           />
+          {(c.comm !== 'radio' || !c.crew.beacon) && (
+            <div className="note">
+              {!c.crew.beacon ? 'Greyed out while there are no beacons.' : 'Greyed out because beacons relay only radio: choose Radio above.'}
+            </div>
+          )}
         </Ctl>
       )}
       <Ctl dim={c.comm !== 'radio'} fixed={isFixed(sim, 'hops')}>

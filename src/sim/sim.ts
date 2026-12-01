@@ -92,7 +92,9 @@ export function fleetPlan(s: Sim, f: Fleet = s.fleets[0]): Record<Role, number> 
     // Only a pushy or hostile fleet fields guards, and only then do they take slots from its haulers.
     const fields = allowed.includes(def.role) && (def.role !== 'guard' || f.cfg.aggression !== 'passive');
     const want = fields ? Math.max(0, Math.floor(f.cfg.crew[def.role] ?? 0)) : 0;
-    const n = def.cost ? Math.min(want, Math.floor(left / def.cost)) : Math.min(want, def.max ?? want);
+    // No more than the type's own most (`RoleDef.max`), and, if it costs slots, no more than the budget has left.
+    const most = Math.min(want, def.max ?? want);
+    const n = def.cost ? Math.min(most, Math.floor(left / def.cost)) : most;
     plan[def.role] = n;
     left -= n * def.cost;
   }

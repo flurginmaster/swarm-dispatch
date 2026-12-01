@@ -16,7 +16,7 @@ export interface RoleDef {
   capacity: number;
   /** Budget slots it takes. 0 means it comes on top of the budget, up to `max`. */
   cost: number;
-  /** The most a fleet may field, for a type that takes no budget. */
+  /** The most a fleet may field, whatever the budget: scouts 10, beacons 8. */
   max?: number;
   /** Ticks per step when empty. Lower is faster. */
   stride: number;
@@ -30,7 +30,7 @@ export interface RoleDef {
 
 export const ROLES: Record<Role, RoleDef> = {
   scout: {
-    role: 'scout', name: 'scout', letter: 'S', vision: 7, capacity: 0, cost: 1,
+    role: 'scout', name: 'scout', letter: 'S', vision: 7, capacity: 0, cost: 1, max: 10,
     stride: 2, loadedStride: 2, rank: 0, blurb: 'fast, see 7 cells',
   },
   hauler: {
@@ -39,7 +39,7 @@ export const ROLES: Record<Role, RoleDef> = {
   },
   // Beacons never move: they are set out before the run, and come on top of the budget.
   beacon: {
-    role: 'beacon', name: 'beacon', letter: 'B', vision: 3, capacity: 0, cost: 0, max: 6,
+    role: 'beacon', name: 'beacon', letter: 'B', vision: 3, capacity: 0, cost: 0, max: 8,
     stride: 2, loadedStride: 2, rank: 0, blurb: 'set out at the start, relay radio far',
   },
   digger: {
