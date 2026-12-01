@@ -3,7 +3,7 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, fleetDefaults, played, rivalFleet, richPhases,
+  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, fleetDefaults, played, rivalFleet, richPhases, radioCost,
 } from './sim';
 import type { Config, Sim } from './types';
 import { fallResponses, replay, replayMine, story, variantsFor } from './report';
@@ -167,8 +167,9 @@ describe('scale', () => {
       const s = createSim(level, { ...level.defaults, decay: decayOf(level.defaults.memory) }, seed);
       expect([s.grid.w, s.grid.h]).toEqual([MAP_SIZES.large.w, MAP_SIZES.large.h]);
       expect(s.deposits.length).toBeGreaterThanOrEqual(12);
-      // Beacons come on top of the budget.
-      expect(s.agents.filter((a) => a.role !== 'beacon').length).toBe(level.budget);
+      // Beacons come on top of the budget; radio takes some of it.
+      const radio = level.defaults.comm === 'radio' ? radioCost(level) : 0;
+      expect(s.agents.filter((a) => a.role !== 'beacon').length).toBe(level.budget - radio);
       expect(s.agents.filter((a) => a.role === 'beacon').length).toBe(level.defaults.crew.beacon);
       for (const d of s.deposits) expect(s.distBase[s.grid.idx(d.x, d.y)]).toBeLessThan(9999);
     }
