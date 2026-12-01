@@ -284,7 +284,7 @@ export const LEVELS: Level[] = [
       rank: 4,
       profile: {
         environment: { level: 2, note: 'A random map four times the size.' },
-        agents: { level: 3, note: '52 agents, each following its own rules.' },
+        agents: { level: 3, note: '52 agents, each following its own rules, and beacons if you set them out.' },
         purpose: { level: 2, note: 'About half the ore on a big map.' },
         connectivity: { level: 3, note: 'Trails or radio, in crowds.' },
         time: { level: 2, note: 'Long trips, so news and loads arrive late.' },
@@ -297,7 +297,9 @@ export const LEVELS: Level[] = [
     quota: 0,
     time: 260,
     budget: 52,
-    defaults: { comm: 'trails', crew: { scout: 8 }, curiosity: 0.15, memory: 70, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    // Beacons too, as on Echo Canyon: set out at the start, on top of the budget, relaying radio far.
+    roles: ['scout', 'hauler', 'beacon'],
+    defaults: { comm: 'trails', crew: { scout: 4, beacon: 4 }, curiosity: 0.15, memory: 70, policy: 2, range: 10, beaconRange: 20, hops: 0, spacing: 30, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     build: randomMap,
   },
   {

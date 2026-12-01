@@ -167,7 +167,9 @@ describe('scale', () => {
       const s = createSim(level, { ...level.defaults, decay: decayOf(level.defaults.memory) }, seed);
       expect([s.grid.w, s.grid.h]).toEqual([MAP_SIZES.large.w, MAP_SIZES.large.h]);
       expect(s.deposits.length).toBeGreaterThanOrEqual(12);
-      expect(s.agents.length).toBe(level.budget);
+      // Beacons come on top of the budget.
+      expect(s.agents.filter((a) => a.role !== 'beacon').length).toBe(level.budget);
+      expect(s.agents.filter((a) => a.role === 'beacon').length).toBe(level.defaults.crew.beacon);
       for (const d of s.deposits) expect(s.distBase[s.grid.idx(d.x, d.y)]).toBeLessThan(9999);
     }
   });
