@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { TPS, TRACE_EVERY, clock, faultFlows } from '../sim';
-import type { Sim } from '../sim';
+import { ROLES, TPS, TRACE_EVERY, clock, faultFlows } from '../sim';
+import type { Role, Sim } from '../sim';
 import { pct } from '../game/format';
 
 // Charts of how the run moved over time, rather than what it added up to. They share the ore chart's
@@ -263,6 +263,158 @@ export function RoleTimeline({ sim }: { sim: Sim }) {
           </>
         ) : (
           <span>Every worker is either hauling or digging, whatever it is doing within that task. Watch the digging rise after each fall that shuts the road, and fall away once it opens. Hover to read it.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- a colony that grows
+
+/** Band colours for the agent types, bottom up. */
+const POP_BANDS: { role: Role; cls: string }[] = [
+  { role: 'hauler', cls: 's3' },
+  { role: 'scout', cls: 's1' },
+  { role: 'digger', cls: 's2' },
+  { role: 'guard', cls: 's4' },
+];
+
+/**
+ * A colony that grows and dies (Level.growth): how many agents of each type were alive, over the run, and
+ * below it the ore that fed them, in the ground and in store. Where the colony outgrows the ore, it overshoots.
+ */
+export function GrowthChart({ sim }: { sim: Sim }) {
+  const g = sim.trace.growth;
+  const n = g.length;
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const bands = POP_BANDS.filter((b) => g.some((s) => (s.pop[b.role] ?? 0) > 0));
+  const total = (k: number) => bands.reduce((a, b) => a + (g[k].pop[b.role] ?? 0), 0);
+  const H1 = 150;
+  const H2 = 120;
+  const pTop = niceTop(Math.max(...g.map((_, k) => total(k))));
+  const oTop = niceTop(Math.max(...g.map((s) => Math.max(s.ground + s.buried, s.store))));
+  const y1 = (v: number) => H1 - PAD.b - (v / pTop) * (H1 - PAD.t - PAD.b);
+  const y2 = (v: number) => H2 - PAD.b - (v / oTop) * (H2 - PAD.t - PAD.b);
+  const below = (k: number, j: number) => bands.slice(0, j).reduce((a, b) => a + (g[k].pop[b.role] ?? 0), 0);
+  const band = (j: number) => {
+    const top = g.map((_, k) => `${x(tickOf(sim, k)).toFixed(1)},${y1(below(k, j + 1)).toFixed(1)}`);
+    const bottom = g.map((_, k) => `${x(tickOf(sim, k)).toFixed(1)},${y1(below(k, j)).toFixed(1)}`).reverse();
+    return [...top, ...bottom].join(' ');
+  };
+  const line = (v: (k: number) => number) => g.map((_, k) => `${x(tickOf(sim, k)).toFixed(1)},${y2(v(k)).toFixed(1)}`).join(' ');
+  const hasBuried = g.some((s) => s.buried > 0);
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  const h = hover != null ? g[hover] : null;
+  const last = g[n - 1];
+  const peak = Math.max(...g.map((_, k) => total(k)));
+  return (
+    <div className="chart growth">
+      <svg viewBox={`0 0 ${CW} ${H1}`} role="img" aria-label={`Living agents of each type over the run, at most ${peak}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H1} x={x} minutes={minutes} yTicks={[0, pTop / 2, pTop]} y={y1} />
+        {bands.map((b, j) => (
+          <polygon key={b.role} className={`band ${b.cls}`} points={band(j)} />
+        ))}
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H1 - PAD.b} />}
+      </svg>
+      <svg viewBox={`0 0 ${CW} ${H2}`} role="img" aria-label="Ore in the ground and in store over the run" onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H2} x={x} minutes={minutes} yTicks={[0, oTop / 2, oTop]} y={y2} />
+        <polyline className="flow-ground" points={line((k) => g[k].ground)} />
+        {hasBuried && <polyline className="flow-buried" points={line((k) => g[k].buried)} />}
+        <polyline className="flow-store" points={line((k) => g[k].store)} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H2 - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        {bands.map((b) => (
+          <li key={b.role}><i className={b.cls} /> {ROLES[b.role].name}s</li>
+        ))}
+        <li><i className="ground-key" /> ore in the ground</li>
+        {hasBuried && <li><i className="buried-key" /> ore still buried</li>}
+        <li><i className="store-key" /> ore in store</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {h ? (
+          <>
+            <b>{clock(ht)}</b>
+            <span>
+              {' · '}
+              {bands.map((b) => `${h.pop[b.role] ?? 0} ${ROLES[b.role].name}s`).join(' · ')} · {Math.round(h.ground)} ore in the ground
+              {hasBuried ? ` · ${h.buried} buried` : ''} · {Math.floor(h.store)} in store · {h.born} born, {h.aged + h.starved} died so far
+            </span>
+          </>
+        ) : (
+          <span>
+            {last.born} born, {last.aged} died of age, {last.starved} of hunger. The colony peaked at {peak}. Ore home pays for
+            births, every agent eats, and the ore in the ground is what all of it comes from. Hover to read it.
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The colony against its ore: each point is one moment of the run, with the ore in the ground across and the
+ * colony's size up. A colony that settles winds into a point; one that overshoots swings out in a loop; one that
+ * collapses falls to the floor.
+ */
+export function PhasePlot({ sim }: { sim: Sim }) {
+  const g = sim.trace.growth;
+  const [hover, setHover] = useState<number | null>(null);
+  if (g.length < 2) return null;
+  const pop = g.map((s) => Object.values(s.pop).reduce((a, b) => a + (b ?? 0), 0));
+  const W = 320;
+  const H = 240;
+  const P = { l: 34, r: 12, t: 10, b: 30 };
+  const xTop = niceTop(Math.max(...g.map((s) => s.ground)));
+  const yTop = niceTop(Math.max(...pop));
+  const x = (v: number) => P.l + (v / xTop) * (W - P.l - P.r);
+  const y = (v: number) => H - P.b - (v / yTop) * (H - P.t - P.b);
+  const pts = g.map((s, k) => `${x(s.ground).toFixed(1)},${y(pop[k]).toFixed(1)}`).join(' ');
+  const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * W;
+    const py = ((e.clientY - r.top) / r.height) * H;
+    let best = -1;
+    let d = 400;
+    g.forEach((s, k) => {
+      const dd = (x(s.ground) - px) ** 2 + (y(pop[k]) - py) ** 2;
+      if (dd < d) [best, d] = [k, dd];
+    });
+    setHover(best >= 0 ? best : null);
+  };
+  const last = g.length - 1;
+  return (
+    <div className="chart phase">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Colony size against ore in the ground, over the run" onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+        {[0, yTop / 2, yTop].map((v) => (
+          <g key={`y${v}`}>
+            <line className="grid" x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} />
+            <text className="axis" x={P.l - 6} y={y(v) + 4} textAnchor="end">{v}</text>
+          </g>
+        ))}
+        {[0, xTop / 2, xTop].map((v) => (
+          <text key={`x${v}`} className="axis" x={x(v)} y={H - P.b + 14} textAnchor="middle">{v}</text>
+        ))}
+        <text className="axis" x={(P.l + W - P.r) / 2} y={H - 4} textAnchor="middle">ore in the ground</text>
+        <text className="axis" x={P.l + 4} y={P.t + 9}>agents</text>
+        <polyline className="phase-path" points={pts} />
+        <circle className="phase-start" cx={x(g[0].ground)} cy={y(pop[0])} r={4} />
+        <circle className="phase-end" cx={x(g[last].ground)} cy={y(pop[last])} r={4} />
+        {hover != null && <circle className="phase-hover" cx={x(g[hover].ground)} cy={y(pop[hover])} r={5} />}
+      </svg>
+      <ul className="legend-row">
+        <li><i className="phase-start-key" /> start</li>
+        <li><i className="phase-end-key" /> end</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? (
+          <>
+            <b>{clock(tickOf(sim, hover))}</b>
+            <span> · {pop[hover]} agents · {Math.round(g[hover].ground)} ore in the ground</span>
+          </>
+        ) : (
+          <span>The run as a path: ore across, agents up. Hover a point to see when it was.</span>
         )}
       </div>
     </div>

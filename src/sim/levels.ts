@@ -98,7 +98,7 @@ export const LEVELS: Level[] = [
     goal: 'Deliver 42 ore from six small, scattered deposits.',
     brief: 'Trails are free but need scouts to walk each find home. Radio is instant but costs 3 of your budget. Decide which is worth it.',
     quota: 42,
-    time: 105,
+    time: 100,
     budget: 14,
     defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     build(g) {

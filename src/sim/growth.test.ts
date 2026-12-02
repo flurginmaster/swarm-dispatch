@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import { TPS } from './grid';
+import { LEVELS } from './levels';
+import { applyConfig, createSim, player, population, runToEnd, step, withDefaults } from './sim';
+import type { Growth, Level, MapBuilder, OreSupply, Sim } from './types';
+
+/** A small open map for a colony that grows: base at the left, two deposits, and maybe buried ore. */
+function colony(growth: Partial<Growth>, ore?: OreSupply, extra?: (g: MapBuilder) => void, roles: Level['roles'] = ['scout', 'hauler']): Level {
+  const base = LEVELS[0].defaults;
+  return {
+    ...LEVELS[0],
+    id: 'growth-test', time: 600, budget: 12, roles, quota: 0,
+    experiment: { question: '', look: [] }, growth: true, ore, events: undefined,
+    defaults: { ...base, comm: 'radio', crew: { scout: 2 }, growth: { cost: 4, upkeep: 0, life: 0, cap: 60, start: 0, regrow: 0, ...growth } },
+    build(g) {
+      g.setBase(5, 14);
+      g.dep(20, 8, 1, 30);
+      g.dep(24, 20, 1, 30);
+      extra?.(g);
+    },
+  };
+}
+const make = (level: Level, seed = 1) => createSim(level, withDefaults(level), seed);
+const run = (s: Sim, seconds: number) => {
+  for (let k = 0; k < seconds * TPS && !s.over; k++) step(s);
+  return s;
+};
+
+describe('a colony that grows', () => {
+  it('pays for each birth from the store, one a tick, up to the cap', () => {
+    const s = make(colony({ start: 12, cap: 11 }));
+    const n = population(s);
+    step(s);
+    expect(population(s)).toBe(n + 1);
+    expect(player(s).store).toBe(8);
+    step(s);
+    // The cap stops the next birth, with the store still able to pay for it.
+    expect(population(s)).toBe(11);
+    step(s);
+    expect(population(s)).toBe(11);
+    expect(player(s).born).toBe(2);
+    expect(player(s).store).toBe(4);
+  });
+
+  it('breeds the crew mix: the type furthest below its share comes next', () => {
+    const s = make(colony({ start: 400, cap: 54 }));
+    run(s, 10);
+    const scouts = s.agents.filter((a) => a.role === 'scout').length;
+    const haulers = s.agents.filter((a) => a.role === 'hauler').length;
+    // Radio takes 3 of the 12 slots: 2 scouts to 7 haulers.
+    expect(scouts / (scouts + haulers)).toBeCloseTo(2 / 9, 1);
+  });
+
+  it('ages: every agent dies within its working life, and none is born without ore', () => {
+    const s = make(colony({ life: 20, cost: 1000 }));
+    const n = population(s);
+    run(s, 26);
+    expect(population(s)).toBe(0);
+    expect(player(s).aged).toBe(n);
+    // An experiment whose colony has died out is over.
+    expect(s.over).toBe('done');
+  });
+
+  it('starves: unpaid upkeep costs an agent for each birth it would have paid for', () => {
+    const s = make(colony({ upkeep: 60, cost: 5 }));
+    // 9 agents eat 9 ore a second; each 5 ore unpaid costs one.
+    run(s, 2);
+    expect(player(s).starved).toBeGreaterThanOrEqual(2);
+    expect(player(s).starved).toBeLessThanOrEqual(5);
+    expect(player(s).aged).toBe(0);
+  });
+
+  it('drops a dying hauler\'s load where it stands', () => {
+    const s = make(colony({ life: 400 }));
+    run(s, 40);
+    const h = s.agents.find((a) => a.carry > 0)!;
+    expect(h).toBeTruthy();
+    h.dies = s.tick + 1;
+    const [x, y] = [h.x, h.y];
+    step(s);
+    expect(s.agents.includes(h)).toBe(false);
+    expect(s.deposits.some((d) => d.dropped && d.x === x && d.y === y && d.amt > 0)).toBe(true);
+  });
+
+  it('keeps its numbers when the crew mix changes mid-run: only births follow it', () => {
+    const s = make(colony({ start: 0 }));
+    run(s, 5);
+    const n = population(s);
+    applyConfig(s, { crew: { scout: 6 } });
+    expect(population(s)).toBe(n);
+  });
+
+  it('leaves missions without growth untouched', () => {
+    const s = runToEnd(createSim(LEVELS[0], withDefaults(LEVELS[0]), 3));
+    expect(s.trace.growth).toEqual([]);
+    expect(s.agents.every((a) => a.dies === Infinity)).toBe(true);
+  });
+
+  it('samples its stocks and flows for the report', () => {
+    const s = make(colony({ start: 8, life: 300 }));
+    run(s, 30);
+    const last = s.trace.growth[s.trace.growth.length - 1];
+    expect(Object.values(last.pop).reduce((a, b) => a + (b ?? 0), 0)).toBe(population(s));
+    expect(last.ground).toBe(s.deposits.filter((d) => !d.dropped).reduce((a, d) => a + d.amt, 0));
+    expect(last.born).toBe(player(s).born);
+  });
+});
+
+describe('ore that comes back', () => {
+  it('regrows in place, fastest half full, never past its size, and never from empty', () => {
+    // No agents and none born (cap 0), with ore in store so the colony is not over.
+    const s = make(colony({ regrow: 2, cap: 0, start: 100 }, { rule: 'regrow' }));
+    // Nobody works the field: only the regrowth moves it.
+    s.agents.length = 0;
+    const [half, empty] = s.deposits;
+    half.amt = 15;
+    empty.amt = 0;
+    for (let k = 0; k < 10 * TPS; k++) step(s);
+    // About 2 × 15 × ½ = 15 a minute: 2 or 3 in ten seconds.
+    expect(half.amt).toBeGreaterThanOrEqual(17);
+    expect(half.amt).toBeLessThanOrEqual(18);
+    expect(empty.amt).toBe(0);
+    for (let k = 0; k < 600 * TPS && !s.over; k++) step(s);
+    expect(half.amt).toBeLessThanOrEqual(30);
+  });
+
+  it('seeps back into a deposit mined out, where the world allows it', () => {
+    const s = make(colony({ regrow: 1, cap: 0, start: 100 }, { rule: 'regrow', seep: 0.1 }));
+    s.agents.length = 0;
+    s.deposits[0].amt = 0;
+    for (let k = 0; k < 60 * TPS; k++) step(s);
+    expect(s.deposits[0].amt).toBeGreaterThan(0);
+  });
+
+  it('surfaces new deposits on open ground, now and then', () => {
+    const s = make(colony({}, { rule: 'surface', every: [10, 20], amt: [10, 20] }));
+    const n = s.deposits.length;
+    run(s, 70);
+    expect(s.deposits.length).toBeGreaterThan(n + 2);
+    expect(s.surfaced).toBeGreaterThan(0);
+  });
+
+  it('buries new ore under rubble, where nobody knows of it until diggers clear it', () => {
+    const lv = colony({}, { rule: 'buried', every: [10, 20], amt: [10, 20], units: 2 }, undefined, ['scout', 'hauler', 'digger']);
+    const s = make(lv);
+    run(s, 40);
+    expect(s.buried.length).toBeGreaterThan(0);
+    const b = s.buried[0];
+    expect(b.cells.every((i) => s.rock[i] === 2)).toBe(true);
+    expect(s.deposits.some((d) => d.x === b.spec.x && d.y === b.spec.y)).toBe(false);
+    expect(s.agents.every((a) => ![...a.known.keys()].some((d) => d.x === b.spec.x && d.y === b.spec.y))).toBe(true);
+  });
+
+  // Beside base, where the diggers start, so they see the ore glint through the rubble at once.
+  it('uncovers buried ore once diggers have cleared every cell over it', () => {
+    const lv = colony({ life: 0 }, undefined, (g) => g.buried(9, 14, 1, 25, 1), ['scout', 'hauler', 'digger']);
+    lv.defaults = { ...lv.defaults, crew: { scout: 0, digger: 6 }, drop: 'clear', comm: 'silent' };
+    const s = make(lv);
+    expect(s.buried.length).toBe(1);
+    expect(s.deposits.length).toBe(2);
+    run(s, 240);
+    expect(s.buried.length).toBe(0);
+    expect(s.deposits.some((d) => d.x === 9 && d.y === 14 && d.amt0 === 25)).toBe(true);
+    expect(s.trace.moments.some((m) => m.kind === 'uncovered')).toBe(true);
+  }, 30_000);
+});

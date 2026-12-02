@@ -2,6 +2,7 @@ import { DIRS, Grid, RADIO_COST, TPS, UNREACHED, dirIndex, mulberry32, visionOff
 import { LEVELS } from './levels';
 import { BASIC_ROLES, FILLER, ROLES, ROLE_LIST } from './roles';
 import type {
+  Point,
   Activity, Agent, Config, DigActivity, Deposit, DepositSpec, DepositTrace, Field, Fleet, FleetSpec, Level, LogKind, MapBuilder, Mind, MomentKind, Report, Rockfall, Role, Settings, Sim,
 } from './types';
 
@@ -116,6 +117,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
   const rock = new Uint8Array(grid.size);
   const rubble = new Uint16Array(grid.size);
   const specs: DepositSpec[] = [];
+  const buried: { spec: DepositSpec; units: number }[] = [];
   const fill = (x0: number, y0: number, x1: number, y1: number, v: number) => {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (grid.inBounds(x, y)) rock[grid.idx(x, y)] = v;
   };
@@ -134,6 +136,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     },
     clearBase() { g.carve(g.base.x - 2, g.base.y - 2, g.base.x + 2, g.base.y + 2); },
     dep(x, y, r, amt) { specs.push({ x, y, r, amt }); },
+    buried(x, y, r, amt, units) { buried.push({ spec: { x, y, r, amt }, units }); },
     rubble(x0, y0, x1, y1, work) {
       fill(x0, y0, x1, y1, 2);
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (grid.inBounds(x, y)) rubble[grid.idx(x, y)] = work;
@@ -145,6 +148,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
   g.clearBase();
   for (const f of level.fleets ?? []) g.carve(f.base[0] - 2, f.base[1] - 2, f.base[0] + 2, f.base[1] + 2);
   for (const d of [...specs, ...(level.events ?? [])]) g.carve(d.x - d.r - 1, d.y - d.r - 1, d.x + d.r + 1, d.y + d.r + 1);
+  // Ore under rubble: the ground over it is open ground heaped with rubble, after everything else is carved.
+  for (const b of buried) g.rubble(b.spec.x - b.spec.r, b.spec.y - b.spec.r, b.spec.x + b.spec.r, b.spec.y + b.spec.r, b.units);
 
   // Carving (around the base and deposits) may have cut into rubble: only cells still marked 2 keep it.
   const rubbleCells: number[] = [];
@@ -175,6 +180,11 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       series: [0],
       announced: new Set(),
       warned: new Map(),
+      store: cfg.growth?.start ?? 0,
+      hunger: 0,
+      born: 0,
+      aged: 0,
+      starved: 0,
     },
   ];
   // Fleets besides the player's: their own base, rules and dice.
@@ -203,6 +213,11 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       series: [0],
       announced: new Set(),
       warned: new Map(),
+      store: c.growth?.start ?? 0,
+      hunger: 0,
+      born: 0,
+      aged: 0,
+      starved: 0,
     });
   });
   const s: Sim = {
@@ -215,12 +230,12 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       moved: 0, fresh: 0, cleared: 0, newPiles: 0, digging: { search: 0, dig: 0, carry: 0, wait: 0 },
       route: [], caveIns: 0, fell: 0, onPath: 0, drops: 0, carryDist: 0,
       fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
-      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0,
+      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, growth: [],
     },
     grid,
     rand,
     rock,
-    hasRubble: rubbleCells.length > 0 || !!level.faults?.length,
+    hasRubble: rubbleCells.length > 0 || !!level.faults?.length || level.ore?.rule === 'buried',
     rubble,
     rubble0: rubble.slice(),
     rubbleCells,
@@ -252,6 +267,11 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     knockNoted: -Infinity,
     spilled: 0,
     loose: new Map(),
+    buried: buried.map((b) => ({ spec: b.spec, cells: coverCells(grid, b.spec), t: 0 })),
+    oreRand: mulberry32((seed ^ 0x0e5eed) >>> 0),
+    nextOre: -1,
+    regrown: 0,
+    surfaced: 0,
     knocks: 0,
     shoves: 0,
     home: g.base,
@@ -266,7 +286,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     over: null,
   };
   specs.forEach((d) => addDeposit(s, d));
-  const total = specs.reduce((a, d) => a + d.amt, 0) + s.events.reduce((a, d) => a + d.amt, 0);
+  const total = specs.reduce((a, d) => a + d.amt, 0) + s.events.reduce((a, d) => a + d.amt, 0) + buried.reduce((a, b) => a + b.spec.amt, 0);
+  if (level.ore && level.ore.rule !== 'regrow') s.nextOre = oreDelay(s);
   s.quota = level.experiment ? 0 : level.quota || Math.round(total * 0.55);
   if (level.surveyed)
     for (const d of s.deposits) {
@@ -318,6 +339,7 @@ function sampleFlows(s: Sim, k: number) {
   }
   tr.haulerSeries[k] = h;
   if (s.hasRubble) tr.diggerSeries[k] = d;
+  if (s.level.growth) sampleGrowth(s, k);
 }
 
 /** Walking distance from base to the mission's route point, on the real map. */
@@ -343,11 +365,16 @@ function addDeposit(s: Sim, d: DepositSpec) {
   rebuildFree(s);
 }
 
-/** Cells where agents may share space: the base and the ground around each deposit. */
+/**
+ * Cells kept clear of rubble and beacons: the ground an agent unloads from at base, and works a deposit from.
+ * Agents never share them, or any cell (see atBase).
+ */
 function rebuildFree(s: Sim) {
   s.free.fill(0);
   for (const p of s.fleets.map((f) => f.base))
-    for (let y = p.y - 1; y <= p.y + 1; y++) for (let x = p.x - 1; x <= p.x + 1; x++) s.free[s.grid.idx(x, y)] = 1;
+    for (let y = p.y - REACH.base; y <= p.y + REACH.base; y++)
+      for (let x = p.x - REACH.base; x <= p.x + REACH.base; x++)
+        if (s.grid.inBounds(x, y) && !s.rock[s.grid.idx(x, y)]) s.free[s.grid.idx(x, y)] = 1;
   // Ore a worker set down (All Hands) is ordinary ground: no sharing, and rubble is kept off it by rule instead.
   for (const d of s.deposits.filter((d) => !groundPile(s, d)))
     for (let y = d.y - d.r - 1; y <= d.y + d.r + 1; y++)
@@ -407,9 +434,15 @@ export function syncFleet(s: Sim) {
     // Write the clamped counts back, so the controls show what the budget actually allows.
     for (const def of ROLE_LIST) if (def.role !== FILLER) f.cfg.crew[def.role] = want[def.role];
     for (const def of ROLE_LIST) {
+      // Once a growing colony is under way, births and deaths set its numbers: the crew is only the mix it breeds. Beacons are still set out.
+      if (s.level.growth && s.tick > 0 && def.role !== 'beacon') continue;
       const list = s.agents.filter((a) => a.fleet === f.id && fielded(a) === def.role);
       while (list.length > want[def.role]) removeAgent(s, list.pop()!);
-      while (list.length < want[def.role]) list.push(spawn(s, f, def.role));
+      while (list.length < want[def.role]) {
+        const a = spawn(s, f, def.role);
+        if (!a) break;
+        list.push(a);
+      }
     }
   }
 }
@@ -458,9 +491,32 @@ const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 's
 /** Whether an agent's fleet knew where the ore was before the run: from the mission's survey, or its own. */
 const surveyed = (s: Sim, a: Agent) => !!s.level.surveyed || cfgOf(s, a).prior === 'survey';
 
-function spawn(s: Sim, f: Fleet, role: Role): Agent {
+/**
+ * A free cell for a new agent: a cell of the base pad drawn at random if it is free, or else a free cell at
+ * random from the nearest ring around base that has one, out to `reach`. -1 if none: no two agents share a cell.
+ */
+function birthplace(s: Sim, f: Fleet, reach: number): number {
+  const { grid } = s;
+  const open = (x: number, y: number) => grid.inBounds(x, y) && !s.rock[grid.idx(x, y)] && !s.occ[grid.idx(x, y)];
   const x = f.base.x + ((f.rand() * 3) | 0) - 1;
   const y = f.base.y + ((f.rand() * 3) | 0) - 1;
+  if (open(x, y)) return grid.idx(x, y);
+  for (let r = 1; r <= reach; r++) {
+    const ring: number[] = [];
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++)
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === r && open(f.base.x + dx, f.base.y + dy)) ring.push(grid.idx(f.base.x + dx, f.base.y + dy));
+    if (ring.length) return ring[(f.rand() * ring.length) | 0];
+  }
+  return -1;
+}
+
+/** A new agent at base, or null when there is no free cell for it within `reach` of base. */
+function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h)): Agent | null {
+  const at = birthplace(s, f, reach);
+  if (at < 0) return null;
+  const x = at % s.grid.w;
+  const y = (at / s.grid.w) | 0;
   const a: Agent = {
     id: s.nextId++, role, n: ++f.counters[role], x, y, rx: x, ry: y,
     heading: (f.rand() * 8) | 0, state: START_STATE[role],
@@ -469,18 +525,23 @@ function spawn(s: Sim, f: Fleet, role: Role): Agent {
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
     worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s), synced: -1, stash: null,
     headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, aside: -1, fleet: f.id, rivals: new Map(),
+    born: s.tick, dies: Infinity,
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * f.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
   if (VARY.capacity) a.cap = 1 + VARY.capacity * (2 * f.rand() - 1);
   // Drawn whatever the spread, so changing the spread changes how far apart thresholds lie, not the dice.
   if (a.worker) a.temper = 2 * f.rand() - 1;
+  // A growing colony's agents age. The starting crew is of every age: each has some of its life still to run.
+  const life = s.level.growth && role !== 'beacon' ? (f.cfg.growth?.life ?? 0) : 0;
+  if (life > 0) a.dies = s.tick + Math.round(life * TPS * (0.75 + 0.5 * f.rand()) * (s.tick ? 1 : 0.2 + 0.8 * f.rand()));
   // On a surveyed map, or in a fleet that surveyed the field itself, every agent starts out knowing where
   // the ore is. That is knowledge from before the run, not a message from another agent; from then on it
   // only changes by what it sees itself (and, in its own fleet, hears).
   if (s.level.surveyed || f.cfg.prior === 'survey')
     for (const d of s.deposits) a.known.set(d, { has: d.amt > 0, t: 0, first: false, hop: 0 });
   if (role === 'beacon') setOut(s, f, a);
+  s.occ[s.grid.idx(a.x, a.y)] = a.id;
   s.agents.push(a);
   s.byId.set(a.id, a);
   reveal(s, a);
@@ -490,7 +551,7 @@ function spawn(s: Sim, f: Fleet, role: Role): Agent {
 function removeAgent(s: Sim, a: Agent) {
   a.claim = null;
   const i = s.grid.idx(a.x, a.y);
-  if (!s.free[i] && s.occ[i] === a.id) s.occ[i] = 0;
+  if (s.occ[i] === a.id) s.occ[i] = 0;
   s.agents.splice(s.agents.indexOf(a), 1);
   s.byId.delete(a.id);
 }
@@ -890,11 +951,22 @@ function siteField(s: Sim, d: Deposit, force = false): Field {
 
 /** The base an agent works from: its own fleet's. */
 const baseOf = (s: Sim, a: Agent) => fleetOf(s, a).base;
+/**
+ * Agents are machines: never two in one cell. So that a crowd can unload side by side, an agent unloads at
+ * base from the 3×3 pad or any cell of the ring around it; it works a deposit from the deposit's own cells.
+ * Exported so studies can change it (studies/missions.study.ts, REACH=base,ore); the game never does.
+ */
+export const REACH = {
+  /** How far from the middle of base an agent unloads: 1 is on the 3×3 pad, 2 also from the ring around it. */
+  base: 2,
+  /** How far past a deposit's own cells an agent works it from. 1 shortens every trip and makes most missions easier. */
+  ore: 0,
+};
 const atBase = (s: Sim, a: Agent) => {
   const b = baseOf(s, a);
-  return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= 1;
+  return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= REACH.base;
 };
-const inArea = (a: Agent, d: Deposit) => Math.max(Math.abs(a.x - d.x), Math.abs(a.y - d.y)) <= d.r;
+const inArea = (a: Agent, d: Deposit) => Math.max(Math.abs(a.x - d.x), Math.abs(a.y - d.y)) <= d.r + REACH.ore;
 
 /**
  * One step along a planned route. When the route runs into rock the fleet has found since it was
@@ -1150,9 +1222,11 @@ function pickupGoal(s: Sim, a: Agent): number {
     }
     if (out >= 0) return out;
   }
-  const worth = cfgOf(s, a).drop === 'clear'
+  const rule = cfgOf(s, a).drop === 'clear'
     ? (i: number) => !openGround(s, i)
     : (i: number) => !sparse || s.wear[i] >= WORN || around(s, a, i) >= thick;
+  // Ore under rubble glints through it to a digger close enough to see it: that rubble is worth working, whatever the rule.
+  const worth = s.buried.length ? (i: number) => oreBelow(s, i) || rule(i) : rule;
   let bestPile = -1;
   let bestSize = 0;
   for (const [p, n] of sizes)
@@ -1197,7 +1271,7 @@ function dropOk(s: Sim, a: Agent, i: number, sizes: Map<number, number>): number
   const x = i % grid.w;
   const y = (i / grid.w) | 0;
   // Only ground it has seen for itself.
-  if (!mind(s).seen[i] || s.free[i] || s.occ[i] || rock[i] === 1 || oreUnder(s, i)) return -1;
+  if (!mind(s).seen[i] || s.free[i] || s.occ[i] || rock[i] === 1 || oreUnder(s, i) || oreBelow(s, i)) return -1;
   // Ground worn into a path by haulers is where the work goes on, so keep it clear.
   if (cfgOf(s, a).avoidPaths && s.wear[i] >= WORN) return -1;
   if (a.from >= 0 && Math.hypot(x - (a.from % grid.w), y - ((a.from / grid.w) | 0)) < DIG.dropMin) return -1;
@@ -1212,6 +1286,8 @@ function dropOk(s: Sim, a: Agent, i: number, sizes: Map<number, number>): number
   }
   let join = 0;
   const check = (k: number) => {
+    // Never onto the rubble over buried ore, which it would only have to dig again.
+    if (oreBelow(s, k)) return false;
     if (rock[k] !== 2) return true;
     const n = sizes.get(pile[k]) ?? rubble[k];
     // 'clear' drops only on open ground, away from any blockage, so a spoil heap there may grow past the limit.
@@ -1513,6 +1589,7 @@ function clearCell(s: Sim, i: number) {
   s.trace.cleared++;
   s.pileV++;
   s.terrainV++;
+  if (s.buried.length) uncover(s);
 }
 
 // ---------------------------------------------------------------- cave-ins and the route
@@ -1595,7 +1672,7 @@ function scramble(s: Sim, cells: Set<number>) {
       const i = queue[h];
       const x = i % s.grid.w;
       const y = (i / s.grid.w) | 0;
-      if (!inside(x, y) && !s.occ[i] && !s.free[i]) {
+      if (!inside(x, y) && !s.occ[i]) {
         place(s, a, x, y);
         a.blocked = 0;
         break;
@@ -1720,11 +1797,11 @@ function sampleRoute(s: Sim) {
 
 function place(s: Sim, a: Agent, x: number, y: number) {
   const old = s.grid.idx(a.x, a.y);
-  if (!s.free[old] && s.occ[old] === a.id) s.occ[old] = 0;
+  if (s.occ[old] === a.id) s.occ[old] = 0;
   a.x = x;
   a.y = y;
   const now = s.grid.idx(x, y);
-  if (!s.free[now]) s.occ[now] = a.id;
+  s.occ[now] = a.id;
   // Haulers on their way somewhere wear a path into the ground they walk. Nobody lays it to tell
   // anyone anything. A hauler with no route, wandering, follows no way, so wears none.
   if (s.hasRubble && a.role === 'hauler' && (a.carry || a.target)) s.wear[now] += 1;
@@ -1739,7 +1816,7 @@ function tryMove(s: Sim, a: Agent, dx: number, dy: number): MoveResult {
   const nx = a.x + dx;
   const ny = a.y + dy;
   const j = s.grid.idx(nx, ny);
-  if (!s.free[j] && s.occ[j]) return { ok: false, blocker: s.byId.get(s.occ[j]) };
+  if (s.occ[j]) return { ok: false, blocker: s.byId.get(s.occ[j]) };
   place(s, a, nx, ny);
   return { ok: true };
 }
@@ -1749,7 +1826,7 @@ function freeNeighbors(s: Sim, a: Agent): [number, number][] {
   for (const [dx, dy] of DIRS) {
     if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
     const j = s.grid.idx(a.x + dx, a.y + dy);
-    if (!s.free[j] && s.occ[j]) continue;
+    if (s.occ[j]) continue;
     out.push([dx, dy]);
   }
   return out;
@@ -1759,59 +1836,94 @@ function swapPlaces(s: Sim, a: Agent, b: Agent) {
   const ai = s.grid.idx(a.x, a.y);
   const bi = s.grid.idx(b.x, b.y);
   [a.x, a.y, b.x, b.y] = [b.x, b.y, a.x, a.y];
-  if (!s.free[bi]) s.occ[bi] = a.id;
-  if (!s.free[ai]) s.occ[ai] = b.id;
+  s.occ[bi] = a.id;
+  s.occ[ai] = b.id;
   b.blocked = 0;
   b.cd = Math.max(b.cd, 2);
   reveal(s, a); senseSites(s, a);
   reveal(s, b); senseSites(s, b);
 }
 
-/** What an agent does when another agent stands in the cell it wants. */
+/**
+ * Push `b` one cell aside, away from `from`, to the free cell beside it farthest from `from`, and `from`
+ * takes the cell it left: otherwise `b` could step straight back in before `from` moved, and the two would
+ * go back and forth for good. A beacon planted in place is never moved. False if there is nowhere to push
+ * it: agents never share a cell.
+ */
+function pushAside(s: Sim, b: Agent, from: Agent): boolean {
+  if (planted(b)) return false;
+  let best: [number, number] | null = null;
+  let far = -1;
+  for (const [dx, dy] of freeNeighbors(s, b)) {
+    const v = Math.hypot(b.x + dx - from.x, b.y + dy - from.y);
+    if (v > far) [best, far] = [[dx, dy], v];
+  }
+  if (!best) return false;
+  const [bx, by] = [b.x, b.y];
+  tryMove(s, b, best[0], best[1]);
+  b.blocked = 0;
+  const dx = bx - from.x;
+  const dy = by - from.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) === 1 && tryMove(s, from, dx, dy).ok) from.heading = dirIndex(dx, dy);
+  return true;
+}
+
+/** Step to a free cell beside it, drawn at random: how an agent gets out of a jam it cannot pass. */
+function stepAway(s: Sim, a: Agent) {
+  const f = freeNeighbors(s, a);
+  if (!f.length) return;
+  const [dx, dy] = f[(roll(s, a) * f.length) | 0];
+  tryMove(s, a, dx, dy);
+  a.blocked = 1;
+}
+
+/**
+ * What an agent does when another agent stands in the cell it wants. Agents are machines: they never share a
+ * cell, and pass one another only where Priority lets a loaded hauler past an empty agent.
+ */
 function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
   a.blocked++;
   // Each side by its own fleet's aggression: a pushy agent outranks every agent of another fleet.
   const other = !!blocker && blocker.fleet !== a.fleet;
   if (other && pushy(s, a)) {
-    // A pushy agent shoves past another fleet's, and the agent it shoves loses a moment.
-    swapPlaces(s, a, blocker!);
-    blocker!.cd += RIVAL.shove;
-    a.blocked = 0;
-    s.shoves++;
+    // A pushy agent shoves another fleet's aside, if there is room beside it, and the agent it shoves loses
+    // a moment. With nowhere to shove it, nobody moves.
+    if (pushAside(s, blocker!, a)) {
+      blocker!.cd += RIVAL.shove;
+      a.blocked = 0;
+      s.shoves++;
+    }
     return;
   }
   // A guard of another fleet gives way to none of this fleet's agents, so one held up by it for a moment
   // steps aside, whatever its own right-of-way rule; otherwise the two could face each other for good.
   if (other && pushy(s, blocker!) && a.blocked >= 3) {
-    const f = freeNeighbors(s, a);
-    if (f.length) {
-      const [dx, dy] = f[(roll(s, a) * f.length) | 0];
-      tryMove(s, a, dx, dy);
-      a.blocked = 1;
-    }
+    stepAway(s, a);
     return;
   }
   const pol = cfgOf(s, a).policy;
-  if (pol === 1 && a.blocked >= 4) {
-    const f = freeNeighbors(s, a);
-    if (f.length) {
-      const [dx, dy] = f[(roll(s, a) * f.length) | 0];
-      tryMove(s, a, dx, dy);
-      a.blocked = 1;
-    }
-  } else if (pol === 2 && blocker) {
-    const pa = other && pushy(s, a) ? PUSHY_RANK : rank(a);
-    const pb = other && pushy(s, blocker) ? PUSHY_RANK : rank(blocker);
-    const [ax, ay] = DIRS[a.heading];
-    const [bx, by] = DIRS[blocker.heading];
-    // Equals pass each other when they are not going the same way, or when the one in front is stuck
-    // itself. Otherwise two meeting at an angle, or three in a ring each wanting the next one's cell,
-    // wait on each other for good. The lower id goes first; after a short wait, either one does.
-    const crossing = ax * bx + ay * by <= 0 || blocker.blocked >= 2;
-    if (pa > pb || (pa === pb && crossing && (a.id < blocker.id || a.blocked >= 4))) {
+  if (pol === 1 && a.blocked >= 4) stepAway(s, a);
+  else if (pol === 2 && blocker) {
+    // The one pass: a loaded hauler gets by an empty agent, as if the empty one pulled over to let it through.
+    if (a.carry && !blocker.carry && !planted(blocker)) {
       swapPlaces(s, a, blocker);
       a.blocked = 0;
+      return;
     }
+    const pa = other && pushy(s, a) ? PUSHY_RANK : rank(a);
+    const pb = other && pushy(s, blocker) ? PUSHY_RANK : rank(blocker);
+    // An agent of lower rank pulls aside for a higher one, when it is not busy loading ore.
+    if (pa > pb && blocker.state !== 'mining' && pushAside(s, blocker, a)) {
+      a.blocked = 0;
+      return;
+    }
+    const [ax, ay] = DIRS[a.heading];
+    const [bx, by] = DIRS[blocker.heading];
+    // Equals meeting head on, or at an angle, or one stuck behind another that is stuck itself: the lower
+    // id steps aside; after a short wait, either one does. Otherwise two meeting, or three in a ring each
+    // wanting the next one's cell, would wait on each other for good. Anyone held up long steps aside too.
+    const crossing = ax * bx + ay * by <= 0 || blocker.blocked >= 2;
+    if ((pa === pb && crossing && (a.id < blocker.id || a.blocked >= 4)) || a.blocked >= 8) stepAway(s, a);
   }
 }
 
@@ -1878,7 +1990,7 @@ function seekDetour(s: Sim, a: Agent, base: Int16Array) {
       const y = a.y + dy;
       if (!grid.inBounds(x, y)) continue;
       const j = grid.idx(x, y);
-      if (j === here || s.free[j] || !s.occ[j] || s.occ[j] === a.id || base[j] >= cur) continue;
+      if (j === here || !s.occ[j] || s.occ[j] === a.id || base[j] >= cur) continue;
       if (!jam.includes(j)) jam.push(j);
     }
   }
@@ -1956,7 +2068,7 @@ function stepOn(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'non
  */
 function sidestep(s: Sim, a: Agent, field: Int16Array, cur: number): boolean {
   const { grid } = s;
-  const open = (k: number) => s.free[k] || !s.occ[k];
+  const open = (k: number) => !s.occ[k];
   const opts: { dx: number; dy: number; r: number }[] = [];
   for (const [dx, dy] of DIRS) {
     if (!grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
@@ -2233,7 +2345,7 @@ function actGuard(s: Sim, a: Agent) {
     const p0 = prey;
     const away = DIRS.filter(([dx, dy]) => s.grid.canStep(s.rock, p0.x, p0.y, dx, dy))
       .map(([dx, dy]) => ({ dx, dy, v: off(p0.x + dx, p0.y + dy) }))
-      .filter((o) => !s.occ[s.grid.idx(p0.x + o.dx, p0.y + o.dy)] || s.free[s.grid.idx(p0.x + o.dx, p0.y + o.dy)])
+      .filter((o) => !s.occ[s.grid.idx(p0.x + o.dx, p0.y + o.dy)])
       .sort((p, q) => q.v - p.v)[0];
     if (!away || away.v <= off(p0.x, p0.y) || !tryMove(s, p0, away.dx, away.dy).ok) break;
     moved++;
@@ -2241,7 +2353,7 @@ function actGuard(s: Sim, a: Agent) {
   // A push with nowhere to go (rock or agents behind the hauler) moves nobody, so it staggers nobody:
   // otherwise the guard, pushing again every turn, would hold the hauler frozen beside it for good.
   if (!moved) return;
-  if (prey.state === 'mining' && off(prey.x, prey.y) > 0) prey.state = 'seek';
+  if (prey.state === 'mining' && off(prey.x, prey.y) > REACH.ore) prey.state = 'seek';
   prey.cd = Math.max(prey.cd, RIVAL.shove);
   s.shoves++;
 }
@@ -2432,11 +2544,17 @@ function setOut(s: Sim, f: Fleet, a: Agent) {
   // How well a spot keeps the spacing: 1 or more keeps it from every other beacon and from base.
   const fit = (x: number, y: number) =>
     Math.min(Math.hypot(x - f.base.x, y - f.base.y) / (spacing / 2), ...others.map((b) => Math.hypot(x - b.x, y - b.y) / spacing));
+  // A beacon takes up its cell for the whole run, so it stands in the open, never in a passage it would block.
+  const roomy = (i: number) => {
+    const x = i % g.w;
+    const y = (i / g.w) | 0;
+    return DIRS.every(([dx, dy]) => g.inBounds(x + dx, y + dy) && !s.rock[g.idx(x + dx, y + dy)]);
+  };
   let best = -1;
   let bestFit = -1;
   for (let k = 0; k < BEACON_DRAWS; k++) {
     const i = (f.rand() * g.size) | 0;
-    if (!reached[i] || s.rock[i] || s.free[i]) continue;
+    if (!reached[i] || s.rock[i] || s.free[i] || s.occ[i] || !roomy(i)) continue;
     const v = fit(i % g.w, (i / g.w) | 0);
     if (v > bestFit) {
       best = i;
@@ -2721,6 +2839,7 @@ function actHauler(s: Sim, a: Agent) {
     if (cfgOf(s, a).comm === 'trails') lay(s, a, a.x, a.y, 1);
     if (atBase(s, a)) {
       fleetOf(s, a).delivered += a.carry;
+      if (s.level.growth) fleetOf(s, a).store += a.carry;
       // The deposits' story in the report is the player's fleet's (A), as its sightings and news are.
       if (a.mem && !a.fleet) {
         const tr = s.trace.deposits[a.mem.id - 1];
@@ -2747,7 +2866,7 @@ function actHauler(s: Sim, a: Agent) {
   if (a.target) {
     if (inArea(a, a.target)) {
       a.state = 'mining';
-      a.cd = 5;
+      a.cd = 5 + workTime(s, a.target);
       return;
     }
     if (goTo(s, a, a.target) === 'none') dropTarget(a);
@@ -2940,6 +3059,214 @@ function switchTask(s: Sim, a: Agent): boolean {
   return false;
 }
 
+// ---------------------------------------------------------------- a colony that grows, and ore that comes back
+
+/**
+ * Births, deaths and the store, on missions where the colony grows (`Level.growth`, docs/growth.md). These are
+ * flows of the world, not decisions: no agent reads the store, and an agent's own behaviour is unchanged by
+ * how many others there are, except as it meets them.
+ */
+function lifeAndDeath(s: Sim, f: Fleet) {
+  const g = f.cfg.growth;
+  if (!g) return;
+  const mine = s.agents.filter((a) => a.fleet === f.id && a.role !== 'beacon');
+  let living = mine.length;
+  for (const a of mine)
+    if (a.dies <= s.tick) {
+      kill(s, a);
+      f.aged++;
+      living--;
+    }
+  // Every agent eats. What the store cannot pay is owed as hunger, and each `cost` of hunger owed costs the
+  // colony an agent: the one with least life left. So a starving colony shrinks at a rate set by its size.
+  f.store -= (g.upkeep * living) / (60 * TPS);
+  if (f.store < 0) {
+    f.hunger -= f.store;
+    f.store = 0;
+  } else f.hunger = 0;
+  const unit = Math.max(1, g.cost);
+  while (f.hunger >= unit && living > 0) {
+    let v: Agent | null = null;
+    for (const a of s.agents)
+      if (a.fleet === f.id && a.role !== 'beacon' && (!v || a.dies < v.dies || (a.dies === v.dies && a.id < v.id))) v = a;
+    kill(s, v!);
+    f.starved++;
+    f.hunger -= unit;
+    living--;
+  }
+  // One birth a tick at most, while the store pays for it and there is room: under the cap, and a free cell
+  // at base to build it on (a crowd at base holds births back until it moves off).
+  if (f.store >= g.cost && living < g.cap && spawn(s, f, nextRole(s, f), REACH.base)) {
+    f.store -= g.cost;
+    f.born++;
+  }
+}
+
+/** The type a fleet's next agent is born as: whichever is furthest below its share of the crew mix. */
+function nextRole(s: Sim, f: Fleet): Role {
+  const want = fleetPlan(s, f);
+  const have = {} as Record<Role, number>;
+  for (const a of s.agents) if (a.fleet === f.id) have[fielded(a)] = (have[fielded(a)] ?? 0) + 1;
+  let best: Role = FILLER;
+  let key = Infinity;
+  for (const def of ROLE_LIST) {
+    const w = want[def.role];
+    if (def.role === 'beacon' || !w) continue;
+    const r = (have[def.role] ?? 0) / w;
+    if (r < key || (r === key && w > want[best])) [best, key] = [def.role, r];
+  }
+  return best;
+}
+
+/** An agent dies where it stands: ore it carried falls to the ground there, and rubble it carried is left as a pile. */
+function kill(s: Sim, a: Agent) {
+  const i = s.grid.idx(a.x, a.y);
+  if (a.carry > 0) dropOre(s, a.x, a.y, a.carry);
+  a.carry = 0;
+  if (a.load > 0 && !s.free[i]) {
+    if (!s.rock[i]) {
+      s.rock[i] = 2;
+      s.pileV++;
+      s.terrainV++;
+    }
+    s.rubble[i] += a.load;
+    s.handled[i] += a.load;
+  }
+  a.load = 0;
+  removeAgent(s, a);
+}
+
+/** The player's colony has died out: nobody but beacons is left, and the store cannot pay for another. */
+function extinct(s: Sim): boolean {
+  const f = player(s);
+  return !s.agents.some((a) => a.fleet === 0 && a.role !== 'beacon') && f.store < (f.cfg.growth?.cost ?? 0);
+}
+
+/** Whether ore lies buried under this cell. Only a digger that can see the cell reads it (`pickupGoal`, `dropOk`): ore glints through rubble close up. */
+const oreBelow = (s: Sim, i: number) => s.buried.length > 0 && s.buried.some((b) => b.cells.includes(i));
+
+/** The cells over a buried deposit. */
+function coverCells(grid: Grid, d: DepositSpec): number[] {
+  const out: number[] = [];
+  for (let y = d.y - d.r; y <= d.y + d.r; y++) for (let x = d.x - d.r; x <= d.x + d.r; x++) if (grid.inBounds(x, y)) out.push(grid.idx(x, y));
+  return out;
+}
+
+const between = (r: () => number, [lo, hi]: [number, number]) => lo + r() * (hi - lo);
+function oreDelay(s: Sim): number {
+  return Math.max(1, Math.round(between(s.oreRand, s.level.ore?.every ?? [30, 60]) * TPS));
+}
+
+/** How ore comes back (`Level.ore`): regrowth in place, once a second, or the next new deposit when it is due. */
+function supplyOre(s: Sim) {
+  const o = s.level.ore!;
+  if (o.rule === 'regrow') {
+    if (s.tick % TPS) return;
+    const r = (player(s).cfg.growth?.regrow ?? 0) / 60;
+    const seep = (o.seep ?? 0) / 60;
+    if (r <= 0 && seep <= 0) return;
+    for (const d of s.deposits) {
+      if (d.dropped || d.amt >= d.amt0 || (d.amt <= 0 && !seep)) continue;
+      d.grow = (d.grow ?? 0) + r * d.amt * (1 - d.amt / d.amt0) + seep * d.amt0;
+      const n = Math.min(Math.floor(d.grow), d.amt0 - d.amt);
+      if (n > 0) {
+        d.amt += n;
+        d.grow -= n;
+        s.regrown += n;
+      }
+    }
+    return;
+  }
+  if (s.nextOre < 0 || s.tick < s.nextOre) return;
+  s.nextOre = s.tick + oreDelay(s);
+  const amt = Math.round(between(s.oreRand, o.amt ?? [20, 40]));
+  const r = 1;
+  const spot = oreSpot(s, r);
+  if (!spot) return;
+  const spec: DepositSpec = { x: spot.x, y: spot.y, r, amt };
+  s.surfaced += amt;
+  if (o.rule === 'surface') {
+    addDeposit(s, spec);
+    moment(s, 'surfaced', `A new deposit of ${amt} ore surfaced at (${spot.x},${spot.y})`);
+    note(s, 'SYS', 'A new deposit surfaced somewhere. The fleet does not know where.', 'w');
+    return;
+  }
+  // Buried: rubble over it, which nobody sees as more than rubble.
+  const cells = coverCells(s.grid, spec);
+  for (const i of cells) {
+    s.rock[i] = 2;
+    s.rubble[i] += o.units ?? 6;
+  }
+  s.pileV++;
+  s.terrainV++;
+  s.buried.push({ spec, cells, t: s.tick });
+  moment(s, 'surfaced', `${amt} ore surfaced under rubble at (${spot.x},${spot.y})`);
+}
+
+/**
+ * Open ground for new ore: every cell within one of its edge open, with nobody on it and no base or deposit
+ * there, reachable from base, and not too near base, another deposit or buried ore. Drawn with the ore's own dice.
+ */
+function oreSpot(s: Sim, r: number): Point | null {
+  const { grid } = s;
+  const base = player(s).base;
+  for (let k = 0; k < 200; k++) {
+    const x = r + 1 + ((s.oreRand() * (grid.w - 2 * r - 2)) | 0);
+    const y = r + 1 + ((s.oreRand() * (grid.h - 2 * r - 2)) | 0);
+    const i = grid.idx(x, y);
+    if (s.distBase[i] >= UNREACHED || Math.hypot(x - base.x, y - base.y) < 8) continue;
+    if (s.deposits.some((d) => d.amt > 0 && Math.hypot(d.x - x, d.y - y) < d.r + r + 4)) continue;
+    if (s.buried.some((b) => Math.hypot(b.spec.x - x, b.spec.y - y) < b.spec.r + r + 4)) continue;
+    let ok = true;
+    for (let yy = y - r - 1; yy <= y + r + 1 && ok; yy++)
+      for (let xx = x - r - 1; xx <= x + r + 1 && ok; xx++) {
+        const j = grid.idx(xx, yy);
+        if (s.rock[j] || s.free[j] || s.occ[j] || s.agents.some((a) => a.x === xx && a.y === yy)) ok = false;
+      }
+    if (ok) return { x, y };
+  }
+  return null;
+}
+
+/** Buried ore whose every cell is now clear is uncovered: it is an ordinary deposit from then on, for anyone who sees it. */
+function uncover(s: Sim) {
+  for (const b of [...s.buried]) {
+    if (b.cells.some((i) => s.rock[i] === 2)) continue;
+    s.buried.splice(s.buried.indexOf(b), 1);
+    addDeposit(s, b.spec);
+    moment(s, 'uncovered', `Diggers uncovered ${b.spec.amt} ore at (${b.spec.x},${b.spec.y})`);
+  }
+}
+
+/** However thin a deposit, a load takes at most this many times as long to work as from a full one. */
+export const WORK_CAP = 8;
+
+/**
+ * Ticks it takes to work a load out of a deposit, beyond the usual, where thin deposits are slow to work
+ * (`OreSupply.work`): longer the thinner it is, up to WORK_CAP times as long as from a full one.
+ */
+function workTime(s: Sim, d: Deposit): number {
+  const w = s.level.ore?.work;
+  if (!w || d.dropped || d.amt <= 0) return 0;
+  return Math.round(w * TPS * Math.min(WORK_CAP, d.amt0 / d.amt));
+}
+
+/** One sample of the player's colony: its stocks and the running totals of its flows. */
+function sampleGrowth(s: Sim, k: number) {
+  const f = player(s);
+  const pop: Partial<Record<Role, number>> = {};
+  for (const a of s.agents) if (!a.fleet && a.role !== 'beacon') pop[fielded(a)] = (pop[fielded(a)] ?? 0) + 1;
+  let ground = 0;
+  for (const d of s.deposits) if (!d.dropped && d.amt > 0) ground += d.amt;
+  s.trace.growth[k] = {
+    pop, store: f.store, ground, buried: s.buried.reduce((n, b) => n + b.spec.amt, 0),
+    regrown: s.regrown, surfaced: s.surfaced, born: f.born, aged: f.aged, starved: f.starved,
+  };
+}
+
+/** Living agents of the player's fleet, beacons apart: the colony's size. */
+export const population = (s: Sim) => s.agents.filter((a) => !a.fleet && a.role !== 'beacon').length;
+
 /** What each agent type does on its turn. */
 const BEHAVIORS: Record<Role, (s: Sim, a: Agent) => void> = {
   scout: actScout,
@@ -2978,6 +3305,8 @@ export function step(s: Sim) {
   if (s.fleets.some((f) => f.cfg.comm === 'radio')) radioRepeats(s);
   if (s.fleets.some((f) => f.picture && f.cfg.board === 'live')) liveSyncs(s);
   for (const f of s.fleets) if (f.pings.length) f.pings = f.pings.filter((p) => s.tick - p.t < PING_TICKS);
+  if (s.level.ore) supplyOre(s);
+  if (s.level.growth) for (const f of s.fleets) lifeAndDeath(s, f);
   // Shuffle the acting order so no agent always moves first.
   const order = s.agents.slice();
   for (let i = order.length - 1; i > 0; i--) {
@@ -2995,6 +3324,12 @@ export function step(s: Sim) {
       else if (a.role === 'digger') s.trace.digging[digActivityOf(a)]++;
     }
     if (a.blocked >= 25 && !fleetOf(s, a).opponent) stuck++;
+    // A hauler loading ore sees the deposit it stands at: once it is empty it stops at once and goes on its way,
+    // and where thin deposits are slow to work, a deposit that has grown back since it began loads sooner.
+    if (a.state === 'mining' && a.target && a.cd > 1) {
+      if (a.target.amt <= 0) a.cd = 1;
+      else if (s.level.ore?.work) a.cd = Math.min(a.cd, 5 + workTime(s, a.target));
+    }
     if (--a.cd > 0) continue;
     // Time left over from a fractional wait carries into the next, so an agent's average speed is exact.
     const over = a.cd;
@@ -3016,7 +3351,7 @@ export function step(s: Sim) {
   s.stuck = stuck;
   s.peakStuck = Math.max(s.peakStuck, stuck);
   if (s.level.experiment) {
-    if (s.tick >= s.limit || (s.level.endsMinedOut && minedOut(s))) s.over = 'done';
+    if (s.tick >= s.limit || (s.level.endsMinedOut && minedOut(s)) || (s.level.growth && extinct(s))) s.over = 'done';
   } else if (s.fleets[0].delivered >= s.quota) s.over = 'win';
   else if (s.tick >= s.limit) s.over = 'lose';
   if (s.tick % TRACE_EVERY === 0 || s.over) {
