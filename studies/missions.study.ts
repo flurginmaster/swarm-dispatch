@@ -1,7 +1,8 @@
+import { writeFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { LEVELS, levelSeed } from '../src/sim/levels';
 import { LESSONS, judge } from '../src/sim/lessons';
-import { createSim, player, runToEnd, withDefaults } from '../src/sim/sim';
+import { REACH, createSim, player, runToEnd, withDefaults } from '../src/sim/sim';
 import { TPS } from '../src/sim/grid';
 import type { Settings, Sim } from '../src/sim/types';
 
@@ -12,6 +13,7 @@ import type { Settings, Sim } from '../src/sim/types';
  * some missions by id; PAIRS sets the number of pairs (default 40).
  */
 test('missions', () => {
+  if (process.env.REACH) [REACH.base, REACH.ore] = process.env.REACH.split(',').map(Number);
   const only = process.env.STUDY_ONLY?.split(',');
   const pairs = Number(process.env.PAIRS ?? 40);
   const seeds = Array.from({ length: pairs }, (_, k) => 1000 + k * 7919);
@@ -46,4 +48,5 @@ test('missions', () => {
     console.log(line);
   }
   console.log('\n' + lines.join('\n'));
+  if (process.env.STUDY_OUT) writeFileSync(process.env.STUDY_OUT, lines.join('\n') + '\n');
 });

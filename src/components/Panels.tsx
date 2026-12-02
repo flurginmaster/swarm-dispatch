@@ -49,7 +49,7 @@ const LEAD_TEXT = {
 const POLICY_NOTE: Record<Policy, string> = {
   0: 'Wait for the cell to clear, however long it takes. Two agents facing each other will wait forever.',
   1: 'An agent blocked on its way steps aside at once, if a free cell beside it is just as near its goal and leads on. Failing that, after a short wait it steps to a random free cell. One that gets no nearer its goal for 1 s gives up on that path and plans a way round the agents it sees ahead, if there is one not much longer. Messy, but nothing locks up.',
-  2: 'Loaded haulers outrank empty haulers, which outrank scouts and beacons. The lower rank gives way to the higher. Equals pass each other unless they are going the same way, or the one in front is stuck itself.',
+  2: 'Loaded haulers outrank empty haulers, which outrank scouts. A loaded hauler gets past an empty agent, as if it pulled over to let it by: the one pass allowed. Otherwise the lower rank pulls aside for the higher, if it has room. Equals meeting head on, or at an angle, take turns: one steps aside.',
 };
 
 const STATE_TEXT: Record<string, string> = {

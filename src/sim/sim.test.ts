@@ -24,6 +24,20 @@ describe('simulation', () => {
     expect([a.tick, player(a).delivered, a.seenCount]).toEqual([b.tick, player(b).delivered, b.seenCount]);
   });
 
+  // Agents are machines: on every mission, two agents never stand in one cell, at base, at the ore or anywhere.
+  it('never puts two agents in one cell', () => {
+    for (const level of LEVELS) {
+      const li = LEVELS.indexOf(level);
+      const s = createSim(level, withDefaults(level), levelSeed(li));
+      for (let t = 0; t < 1500 && !s.over; t++) {
+        if (t) step(s);
+        const cells = s.agents.map((a) => s.grid.idx(a.x, a.y));
+        expect(new Set(cells).size, `${level.id} at tick ${s.tick}`).toBe(cells.length);
+        for (const a of s.agents) expect(s.occ[s.grid.idx(a.x, a.y)], `${level.id}: ${agentLabel(a)}`).toBe(a.id);
+      }
+    }
+  }, 120_000);
+
   it('keeps the fleet inside the budget, and radio costs 3 slots', () => {
     const level = LEVELS[0];
     const s = createSim(level, { ...level.defaults, comm: 'radio', crew: { scout: 2 }, decay: decayOf(60) }, 1);
@@ -339,7 +353,8 @@ describe('Signal', () => {
     }, 1200);
     const later = s.agents.filter((a) => a.role === 'beacon');
     expect(later.map((a) => [a.x, a.y])).toEqual(at0);
-    for (const a of later) expect(s.occ[s.grid.idx(a.x, a.y)]).not.toBe(a.id);
+    // A beacon takes up its cell, as every agent does: nobody drives through it.
+    for (const a of later) expect(s.occ[s.grid.idx(a.x, a.y)]).toBe(a.id);
     // Beacons pass on news they only heard, so they end up knowing of finds second-hand.
     expect(later.some((a) => [...a.known.values()].some((r) => !r.first))).toBe(true);
   });
@@ -603,11 +618,14 @@ describe('Stigmergy', () => {
 
   // Whether keeping off paths also keeps the road open more is not asserted: over 121 runs the
   // difference is within noise (see docs/digger-balance.md).
-  it('diggers that keep off worn paths never drop rubble on them; diggers that ignore paths do', () => {
+  // Only a digger walled in, or one that has carried its load twice too long, puts it on a path: rare, now that
+  // agents never share a cell and a crowd can hold a digger up.
+  it('diggers that keep off worn paths rarely drop rubble on them; diggers that ignore paths often do', () => {
     const kept = SEEDS.map((seed) => play(i, {}, seed));
-    expect(kept.every((s) => s.trace.onPath === 0)).toBe(true);
     const ignored = SEEDS.map((seed) => play(i, { avoidPaths: false }, seed));
-    expect(ignored.reduce((n, s) => n + s.trace.onPath, 0)).toBeGreaterThan(0);
+    const on = (ss: Sim[]) => ss.reduce((n, s) => n + s.trace.onPath, 0);
+    expect(kept.filter((s) => s.trace.onPath === 0).length).toBeGreaterThanOrEqual(SEEDS.length - 2);
+    expect(on(kept) * 10).toBeLessThan(on(ignored));
   }, 60_000);
 
   it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Two Fleets and Contested Ground are experiments', () => {
@@ -1147,10 +1165,12 @@ describe('Fleets', () => {
     expect(s.fleets.map((f) => f.cfg.comm)).toEqual(['trails', 'radio']);
     expect(count(0)).toBe(level.budget);
     expect(count(1)).toBe(level.budget - 3); // radio takes 3 slots
+    // Each starts at its own base, never two in a cell: the pad first, then the nearest ring with room.
     for (const a of s.agents) {
       const b = s.fleets[a.fleet].base;
-      expect(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)), agentLabel(a)).toBeLessThanOrEqual(1);
+      expect(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)), agentLabel(a)).toBeLessThanOrEqual(3);
     }
+    expect(new Set(s.agents.map((a) => s.grid.idx(a.x, a.y))).size).toBe(s.agents.length);
     expect(s.agents.filter((a) => a.fleet === 1).every((a) => agentLabel(a).startsWith('B·'))).toBe(true);
   });
 

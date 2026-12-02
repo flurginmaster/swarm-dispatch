@@ -6,7 +6,7 @@ import {
 } from '../sim';
 import type { Activity, DigActivity, Moment, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
-import { ActivityTimeline, FlowChart, RoleTimeline } from './Dynamics';
+import { ActivityTimeline, FlowChart, GrowthChart, PhasePlot, RoleTimeline } from './Dynamics';
 
 const HAULER_KEYS: Activity[] = ['search', 'lead', 'ore', 'wait'];
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
@@ -104,6 +104,19 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
         </section>
 
         <Lesson sim={sim} />
+
+        {sim.level.growth && (
+          <>
+            <section>
+              <h3>The colony and its ore, over time</h3>
+              <GrowthChart sim={sim} />
+            </section>
+            <section>
+              <h3>The colony against its ore</h3>
+              <PhasePlot sim={sim} />
+            </section>
+          </>
+        )}
 
         {sim.level.switching && (
           <section>

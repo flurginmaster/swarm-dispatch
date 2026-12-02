@@ -89,6 +89,72 @@ export interface Config {
   aggression: Aggression;
   /** How its haulers without radio pick among deposits they know of. */
   pick: Pick;
+  /** Missions where the colony grows and dies (`Level.growth`): its birth and death rules. Unset elsewhere. */
+  growth?: Growth;
+}
+
+/**
+ * How a fleet's population grows and dies, on missions with `Level.growth`. See docs/growth.md.
+ * Ore taken home goes into the fleet's store as well as its score; births are paid from the store and
+ * every agent eats from it.
+ */
+export interface Growth {
+  /** Ore in store one new agent costs. */
+  cost: number;
+  /** Ore each agent eats from the store per minute. Beacons eat nothing. */
+  upkeep: number;
+  /**
+   * An agent's working life in seconds, on average: each is drawn within a quarter either way when it is
+   * born. 0 means agents never die of age.
+   */
+  life: number;
+  /** The most agents the fleet may have at once, beacons apart. */
+  cap: number;
+  /** Ore in the store when the run starts. */
+  start: number;
+  /**
+   * A setting of the world, kept on the player's fleet: on missions where ore regrows in place
+   * (`OreSupply.rule` 'regrow'), how fast. Each minute a deposit grows by this fraction of what it holds,
+   * times how far it is below its starting size; so fastest when half full, and never from empty.
+   */
+  regrow: number;
+}
+
+/**
+ * How ore comes back on a mission where the colony grows (`Level.ore`):
+ * - 'regrow': each deposit grows back in place toward its starting size (`Growth.regrow`), but one mined
+ *   out stays empty.
+ * - 'surface': deposits never grow back; new ones surface on open ground every so often.
+ * - 'buried': new ones surface under rubble, and nobody can see or reach them until diggers clear it.
+ */
+export type OreRule = 'regrow' | 'surface' | 'buried';
+
+export interface OreSupply {
+  rule: OreRule;
+  /** 'surface' and 'buried': seconds from one new deposit to the next, and how much ore each holds, between these two. */
+  every?: [number, number];
+  amt?: [number, number];
+  /** 'buried': rubble per cell over a buried deposit. */
+  units?: number;
+  /**
+   * 'regrow': seconds a hauler takes to work one load out of a full deposit. A thinner deposit takes longer in
+   * proportion (half full, twice as long), so a deposit worked down yields slowly. Unset: no time beyond the usual.
+   */
+  work?: number;
+  /**
+   * 'regrow': ore that seeps back into every deposit each minute, empty or not, as a fraction of its starting
+   * size, on top of the regrowth. Unset or 0: a deposit mined out stays empty for good.
+   */
+  seep?: number;
+}
+
+/** Ore under rubble (`OreRule` 'buried', or a map's `MapBuilder.buried`): a deposit nobody can see until every cell over it is clear. */
+export interface Buried {
+  spec: DepositSpec;
+  /** The rubble cells over it. */
+  cells: number[];
+  /** Tick it was buried (0 for ore buried in the map). */
+  t: number;
 }
 
 export type DropRule = 'heap' | 'spread' | 'carry' | 'clear';
@@ -192,6 +258,8 @@ export interface Deposit extends DepositSpec {
   rivalSeen: boolean;
   /** Ore set down on the ground: the deposit it was mined from, so ore taken from it counts as that deposit's. */
   origin?: Deposit;
+  /** Ore regrown in place (`OreSupply` 'regrow') that does not yet make a whole unit. */
+  grow?: number;
 }
 
 /** A route around agents an agent saw jamming its path, planned on its own map. */
@@ -281,6 +349,9 @@ export interface Agent {
   synced: number;
   /** All Hands: the ore it set down to dig, which it fetches once it hauls again. Its own memory, like any other. */
   stash: Deposit | null;
+  /** Missions where the colony grows: the tick it was born (0 for the starting crew), and the tick it dies of age (Infinity if never). */
+  born: number;
+  dies: number;
 }
 
 /**
@@ -335,6 +406,13 @@ export interface Fleet {
   /** For the chatter log only: deposits its radio has announced, and when it last logged a warning of rivals at each. */
   announced: Set<number>;
   warned: Map<number, number>;
+  /** Missions where the colony grows: ore in store (paid into by deliveries, out by births and upkeep), and upkeep owed while it is empty. */
+  store: number;
+  hunger: number;
+  /** Agents born so far, and agents that died of age, and of hunger. */
+  born: number;
+  aged: number;
+  starved: number;
 }
 
 /** A fleet beyond the player's on a mission with several: its name, base and the rules it starts on. */
@@ -376,6 +454,8 @@ export interface MapBuilder {
   blob(cx: number, cy: number, r: number): void;
   clearBase(): void;
   dep(x: number, y: number, r: number, amt: number): void;
+  /** A deposit under rubble, `units` per cell over it: nobody sees or reaches it until diggers clear every cell. */
+  buried(x: number, y: number, r: number, amt: number, units: number): void;
   /** Fill a box with rubble, `units` per cell. */
   rubble(x0: number, y0: number, x1: number, y1: number, units: number): void;
   nearDep(x: number, y: number, d: number): boolean;
@@ -507,6 +587,14 @@ export interface Level {
   groundOre?: boolean;
   /** The player sets only the rival's stance and how their haulers treat it: every other control is hidden, and fixed. */
   rivalOnly?: boolean;
+  /**
+   * The colony grows and dies (docs/growth.md): ore home pays for new agents, every agent eats from the
+   * store, and agents die of age and of hunger. The rules are each fleet's `Config.growth`. The budget is
+   * only the starting crew; the crew mix is the mix of the agents born.
+   */
+  growth?: boolean;
+  /** Where the colony grows, how ore comes back. Unset: it does not. */
+  ore?: OreSupply;
   build(g: MapBuilder): void;
 }
 
@@ -535,7 +623,7 @@ export interface DepositTrace {
   delivered: number;
 }
 
-export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened' | 'closed' | 'cave-in' | 'knock';
+export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened' | 'closed' | 'cave-in' | 'knock' | 'uncovered' | 'extinct';
 
 export interface Moment {
   t: number;
@@ -598,6 +686,25 @@ export interface Trace {
   /** All Hands (`Level.groundOre`): ore workers set down to dig, and ore picked back up off the ground, in units. */
   setDown: number;
   pickedUp: number;
+  /** Missions where the colony grows, the player's fleet's stocks and flows, sampled with `delivered`. Empty elsewhere. */
+  growth: GrowthSample[];
+}
+
+/** One sample of a growing colony's stocks and flows (Trace.growth). Births, deaths and ore added are running totals. */
+export interface GrowthSample {
+  /** Living agents of each type the fleet fielded (a worker counts as a hauler), beacons apart. */
+  pop: Partial<Record<Role, number>>;
+  /** Ore in store. */
+  store: number;
+  /** Ore in deposits agents could reach (uncovered, not lying loose), and ore still buried. */
+  ground: number;
+  buried: number;
+  /** Ore regrown in place, and surfaced, so far. */
+  regrown: number;
+  surfaced: number;
+  born: number;
+  aged: number;
+  starved: number;
 }
 
 /** One rich deposit running out, on a run with several fleets (Trace.richOut). */
@@ -671,6 +778,14 @@ export interface Sim {
   spilled: number;
   /** Ore lying on the ground, by cell (`Deposit.dropped`), while it has any left. */
   loose: Map<number, Deposit>;
+  /** Deposits under rubble, not yet uncovered. Nobody knows of them; they join `deposits` only when uncovered. */
+  buried: Buried[];
+  /** Dice for where and when new ore surfaces, apart from the agents' dice. */
+  oreRand: () => number;
+  /** Tick the next deposit surfaces (`OreSupply` 'surface' and 'buried'), and ore regrown and surfaced so far. */
+  nextOre: number;
+  regrown: number;
+  surfaced: number;
   knocks: number;
   /** When the chatter log last noted a knock, so it notes one every so often. Log only. */
   knockNoted: number;

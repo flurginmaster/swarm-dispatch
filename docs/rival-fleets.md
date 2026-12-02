@@ -25,6 +25,8 @@ A guard (the `guard` role) carries nothing. It sees 7 cells and moves as fast as
 - **It pushes intruders away** (pushy or hostile): the other fleet's empty hauler nearest it within 4 cells of the deposit's edge, it closes in on and pushes a cell away from the deposit, staggering it for 2 s, and follows to push again while the hauler stays in the zone. A hauler pushed off the ore it was loading has to walk back in. A pushy guard lets a loaded hauler go: it is leaving. Guards give way to none of the other fleet's agents, so a hauler held up by one steps aside after a moment, whatever its right-of-way rule; without that, a guard and a hauler could face each other for good.
 - **It knocks loads loose** (hostile): a loaded intruder it reaches, it knocks the load out of. **The ore falls where it was knocked**, as a small pile anyone may pick up (`dropOre`; a `Deposit` with `dropped`, left out of the report's deposit table). The guard then walks straight back to its deposit, laying its own fleet's scent as it goes, so its fleet's haulers can follow the way to the loose ore.
 
+A guard that runs into one of the other fleet's agents pushes it a cell aside and takes the cell it left; with no room to push it into, nobody moves, since two agents never share a cell (2026-12, before which a guard swapped places with it).
+
 Only guards push. Haulers of either fleet never shove or jostle, so on Two Fleets, which has no guards, a fleet's `aggression` does nothing.
 
 Tunables are in `RIVAL` (`src/sim/sim.ts`): `zone` 4, `push` 1 cell, `shove` 20 ticks, `knock` 5 ticks, and `scent` 2.5 for the guard's trail back.

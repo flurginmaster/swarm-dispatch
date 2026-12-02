@@ -1,4 +1,4 @@
-import { TPS, fleetLetter, played, rivalFleet, routeOpen, stats, player } from '../sim';
+import { TPS, fleetLetter, played, population, rivalFleet, routeOpen, stats, player } from '../sim';
 import type { Sim } from '../sim';
 import { formatTicks, pct } from '../game/format';
 
@@ -47,6 +47,17 @@ export function Hud({ sim }: { sim: Sim }) {
           <output>{player(sim).delivered}</output>
         )}
       </div>
+      )}
+      {sim.level.growth && (
+        <div className={`stat${player(sim).hunger > 0 ? ' warn' : ''}`}>
+          <span className="stat-label">Colony</span>
+          <output>
+            {population(sim)}{' '}
+            <small>
+              {Math.floor(player(sim).store)} ore in store · {player(sim).born} born · {player(sim).aged + player(sim).starved} died
+            </small>
+          </output>
+        </div>
       )}
       {route && last !== undefined && (
         <div className={`stat${last > route.open ? ' warn' : ''}`}>

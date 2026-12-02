@@ -72,6 +72,12 @@ Recommendation: the second, since it is the mission about networks; keep the sur
 
 **Free Play and Sandbox** (Emergence). Little measured change. Sandbox beacons now walk out to the farthest ground they have seen themselves, not the fleet's farthest. With 52 agents the cost is small (8 s on a 3-minute run).
 
+## Agents born during a run
+
+On missions where the colony grows (docs/growth.md), an agent born mid-run starts like the starting crew: a blank map of its own plus base, and the survey if its fleet has one. It inherits nothing from the agents already working, and learns only what it sees and what reaches it by its fleet's signals. When an agent dies, everything it knew dies with it. No agent reads the store, the colony's size or another agent's age.
+
+Diggers see ore lying under rubble, but only within their own vision (it glints through close up). That is their own eyes, not a map: it adds nothing to what they know of deposits.
+
 ## Second-hand maps
 
 The proposal: scouts, and any agent with radio, pass on what they know of the terrain, not only of the ore.

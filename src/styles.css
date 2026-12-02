@@ -248,6 +248,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .shut-key { background: var(--ink); opacity: 0.35; }
 .fall-key { width: 0 !important; border-left: 1px dashed var(--mute); }
 .road .legend-row { margin-top: 4px; }
+/* A colony that grows: agents by type, the ore that feeds them, and the two against each other. */
+.chart.growth { display: flex; flex-direction: column; gap: 4px; }
+.chart .flow-ground { fill: none; stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; }
+.chart .flow-buried { fill: none; stroke: var(--s2); stroke-width: 1.5; stroke-dasharray: 4 3; stroke-linejoin: round; }
+.chart .flow-store { fill: none; stroke: var(--s4); stroke-width: 2; stroke-linejoin: round; }
+.ground-key { background: var(--s1); height: 2px !important; vertical-align: 3px !important; }
+.buried-key { width: 12px !important; height: 0 !important; border-top: 2px dashed var(--s2); vertical-align: 3px !important; border-radius: 0 !important; }
+.store-key { background: var(--s4); height: 2px !important; vertical-align: 3px !important; }
+.chart.phase { max-width: 420px; }
+.chart.phase svg { display: block; width: 100%; height: auto; }
+.chart .phase-path { fill: none; stroke: var(--s1); stroke-width: 1.5; stroke-linejoin: round; opacity: 0.85; }
+.chart .phase-start { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
+.chart .phase-end { fill: var(--ink); }
+.chart .phase-hover { fill: none; stroke: var(--s4); stroke-width: 2; }
+.phase-start-key { border: 1.5px solid var(--ink); border-radius: 50% !important; box-sizing: border-box; }
+.phase-end-key { background: var(--ink); border-radius: 50% !important; }
 .question { font-size: 15px; color: var(--ink); margin: 0 0 6px; }
 /* What the mission teaches: the idea, then the claim checked against this run. */
 .lesson-idea { font-size: 14.5px; line-height: 1.55; max-width: 68ch; margin: 0; }

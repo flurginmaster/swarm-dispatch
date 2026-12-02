@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { LEVELS, levelSeed } from '../src/sim/levels';
 import { ROLES } from '../src/sim/roles';
-import { DIG, createSim, routeOpen, runToEnd, withDefaults } from '../src/sim/sim';
+import { DIG, createSim, player, routeOpen, runToEnd, withDefaults } from '../src/sim/sim';
 import type { Settings, Sim } from '../src/sim/types';
 
 /**
@@ -93,10 +93,10 @@ test('digger study', () => {
       [
         group.padEnd(10),
         label.padEnd(16),
-        `${pct(routeOpen(own)).padStart(4)}, ${pct(routeOpen(own, 1 / 3)).padStart(4)}, ${own.delivered} ore`.padEnd(26),
+        `${pct(routeOpen(own)).padStart(4)}, ${pct(routeOpen(own, 1 / 3)).padStart(4)}, ${player(own).delivered} ore`.padEnd(26),
         pct(avg((s) => routeOpen(s))).padStart(5),
         pct(avg((s) => routeOpen(s, 1 / 3))).padStart(5),
-        avg((s) => s.delivered).toFixed(1).padStart(5),
+        avg((s) => player(s).delivered).toFixed(1).padStart(5),
         avg((s) => s.trace.fell).toFixed(0).padStart(4),
         moved.toFixed(0).padStart(5),
         pct(churn).padStart(5),
