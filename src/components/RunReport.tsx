@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
-  fleetLetter, judge, lessonFor, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
+  cycles, fleetLetter, judge, lessonFor, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
 import type { Activity, DigActivity, Moment, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
@@ -31,6 +31,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
 
   const won = sim.over === 'win';
   const exp = sim.level.experiment;
+  const colony = sim.level.growth ? cycles(sim) : null;
   const stars = starsFor(sim);
   const { explored, waitFrac } = stats(sim);
   const lines = useMemo(() => story(sim), [sim]);
@@ -65,6 +66,13 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
               />
             ))}
             <Tile label="Mapped, by both" value={pct(explored)} />
+          </div>
+        ) : exp && sim.level.growth ? (
+          <div className="tiles">
+            <Tile label="Ore home" value={String(player(sim).delivered)} />
+            <Tile label="Colony at its peak" value={String(colony!.peak)} />
+            <Tile label="Booms" value={String(colony!.booms)} />
+            <Tile label="Ore left in the deposits" value={String(Math.round(sim.trace.growth[sim.trace.growth.length - 1]?.ground ?? 0))} />
           </div>
         ) : exp ? (
           <div className="tiles">
@@ -602,12 +610,16 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   // With a rival too, the measure is the player's share of all the ore.
   const multi = sim.fleets.length > 1;
   const exp = multi || !!sim.level.experiment;
-  const measure = (r: Replay) => (multi ? r.share : r.open);
+  // A growing colony's experiment has no road: there the measure is ore home, as a share of the most any replay brought.
+  const byOre = !multi && !!sim.level.experiment && !sim.level.route;
+  const oreTop = Math.max(1, ...rows.flatMap((r) => [r.here?.delivered ?? 0, ...r.more.map((m) => m.delivered)]));
+  const measure = (r: Replay) => (multi ? r.share : byOre ? r.delivered / oreTop : r.open);
   const rank = exp ? (r: Row) => (r.here ? measure(r.here) : -1) : score;
   // Rows keep their place while replays come in, then sort best first once every bar is known.
   const sorted = rows.every((r) => r.here) ? [rows[0], ...rows.slice(1).sort((a, b) => rank(b) - rank(a))] : rows;
   const random = sim.level.random;
-  const avg = (rs: Replay[]) => pct(rs.reduce((n, r) => n + measure(r), 0) / (rs.length || 1));
+  const avg = (rs: Replay[]) =>
+    byOre ? `${Math.round(rs.reduce((n, r) => n + r.delivered, 0) / (rs.length || 1))} ore` : pct(rs.reduce((n, r) => n + measure(r), 0) / (rs.length || 1));
   const word = multi ? 'of all ore' : 'open';
   return (
     <div className="whatif">
@@ -623,9 +635,9 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
       <div className="wi-rows" role="table" aria-label="One-change replays">
         <div className="wi-row wi-headrow" role="row">
           <span role="columnheader">Change</span>
-          <span role="columnheader">{multi ? 'Share of all ore, this map and dice' : exp ? 'Short way open, this map and dice' : 'Ore home, this map and dice'}</span>
+          <span role="columnheader">{multi ? 'Share of all ore, this map and dice' : exp && !byOre ? 'Short way open, this map and dice' : 'Ore home, this map and dice'}</span>
           <span role="columnheader">Result</span>
-          <span role="columnheader">{multi ? `Share, ${seeds.length} more runs` : exp ? `Open, ${seeds.length} more runs` : `Wins, ${seeds.length} more runs`}</span>
+          <span role="columnheader">{multi ? `Share, ${seeds.length} more runs` : byOre ? `Ore home, ${seeds.length} more runs` : exp ? `Open, ${seeds.length} more runs` : `Wins, ${seeds.length} more runs`}</span>
         </div>
         {sorted.map((row) => (
           <div key={row.v.label} className={`wi-row${row.mine ? ' mine' : ''}`} role="row">
@@ -644,7 +656,9 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
             <span role="cell">
               {!row.here
                 ? '…'
-                : exp
+                : byOre
+                  ? `${row.here.delivered} ore`
+                  : exp
                   ? `${pct(measure(row.here))} ${word}, ${row.here.delivered} ore`
                   : row.here.over === 'win'
                     ? `won at ${clock(row.here.tick)}`

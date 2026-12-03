@@ -1,5 +1,6 @@
 import { DIRS, Grid, RADIO_COST, TPS, UNREACHED, dirIndex, mulberry32, visionOffsets } from './grid';
 import { LEVELS } from './levels';
+import { cycles } from './cycles';
 import { BASIC_ROLES, FILLER, ROLES, ROLE_LIST } from './roles';
 import type {
   Point,
@@ -467,7 +468,11 @@ export function atDefaults(s: Sim): boolean {
     const c = f.cfg;
     const keys = Object.keys(d) as (keyof Settings)[];
     return keys.every((k) =>
-      k === 'crew' ? ROLE_LIST.every((r) => (c.crew[r.role] ?? 0) === (d.crew[r.role] ?? 0) || r.role === FILLER) : c[k] === d[k],
+      k === 'crew'
+        ? ROLE_LIST.every((r) => (c.crew[r.role] ?? 0) === (d.crew[r.role] ?? 0) || r.role === FILLER)
+        : k === 'growth'
+          ? JSON.stringify(c.growth) === JSON.stringify(d.growth)
+          : c[k] === d[k],
     );
   });
 }
@@ -3163,7 +3168,7 @@ function supplyOre(s: Sim) {
   if (o.rule === 'regrow') {
     if (s.tick % TPS) return;
     const r = (player(s).cfg.growth?.regrow ?? 0) / 60;
-    const seep = (o.seep ?? 0) / 60;
+    const seep = (player(s).cfg.growth?.seep ?? o.seep ?? 0) / 60;
     if (r <= 0 && seep <= 0) return;
     for (const d of s.deposits) {
       if (d.dropped || d.amt >= d.amt0 || (d.amt <= 0 && !seep)) continue;
@@ -3419,8 +3424,33 @@ function fleetObservations(s: Sim): string[] {
   return out;
 }
 
+/** What a growing colony's run suggests trying next (Boom and Bust), from the shape it took. */
+function growthObservations(s: Sim): string[] {
+  const g = player(s).cfg.growth;
+  const tr = s.trace.growth;
+  if (!g || tr.length < 2) return [];
+  const c = cycles(s);
+  const out: string[] = [];
+  if (c.shape === 'cycles')
+    out.push(`The colony boomed ${c.booms} times and crashed after each. Lower "Most agents" below the size the ore can feed, say 40, and run it again: does it settle, and does it bring home more?`);
+  else if (c.shape === 'extinct')
+    out.push(`The colony died out.${(g.seep ?? 0) === 0 ? ' With no seepage, a deposit stripped bare never grows back.' : ''} Try a lower "Most agents", so the deposits are never stripped bare.`);
+  else if (c.shape === 'collapse')
+    out.push(`The colony crashed from ${c.peak} to ${c.end} and never boomed again. Try faster regrowth or more seepage, and see whether the deposits come back while some of the colony is still alive to work them.`);
+  else if (c.peak >= g.cap)
+    out.push(`The colony held at its limit of ${g.cap}. Raise "Most agents" and look for the size at which it starts to boom and bust, and watch the ore it brings home as you do.`);
+  else out.push(`The colony settled at about ${c.end} agents, below its limit of ${g.cap}: the ore, or what agents cost to build and feed, held it there.`);
+  const left = tr[tr.length - 1].ground;
+  const start = tr[0].ground;
+  if (start > 0 && left < start / 4)
+    out.push(`The deposits ended the run nearly bare: ${Math.round(left)} of ${Math.round(start)} ore. A colony this size takes ore faster than it grows back.`);
+  out.push('Watch the colony chart: the colony peaks after the ore in the ground does. Agents built in a boom go on working, and eating, after the deposits are stripped.');
+  return out;
+}
+
 /** What an experiment run suggests trying next. Not hints toward a win: there is none. */
 function observations(s: Sim): string[] {
+  if (s.level.growth && s.fleets.length === 1) return growthObservations(s);
   if (s.fleets.length > 1) return fleetObservations(s);
   if (s.level.switching) return switchObservations(s);
   const c = player(s).cfg;

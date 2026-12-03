@@ -500,6 +500,51 @@ export const LEVELS: Level[] = [
       twin((x, y) => g.dep(x, y, 1, 20))(28, 26);
     },
   },
+  {
+    id: 'boom-and-bust',
+    name: 'Boom and Bust',
+    concept: 'Limits to growth',
+    complexity: {
+      rank: 4,
+      profile: {
+        environment: { level: 3, note: 'Deposits grow back in place: fastest half full, barely at all once stripped.' },
+        agents: { level: 3, note: 'Agents are built from ore in store, eat from it, and wear out.' },
+        purpose: { level: 3, note: 'No quota: the colony lives on what it brings home.' },
+        connectivity: { level: 2, note: 'Radio between neighbours. Nobody knows the colony\'s size or what is in store.' },
+        time: { level: 3, note: 'Twenty-five minutes: a boom takes minutes to build, and the bust comes after.' },
+      },
+    },
+    goal: 'An experiment, with no quota. Ore home feeds the colony and pays for new agents. Set how it grows, run it until the storm, and watch it boom and bust, or settle.',
+    brief: 'Ore taken home goes into a store. While the store holds the price of an agent, and there is room, the colony builds one at base; every agent eats from the store and wears out in time. The deposits grow back in place, fastest when half full and slowly once stripped bare. No agent knows how big the colony is or what is in store: each one only hauls.',
+    quota: 0,
+    time: 1500,
+    budget: 12,
+    size: 'medium',
+    roles: ['scout', 'hauler'],
+    growth: true,
+    growthOnly: true,
+    ore: { rule: 'regrow', seep: 0.06 },
+    experiment: {
+      question: 'What keeps a colony that lives on its own harvest from booming and busting?',
+      look: [
+        'The colony chart in the run report: how big did the colony get, how far did it fall, and did it boom again?',
+        'Lower "Most agents" until the colony stops booming. What happens to the ore it brings home?',
+        'Try dearer births, a shorter working life, or faster regrowth. Which ones settle the colony, and at what size?',
+      ],
+    },
+    fixed: { comm: 'radio', crew: { scout: 2 }, range: 10, hops: 1, memory: 60, curiosity: 0.1, policy: 2 },
+    defaults: {
+      comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 10, hops: 1, spacing: 10, pileLimit: 40,
+      collapse: 0, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive',
+      contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread',
+      growth: { cost: 3, upkeep: 0.4, life: 300, cap: 150, start: 20, regrow: 2, seep: 0.06 },
+    },
+    build(g) {
+      g.setBase(5, 21);
+      for (const [x, y, r] of [[20, 10, 2], [24, 30, 3], [36, 18, 2], [46, 8, 2], [50, 32, 3], [58, 20, 2]]) g.blob(x, y, r);
+      for (const [x, y] of [[16, 20], [28, 8], [30, 32], [42, 26], [52, 14], [60, 30]]) g.dep(x, y, 1, 60);
+    },
+  },
 ];
 
 /**

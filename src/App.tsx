@@ -10,10 +10,10 @@ import { AgentLegend } from './components/AgentLegend';
 import { RunReport } from './components/RunReport';
 import { Intro } from './components/Intro';
 import { introSeen, markIntroSeen } from './game/storage';
-import { BriefPanel, CommsPanel, DigPanel, FleetPanel, Inspector, PolicyPanel, RivalPanel, WorkPanel } from './components/Panels';
+import { BriefPanel, CommsPanel, DigPanel, FleetPanel, GrowthPanel, Inspector, PolicyPanel, RivalPanel, WorkPanel } from './components/Panels';
 import { Segmented } from './components/Segmented';
 
-const SPEEDS: Speed[] = [1, 2, 4, 8];
+const SPEEDS: Speed[] = [1, 2, 4, 8, 16];
 
 export default function App() {
   const g = useGame();
@@ -148,7 +148,8 @@ export default function App() {
               ))}
             </div>
           )}
-          {!sim.level.rivalOnly && (
+          {sim.level.growth && <GrowthPanel sim={sim} fleet={fleet} configure={configure} />}
+          {!sim.level.rivalOnly && !sim.level.growthOnly && (
             <>
               <FleetPanel sim={sim} fleet={fleet} configure={configure} />
               <CommsPanel sim={sim} fleet={fleet} configure={configure} />

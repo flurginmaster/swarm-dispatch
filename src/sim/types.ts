@@ -118,6 +118,11 @@ export interface Growth {
    * times how far it is below its starting size; so fastest when half full, and never from empty.
    */
   regrow: number;
+  /**
+   * A setting of the world, kept on the player's fleet like `regrow`: ore that seeps back into every deposit each
+   * minute, empty or not, as a fraction of its starting size. Unset: the level's own (`OreSupply.seep`).
+   */
+  seep?: number;
 }
 
 /**
@@ -587,6 +592,8 @@ export interface Level {
   groundOre?: boolean;
   /** The player sets only the rival's stance and how their haulers treat it: every other control is hidden, and fixed. */
   rivalOnly?: boolean;
+  /** The player sets only the colony's growth (`GrowthPanel`): the fleet, news and right-of-way controls are hidden, and fixed. */
+  growthOnly?: boolean;
   /**
    * The colony grows and dies (docs/growth.md): ore home pays for new agents, every agent eats from the
    * store, and agents die of age and of hunger. The rules are each fleet's `Config.growth`. The budget is

@@ -334,5 +334,11 @@
   "two-fleets/hostileAvoid@1118": "done:1203:65:1b6e6b62:7c22f6cc:e9d51fa5:f8d451d1",
   "two-fleets/hostileAvoid@1000": "done:1169:70:875fcf76:945117d3:e9d51fa5:203a1a27",
   "two-fleets/beacons@1118": "done:1098:67:74de095f:d103f3c3:e9d51fa5:47cc1acc",
-  "two-fleets/beacons@1000": "done:1184:70:8c694b30:074febe2:e9d51fa5:b7270a2b"
+  "two-fleets/beacons@1000": "done:1184:70:8c694b30:074febe2:e9d51fa5:b7270a2b",
+  "boom-and-bust@1219": "done:15000:1381:bef78f2f:0cd715d9:78179990:91b8e13d",
+  "boom-and-bust@1000": "done:15000:1411:b2161cc2:6b9b3b9a:fea45500:bc97a146",
+  "boom-and-bust@8919": "done:15000:1369:52656091:c9619dbc:0852745b:ebf12dd2",
+  "boom-and-bust@16838": "done:15000:1377:b5b5d299:8271707b:e509bb77:2e75e191",
+  "boom-and-bust/held@1219": "done:15000:1587:989de862:142a5133:16524540:b34ab975",
+  "boom-and-bust/held@1000": "done:15000:1669:256486a5:84ad0d76:2d948db9:d3dd5329"
 }

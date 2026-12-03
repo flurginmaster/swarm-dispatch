@@ -59,7 +59,9 @@ function all(): Record<string, string> {
       return fingerprint(runToEnd(createSim(level, withDefaults(level, { ...d, ...patch, crew: { ...d.crew, ...patch.crew } }), seed)));
     };
     for (const seed of [levelSeed(i), ...SEEDS]) out[`${level.id}@${seed}`] = run({}, seed);
-    for (const [name, patch] of Object.entries(VARIANTS))
+    // A mission that fixes everything but growth would only replay its defaults under these, at length.
+    const variants = level.growthOnly ? { held: { growth: { ...level.defaults.growth!, cap: 40 } } } : VARIANTS;
+    for (const [name, patch] of Object.entries(variants))
       for (const seed of [levelSeed(i), SEEDS[0]]) out[`${level.id}/${name}@${seed}`] = run(patch, seed);
   });
   return out;

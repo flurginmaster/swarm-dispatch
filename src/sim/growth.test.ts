@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TPS } from './grid';
-import { LEVELS } from './levels';
+import { LEVELS, levelSeed } from './levels';
+import { cycles, turns } from './cycles';
+import { colonyStory } from './report';
 import { applyConfig, createSim, player, population, runToEnd, step, withDefaults } from './sim';
 import type { Growth, Level, MapBuilder, OreSupply, Sim } from './types';
 
@@ -163,4 +165,32 @@ describe('ore that comes back', () => {
     expect(s.deposits.some((d) => d.x === 9 && d.y === 14 && d.amt0 === 25)).toBe(true);
     expect(s.trace.moments.some((m) => m.kind === 'uncovered')).toBe(true);
   }, 30_000);
+});
+
+describe('booms and busts', () => {
+  it('finds peaks and troughs only where the colony swings by a quarter of its last peak', () => {
+    // Up to 40, down to 10, up to 36, down to 8: two booms. Small wobbles on the way are not turns.
+    const p = [12, 20, 30, 40, 38, 39, 25, 10, 12, 11, 20, 36, 35, 20, 8, 9];
+    const t = turns(p);
+    expect(t.map((x) => [x.kind, x.v])).toEqual([['peak', 40], ['trough', 10], ['peak', 36]]);
+    // A colony that climbs and holds, with wobbles under a quarter, has no turns at all.
+    expect(turns([12, 30, 40, 36, 40, 35, 39, 40])).toEqual([]);
+  });
+
+  it('Boom and Bust, at its defaults, booms more than once on its own seed and says so', () => {
+    const li = LEVELS.findIndex((l) => l.id === 'boom-and-bust');
+    const s = runToEnd(createSim(LEVELS[li], withDefaults(LEVELS[li]), levelSeed(li)));
+    const c = cycles(s);
+    expect(c.shape).toBe('cycles');
+    expect(c.booms).toBeGreaterThanOrEqual(2);
+    expect(colonyStory(s)[0]).toMatch(/^The colony boomed \d+ times/);
+  }, 60_000);
+
+  it('Boom and Bust held to 40 agents stays steady at its limit', () => {
+    const li = LEVELS.findIndex((l) => l.id === 'boom-and-bust');
+    const level = LEVELS[li];
+    const s = runToEnd(createSim(level, withDefaults(level, { growth: { ...level.defaults.growth!, cap: 40 } }), levelSeed(li)));
+    expect(cycles(s).shape).toBe('steady');
+    expect(colonyStory(s)[0]).toBe('The colony grew to its limit of 40 agents and held there.');
+  }, 60_000);
 });
