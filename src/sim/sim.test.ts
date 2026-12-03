@@ -628,13 +628,14 @@ describe('Stigmergy', () => {
     expect(on(kept) * 10).toBeLessThan(on(ignored));
   }, 60_000);
 
-  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Two Fleets and Contested Ground are experiments', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Two Fleets, Contested Ground and Boom and Bust are experiments', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
       expect(s.hasRubble).toBe(level.id === 'all-hands');
       // Two Fleets has no quota until competition missions score by share (see docs/competing-fleets-plan.md).
       // All Hands has no quota: the ore home only stands for how quickly the crew turns to digging and back.
-      if (level.id !== 'two-fleets' && level.id !== 'contested-ground' && level.id !== 'all-hands') expect(level.experiment).toBeUndefined();
+      // Boom and Bust has no quota: the colony lives on what it brings home, and the run ends at the storm.
+      if (!['two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust'].includes(level.id)) expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
@@ -869,7 +870,8 @@ describe('lessons', () => {
     for (const level of LEVELS) {
       const li = LEVELS.indexOf(level);
       const lesson = LESSONS[level.id];
-      if (!lesson.other) continue;
+      // A colony's run is long and crowded; growth missions get a shorter check of their own, below.
+      if (!lesson.other || level.growth) continue;
       const base = createSim(level, withDefaults(level), levelSeed(li));
       for (const start of [{}, lesson.other(player(base).startCfg).patch]) {
         const s0 = createSim(level, withDefaults(level, { ...level.defaults, ...start, crew: { ...level.defaults.crew, ...start.crew } }), levelSeed(li));
@@ -882,6 +884,26 @@ describe('lessons', () => {
       }
     }
   }, 400_000); // it took 165 s on a GitHub runner with ten missions
+
+  // Growth missions run 25 minutes with up to 150 agents, so the check here is 8 pairs from each side, and the
+  // mission's own seed, which must show the lesson. studies/boom.study.ts runs the full 40 pairs (docs/growth.md).
+  it('each growth claim holds over new dice and on the mission\'s own seed, from the defaults and from the other side', () => {
+    const seeds = Array.from({ length: 8 }, (_, k) => 1000 + k * 7919);
+    for (const level of LEVELS.filter((l) => l.growth && LESSONS[l.id].other)) {
+      const li = LEVELS.indexOf(level);
+      const lesson = LESSONS[level.id];
+      const base = createSim(level, withDefaults(level), levelSeed(li));
+      for (const start of [{}, lesson.other!(player(base).startCfg).patch]) {
+        const s0 = createSim(level, withDefaults(level, { ...level.defaults, ...start }), levelSeed(li));
+        const side = lesson.other!(player(s0).startCfg);
+        const judged = (seed: number) => judge(lesson, side, runWith(s0, {}, seed), runWith(s0, side.patch, seed)).verdict;
+        expect(judged(levelSeed(li)), `${level.id} own seed`).toBe('shown');
+        const v = seeds.map(judged);
+        expect(v.filter((x) => x === 'shown').length, level.id).toBeGreaterThanOrEqual(seeds.length * 0.75);
+        expect(v.filter((x) => x === 'against').length, level.id).toBe(0);
+      }
+    }
+  }, 300_000);
 
   it('says plainly when a run goes against the lesson', () => {
     const li = at('shifting-ground');

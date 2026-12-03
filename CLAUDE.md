@@ -9,7 +9,7 @@ The game keeps a strict distinction between signaling and stigmergy. Read `docs/
 - Shifting Ground is an experiment: no quota, no radio, no scouts, ore known from a survey. Keep anything that informs agents out of it.
 - Digger balance: rerun `npm run study:diggers` after changing digger stats, `DIG` tunables or the Shifting Ground map, and update `docs/digger-balance.md`.
 - Never describe trails, markers, beacons or radio as stigmergic, even though some literature does.
-- Births, deaths, the store and regrowth (`Level.growth`, `Level.ore`) are flows of the world, not signals: no agent reads the store, the population or another agent's age. See `docs/growth.md`; rerun `studies/growth.study.ts` after changing them.
+- Births, deaths, the store and regrowth (`Level.growth`, `Level.ore`) are flows of the world, not signals: no agent reads the store, the population or another agent's age. See `docs/growth.md`; rerun `studies/growth.study.ts` and `studies/boom.study.ts` (Boom and Bust) after changing them.
 - Fleets compete through deposit depletion (stigmergy, between fleets); guards pushing and knocking loads loose (a fleet's `aggression`) are neither signal nor stigmergy; a guard's scent back to loose ore, and radio warnings of rivals, are signals, heard only by the sender's own fleet. Contested Ground's rival is the worked example. See `docs/rival-fleets.md`.
 
 ## What agents know

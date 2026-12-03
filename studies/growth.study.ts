@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { TPS } from '../src/sim/grid';
 import { TRACE_EVERY, createSim, runToEnd, withDefaults } from '../src/sim/sim';
+import { cycles, populations } from '../src/sim/cycles';
 import type { Growth, Level, OreSupply, Settings, Sim } from '../src/sim/types';
 
 /**
@@ -9,11 +10,11 @@ import type { Growth, Level, OreSupply, Settings, Sim } from '../src/sim/types';
  * how big the colony got and when, how small it fell after its peak, where it ended, how much ore was left in
  * the ground, and which shape the run took. Writes its table to STUDY_OUT (or prints it).
  *
- * Shapes, from the population series after the first minute:
+ * Shapes, from the population series (`cycles` in src/sim/cycles.ts):
  * - extinct: nobody left.
- * - collapse: ended below a third of its peak, with the ore it lived on gone.
- * - oscillate: fell at least a quarter below its peak, then climbed back at least a quarter.
- * - steady: none of these; grew to a level and stayed near it.
+ * - cycles: two booms or more, each followed by a bust (a swing of a quarter of the last peak, and at least 3).
+ * - collapse: one boom, and it ended below a third of its peak.
+ * - steady: none of these.
  */
 const N = Number(process.env.SEEDS ?? 40);
 const seeds = Array.from({ length: N }, (_, k) => 1000 + k * 7919);
@@ -50,32 +51,12 @@ function level(ore: OreSupply, roles: Level['roles'] = ['scout', 'hauler'], buil
   } as Level;
 }
 
-const pops = (s: Sim) => s.trace.growth.map((g) => Object.values(g.pop).reduce((a, b) => a + (b ?? 0), 0));
-
-function shape(s: Sim): 'extinct' | 'collapse' | 'oscillate' | 'steady' {
-  const p = pops(s).slice((60 * TPS) / TRACE_EVERY);
-  const end = p[p.length - 1] ?? 0;
-  if (!end) return 'extinct';
-  const peak = Math.max(...p);
-  const g = s.trace.growth;
-  if (end < peak / 3 && g[g.length - 1].ground < g[0].ground / 4) return 'collapse';
-  // A fall of a quarter from a running peak, then a climb of a quarter from the low after it.
-  let hi = 0, lo = Infinity, fell = false;
-  for (const v of p) {
-    if (!fell) {
-      hi = Math.max(hi, v);
-      if (v <= hi * 0.75 && hi >= 6) [fell, lo] = [true, v];
-    } else {
-      lo = Math.min(lo, v);
-      if (v >= lo * 1.25 + 2) return 'oscillate';
-    }
-  }
-  return end < peak / 3 ? 'collapse' : 'steady';
-}
+const pops = populations;
+const shape = (s: Sim) => cycles(s).shape;
 
 function row(label: string, ore: OreSupply, patch: Partial<Growth>, roles?: Level['roles'], build?: typeof field, crew = BASE.crew) {
   const lv = level(ore, roles, build);
-  const count = { extinct: 0, collapse: 0, oscillate: 0, steady: 0 };
+  const count = { extinct: 0, collapse: 0, cycles: 0, steady: 0 };
   let peak = 0, peakT = 0, end = 0, ground = 0, born = 0, starved = 0, dug = 0;
   for (const seed of seeds) {
     const s = runToEnd(createSim(lv, withDefaults(lv, { crew, growth: { ...GROW, ...patch } }), seed));
@@ -92,7 +73,7 @@ function row(label: string, ore: OreSupply, patch: Partial<Growth>, roles?: Leve
     count[shape(s)]++;
   }
   const f = (v: number) => (v / N).toFixed(1);
-  return `| ${label} | ${f(peak)} | ${f(peakT)} | ${f(end)} | ${f(ground)} | ${f(born)} | ${f(starved)} | ${count.steady} | ${count.oscillate} | ${count.collapse} | ${count.extinct} | ${f(dug)} |`;
+  return `| ${label} | ${f(peak)} | ${f(peakT)} | ${f(end)} | ${f(ground)} | ${f(born)} | ${f(starved)} | ${count.steady} | ${count.cycles} | ${count.collapse} | ${count.extinct} | ${f(dug)} |`;
 }
 
 test('growth: shapes of a colony that grows and dies', () => {
@@ -102,7 +83,7 @@ test('growth: shapes of a colony that grows and dies', () => {
   const lines = [
     `Seeds: ${N}, run ${level(regrow).time} s. Start: 12 agents, ${GROW.start} ore in store.`,
     '',
-    '| Rules | Peak | Peak at (s) | End | Ore left | Born | Starved | Steady | Oscillate | Collapse | Extinct | Uncovered |',
+    '| Rules | Peak | Peak at (s) | End | Ore left | Born | Starved | Steady | Cycles | Collapse | Extinct | Uncovered |',
     '|---|---|---|---|---|---|---|---|---|---|---|---|',
     row(`regrow, defaults ${JSON.stringify(GROW)}`, regrow, {}),
     row('regrow, thin deposits no slower, no seep', { rule: 'regrow' }, {}),

@@ -175,6 +175,19 @@ export const LESSONS: Record<string, Lesson> = {
       'No agent has a plan or sees the whole map. What the fleet does, where it searches, which deposits it works, where traffic builds, comes from simple rules each agent follows on its own. That is emergence.',
     claim: '',
   },
+  'boom-and-bust': {
+    concept: 'Limits to growth',
+    idea:
+      'A colony that builds an agent whenever it can afford one grows fastest while the deposits are full, and soon takes ore faster than it grows back. It strips the deposits bare, the store runs dry, and the colony starves down to a few. With few left to work them, the deposits grow back, and the boom starts again. Nobody plans the cycle: each agent only hauls, and the colony\'s size answers the ore late, because agents built in a boom live on after it. Held below the size its ore can feed, the colony never strips the deposits, and brings home more.',
+    claim: 'A colony held to 40 agents brings home more ore than one that grows as big as its store allows.',
+    other: (c) =>
+      (c.growth?.cap ?? 0) > 40
+        ? { label: 'a colony held to 40 agents', patch: { growth: { ...c.growth!, cap: 40 } }, mineBetter: false }
+        : { label: 'a colony that may grow to 150', patch: { growth: { ...c.growth!, cap: 150 } }, mineBetter: true },
+    measure: { ...ORE, tol: 30 },
+    caveat:
+      'How big a colony the ore can feed depends on how fast it grows back and on what each agent costs to build and to feed, so with other settings 40 can be too many or too few. A limit a little above what the ore can feed does worse than none: the colony holds there, keeping the deposits thin, and never has the windfall of a boom.',
+  },
   'two-fleets': {
     concept: 'Competing approaches',
     idea:

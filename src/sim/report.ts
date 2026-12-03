@@ -1,5 +1,6 @@
 import { TPS } from './grid';
 import { TRACE_EVERY, createSim, fleetLetter, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player, otherFleets, hasRival, rivalFleet } from './sim';
+import { cycles } from './cycles';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
 
 /** Ticks as m:ss. */
@@ -8,6 +9,40 @@ export const clock = (t: number) => {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 };
 const secs = (t: number) => `${Math.round(t / TPS)} s`;
+/** Seconds as m:ss. */
+const at = (sec: number) => clock(sec * TPS);
+
+/**
+ * How a growing colony went (docs/growth.md): the shape of its run, its booms and busts, and its births and
+ * deaths. Read off the population the trace sampled, as the colony chart shows it.
+ */
+export function colonyStory(s: Sim): string[] {
+  const g = s.trace.growth;
+  if (g.length < 2) return [];
+  const r = cycles(s);
+  const peaks = r.turns.filter((x) => x.kind === 'peak');
+  const lows = r.turns.filter((x) => x.kind === 'trough');
+  const top = peaks[0] ?? { t: 0, v: r.peak };
+  const cap = player(s).cfg.growth?.cap ?? 0;
+  const out: string[] = [];
+  if (r.shape === 'extinct') out.push(`The colony grew to ${r.peak} agents by ${at(top.t)}, then died out at ${clock(s.tick)}.`);
+  else if (r.shape === 'cycles') {
+    const low = Math.min(...lows.map((x) => x.v));
+    const booms = peaks.map((p) => `${p.v} at ${at(p.t)}`).join(', ');
+    out.push(
+      `The colony boomed ${r.booms} times, to ${booms}, and crashed after each, once to as few as ${low}. ` +
+        `A boom and its bust took about ${Math.round((r.period ?? 0) / 60)} minutes.`,
+    );
+  } else if (r.shape === 'collapse') out.push(`The colony grew to ${r.peak} agents by ${at(top.t)}, then fell to ${r.end} and never grew back.`);
+  else if (r.peak >= cap && r.end >= cap * 0.9) out.push(`The colony grew to its limit of ${cap} agents and held there.`);
+  else out.push(`The colony settled at about ${r.end} agents, after peaking at ${r.peak}.`);
+  const last = g[g.length - 1];
+  out.push(
+    `${last.born} agents were built, ${last.aged} wore out and ${last.starved} died of hunger. ` +
+      `${Math.round(last.ground)} ore was left in the deposits, of ${Math.round(g[0].ground)} at the start.`,
+  );
+  return out;
+}
 
 const COMM_NAME: Record<Comm, string> = { silent: 'Silent', trails: 'Trails', radio: 'Radio' };
 const POLICY_NAME: Record<Policy, string> = { 0: 'Stubborn', 1: 'Shuffle', 2: 'Priority' };
@@ -191,6 +226,7 @@ export function story(s: Sim): string[] {
     );
   }
   if (s.level.route) out.push(...roadStory(s));
+  if (s.level.growth) out.push(...colonyStory(s));
 
   // Finding the ore. On a surveyed map everyone knew where it was from the start, so there is no news story.
   const deps = s.level.surveyed ? [] : tr.deposits.filter((d) => !d.dropped);
@@ -408,6 +444,17 @@ export function variantsFor(s: Sim): Variant[] {
     if (c.threshold >= 10) out.push({ label: `Threshold ${Math.round(c.threshold / 2)}`, patch: { threshold: Math.round(c.threshold / 2) } });
     out.push(c.spread ? { label: 'All thresholds alike', patch: { spread: 0 } } : { label: 'Thresholds spread wide', patch: { spread: 0.8 } });
     out.push(c.gap ? { label: 'No gap before going back', patch: { gap: 0 } } : { label: 'A wide gap before going back', patch: { gap: 0.8 } });
+  }
+  if (s.level.growth && c.growth) {
+    // A few changes to how the colony grows, each one alone. Kept short: every row is rerun on five sets of dice.
+    const g = c.growth;
+    const grow = (label: string, patch: Partial<typeof g>) => out.push({ label, patch: { growth: { ...g, ...patch } } });
+    grow(`Most agents ${g.cap > 40 ? 40 : 150}`, { cap: g.cap > 40 ? 40 : 150 });
+    if (g.cap > 20) grow(`Most agents ${Math.round(g.cap / 2)}`, { cap: Math.round(g.cap / 2) });
+    grow(`Birth cost ${g.cost + 3}`, { cost: g.cost + 3 });
+    if (g.life >= 120) grow(`Working life ${Math.round(g.life / 2)} s`, { life: Math.round(g.life / 2) });
+    grow(`Regrowth ${g.regrow + 2}`, { regrow: g.regrow + 2 });
+    grow((g.seep ?? 0) > 0 ? 'No seepage' : 'Seepage 6% a minute', { seep: (g.seep ?? 0) > 0 ? 0 : 0.06 });
   }
   if (fixed.policy === undefined)
     for (const policy of [0, 1, 2] as Policy[])

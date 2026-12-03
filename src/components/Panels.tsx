@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { DIG, FILLER, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision, cfgOf, rivalFleet } from '../sim';
-import type { Agent, Board, Comm, Config, Contest, DropRule, Level, Policy, Report, RivalStance, Role, Settings, Sim } from '../sim';
+import type { Agent, Board, Comm, Config, Contest, DropRule, Growth, Level, Policy, Report, RivalStance, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
 const DROP_NOTE: Record<DropRule, string> = {
@@ -646,6 +646,78 @@ export function Inspector({ sim, selectedId }: { sim: Sim; selectedId: number | 
           </>
         )}
       </dl>
+    </section>
+  );
+}
+
+/** One slider in the colony panel. */
+interface GrowthKnob {
+  key: Exclude<keyof Growth, 'start'>;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  show: (v: number) => string;
+  note: (g: Growth) => string;
+}
+
+const GROWTH_KNOBS: GrowthKnob[] = [
+  {
+    key: 'cap', label: 'Most agents', min: 10, max: 200, step: 5, show: (v) => `${v}`,
+    note: (g) => `The colony builds no more once it has ${g.cap}, however full the store. Agents already alive are not taken apart.`,
+  },
+  {
+    key: 'cost', label: 'Birth cost', min: 1, max: 10, step: 1, show: (v) => `${v} ore`,
+    note: (g) => `A new agent is built at base whenever the store holds ${g.cost} ore, at most one a tenth of a second, while a cell at base is free.`,
+  },
+  {
+    key: 'upkeep', label: 'Upkeep', min: 0, max: 1.5, step: 0.05, show: (v) => `${v.toFixed(2)} ore/min`,
+    note: (g) => `Each agent eats ${g.upkeep.toFixed(2)} ore a minute from the store. When the store is empty, the colony goes hungry, and every ${g.cost} ore it cannot pay costs one agent: the one nearest the end of its working life.`,
+  },
+  {
+    key: 'life', label: 'Working life', min: 60, max: 900, step: 30, show: (v) => `${v} s`,
+    note: () => 'How long an agent works, on average, before it wears out. Each one\'s is a quarter more or less. A change reaches only agents built from then on.',
+  },
+  {
+    key: 'regrow', label: 'Regrowth', min: 0, max: 5, step: 0.25, show: (v) => `${v.toFixed(2)}`,
+    note: () => 'A setting of the world. How fast deposits grow back in place: fastest when half full, slower when nearly full or nearly empty, and not at all from empty.',
+  },
+  {
+    key: 'seep', label: 'Seepage', min: 0, max: 0.2, step: 0.01, show: (v) => `${Math.round(v * 100)}% a minute`,
+    note: (g) => `A setting of the world. Ore that seeps back into every deposit each minute, even one stripped bare, as a share of its full size.${(g.seep ?? 0) === 0 ? ' At 0, a deposit stripped bare stays empty for good.' : ''}`,
+  },
+];
+
+/** The colony's birth and death rules, and how fast ore comes back, on missions where the colony grows. */
+export function GrowthPanel({ sim, fleet = 0, configure }: ConfigProps) {
+  const c = sim.fleets[fleet].cfg;
+  const g = c.growth;
+  if (!g) return null;
+  const alive = sim.agents.filter((a) => a.fleet === fleet && a.role !== 'beacon').length;
+  const plan = fleetPlan(sim, sim.fleets[fleet]);
+  const crew = Object.values(plan).reduce((a, b) => a + (b ?? 0), 0);
+  return (
+    <section className="panel">
+      <h3>
+        <em>A</em>The colony
+      </h3>
+      <div className="note">
+        {alive} agents, {Math.floor(sim.fleets[fleet].store)} ore in store. {plan.scout ?? 0} in every {crew} built are scouts, the rest
+        haulers. No agent knows any of this: births, upkeep and wear are flows of the world, not anything an agent decides.
+      </div>
+      {GROWTH_KNOBS.map((k) => (
+        <div className="ctl" key={k.key}>
+          <div className="row">
+            <label htmlFor={`growth-${k.key}`}>{k.label}</label>
+            <b>{k.show(g[k.key] ?? 0)}</b>
+          </div>
+          <input
+            type="range" id={`growth-${k.key}`} min={k.min} max={k.max} step={k.step} value={g[k.key] ?? 0}
+            onChange={(e) => configure({ growth: { ...g, [k.key]: Number(e.target.value) } })}
+          />
+          <div className="note">{k.note(g)}</div>
+        </div>
+      ))}
     </section>
   );
 }

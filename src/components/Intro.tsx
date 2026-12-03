@@ -60,6 +60,12 @@ const PATTERNS: { name: string; kind: string; what: string; where: string }[] = 
     where: 'All Hands, a closed road',
   },
   {
+    name: 'Boom and bust',
+    kind: 'Overshoot and collapse',
+    what: 'A colony that builds an agent whenever it can afford one outgrows its ore before anything stops it: agents built in the boom live on after the deposits are stripped. It starves down to a few, the deposits grow back, and it booms again. Held below what the ore can feed, it settles, and brings home more.',
+    where: 'Boom and Bust',
+  },
+  {
     name: 'Gridlock',
     kind: 'Deadlock',
     what: 'Every agent follows a sensible rule, and still two that meet head-on in a tunnel can wait on each other forever. A tie-break every agent shares, not a leader, clears it.',
