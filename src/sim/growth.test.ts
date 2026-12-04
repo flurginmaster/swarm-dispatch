@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { TPS } from './grid';
 import { LEVELS, levelSeed } from './levels';
 import { cycles, turns } from './cycles';
-import { colonyStory } from './report';
-import { applyConfig, createSim, player, population, runToEnd, step, withDefaults } from './sim';
+import { colonyStory, story } from './report';
+import { applyConfig, createSim, debrief, player, population, runToEnd, step, withDefaults } from './sim';
 import type { Growth, Level, MapBuilder, OreSupply, Sim } from './types';
 
 /** A small open map for a colony that grows: base at the left, two deposits, and maybe buried ore. */
@@ -61,6 +61,56 @@ describe('a colony that grows', () => {
     expect(player(s).aged).toBe(n);
     // An experiment whose colony has died out is over.
     expect(s.over).toBe('done');
+    expect(story(s)[0]).toMatch(/^The colony died out at \d+:\d\d with \d+ ore still in the deposits,/);
+    for (const d of s.deposits) d.amt = 0;
+    s.deposits[0].amt = 0.2;
+    expect(story(s)[0]).toContain('with less than 1 ore still in the deposits');
+  });
+
+  it('gives newborns the base board picture, not a fresh survey of the field', () => {
+    const newbornKnowsOre = (withBoard: boolean) => {
+      const base = colony({ start: 12, cap: 60 });
+      const level: Level = withBoard
+        ? { ...base, surveyed: true, board: { reach: 18, cost: 3 }, defaults: { ...base.defaults, board: 'base' } }
+        : { ...base, surveyed: true };
+      const s = make(level);
+      const d = s.deposits[0];
+      expect(s.agents[0].known.has(d)).toBe(true);
+      const oldIds = new Set(s.agents.map((a) => a.id));
+      const f = player(s);
+      if (withBoard) f.picture!.known.set(d, { has: true, t: 0, first: false, hop: 0 });
+      f.store = f.cfg.growth!.cost;
+      for (const a of s.agents) a.cd = 100_000;
+      step(s);
+      const newborn = s.agents.find((a) => !oldIds.has(a.id));
+      expect(newborn).toBeDefined();
+      return newborn!.known.has(d);
+    };
+    expect(newbornKnowsOre(false)).toBe(false);
+    expect(newbornKnowsOre(true)).toBe(true);
+  });
+
+  it('does not recommend lowering the cap when ore remains or the cap is already minimal', () => {
+    const advice = (cap: number, pops: number[], remaining: number) => {
+      const s = make(colony({ cap }));
+      const start = s.deposits.reduce((n, d) => n + d.amt, 0);
+      for (const d of s.deposits) d.amt = remaining / s.deposits.length;
+      s.trace.growth = pops.map((haulers, i) => ({
+        pop: { hauler: haulers },
+        store: 0,
+        ground: i === pops.length - 1 ? remaining : start,
+        buried: 0,
+        regrown: 0,
+        surfaced: 0,
+        born: 0,
+        aged: 0,
+        starved: 0,
+      }));
+      return debrief(s).join(' ');
+    };
+    expect(advice(150, [10, 20, 40, 20, 10, 20, 40, 20, 10], 30)).not.toContain('Lower "Most agents"');
+    expect(advice(150, [10, 5, 0], 30)).not.toContain('Try a lower "Most agents"');
+    expect(advice(10, [10, 0], 0)).not.toContain('Try a lower "Most agents"');
   });
 
   it('starves: unpaid upkeep costs an agent for each birth it would have paid for', () => {
