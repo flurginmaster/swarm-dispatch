@@ -39,7 +39,7 @@ export const ROLES: Record<Role, RoleDef> = {
   },
   // Beacons never move: they are set out before the run, and come on top of the budget.
   beacon: {
-    role: 'beacon', name: 'beacon', letter: 'B', vision: 3, capacity: 0, cost: 0, max: 8,
+    role: 'beacon', name: 'beacon', letter: 'B', vision: 0, capacity: 0, cost: 0, max: 8,
     stride: 2, loadedStride: 2, rank: 0, blurb: 'set out at the start, relay radio far',
   },
   digger: {

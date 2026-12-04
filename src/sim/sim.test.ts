@@ -3,7 +3,7 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, KNOW, TRACE_EVERY, VARY, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, fleetDefaults, played, rivalFleet, richPhases, radioCost,
+  DIG, KNOW, TRACE_EVERY, VARY, WORN, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, fleetDefaults, played, rivalFleet, richPhases, radioCost,
 } from './sim';
 import type { Config, Sim } from './types';
 import { fallResponses, replay, replayMine, story, variantsFor } from './report';
@@ -284,6 +284,68 @@ describe('what agents know', () => {
     }
   }, 30_000);
 
+  it('repeats first-hand map news to every listener and drops its first-hand status on receipt', () => {
+    const level = LEVELS[at('echo-canyon')];
+    const s = createSim(level, withDefaults(level, { comm: 'radio', crew: { ...level.defaults.crew, beacon: 0 }, range: 6, scoutRange: 6 }), levelSeed(at('echo-canyon')));
+    const source = s.agents.find((a) => a.role === 'scout')!;
+    const [near, other] = s.agents.filter((a) => a !== source && a.role === 'hauler');
+    const i = s.grid.idx(25, 15);
+    for (const a of s.agents) {
+      a.cd = 100_000;
+      [a.x, a.y] = [s.grid.w - 2, s.grid.h - 2];
+    }
+    [source.x, source.y] = [10, 10];
+    [near.x, near.y] = [13, 10];
+    [other.x, other.y] = [10, 13];
+    source.mind.knownRock[i] = 2;
+    source.mind.knownAt[i] = 1;
+    source.mind.news.set(i, 1);
+    near.mind.news.set(i, 0);
+    const snapshots = KNOW.snapshots;
+    KNOW.snapshots = false;
+    try {
+      for (let t = 0; t < 30; t++) step(s);
+    } finally {
+      KNOW.snapshots = snapshots;
+    }
+    expect(near.mind.heard[i]).toBe(1);
+    expect(other.mind.heard[i]).toBe(1);
+    expect(near.mind.news.has(i)).toBe(false);
+  });
+
+  it('applies the hop limit to repeated map news', () => {
+    const heardAtEnd = (hops: number) => {
+      const i = at('echo-canyon');
+      const level = LEVELS[i];
+      const s = createSim(level, withDefaults(level, { comm: 'radio', hops, crew: { ...level.defaults.crew, beacon: 0 }, range: 6, scoutRange: 6 }), levelSeed(i));
+      const source = s.agents.find((a) => a.role === 'scout')!;
+      const relay = s.agents.find((a) => a !== source && a.role === 'hauler')!;
+      const end = s.agents.find((a) => a !== source && a !== relay && a.role === 'hauler')!;
+      const cell = s.grid.idx(25, 15);
+      for (const a of s.agents) {
+        a.cd = 100_000;
+        [a.x, a.y] = [s.grid.w - 2, s.grid.h - 2];
+      }
+      [source.x, source.y] = [10, 10];
+      [relay.x, relay.y] = [15, 10];
+      [end.x, end.y] = [20, 10];
+      source.mind.knownRock[cell] = 2;
+      source.mind.knownAt[cell] = 1;
+      source.mind.news.set(cell, 1);
+      source.mind.fresh.clear();
+      for (let t = 0; t < 60; t++) step(s);
+      return end.mind.knownAt[cell] ? end.mind.heard[cell] : 0;
+    };
+    const snapshots = KNOW.snapshots;
+    KNOW.snapshots = true;
+    try {
+      expect(heardAtEnd(0)).toBe(0);
+      expect(heardAtEnd(1)).toBe(2);
+    } finally {
+      KNOW.snapshots = snapshots;
+    }
+  });
+
   it('doubts rubble it has had no word of for a while', () => {
     let doubted = 0;
     watch('shifting-ground', {}, (s) => {
@@ -357,6 +419,30 @@ describe('Signal', () => {
     for (const a of later) expect(s.occ[s.grid.idx(a.x, a.y)]).toBe(a.id);
     // Beacons pass on news they only heard, so they end up knowing of finds second-hand.
     expect(later.some((a) => [...a.known.values()].some((r) => !r.first))).toBe(true);
+  });
+
+  it('beacons start with no survey, do not sense terrain, and do not reveal map fog', () => {
+    const i = at('echo-canyon');
+    const level = { ...LEVELS[i], surveyed: true };
+    const cfg = withDefaults(level, { comm: 'silent', crew: { ...level.defaults.crew, beacon: 1 } });
+    const s = createSim(level, cfg, levelSeed(i));
+    const beacon = s.agents.find((a) => a.role === 'beacon')!;
+    expect(beacon.known.size).toBe(0);
+    expect(beacon.mind.knownRock.every((v) => v === 0)).toBe(true);
+    for (const a of s.agents) {
+      a.cd = 100_000;
+      a.mind.seen.fill(0);
+    }
+    beacon.cd = 0;
+    s.seen.fill(0);
+    player(s).seen.fill(0);
+    s.shown.fill(0);
+    step(s);
+    expect(beacon.mind.seen.every((v) => v === 0)).toBe(true);
+    expect(beacon.mind.knownRock.every((v) => v === 0)).toBe(true);
+    expect(s.seen.every((v) => v === 0)).toBe(true);
+    expect(player(s).seen.every((v) => v === 0)).toBe(true);
+    expect(s.shown.every((v) => v === 0)).toBe(true);
   });
 
   it('a message is heard only within its sender\'s range: haulers, scouts and beacons each their own', () => {
@@ -459,6 +545,63 @@ describe('Stigmergy', () => {
     for (let c = 0; c < s.grid.size; c++) n += s.rubble[c];
     return n + s.agents.reduce((m, a) => m + a.load, 0);
   };
+
+  it('clear-out destination choices ignore unseen live wear and rubble', () => {
+    const level = LEVELS[i];
+    const build = (alterRemote: boolean) => {
+      const s = createSim(level, withDefaults(level, { drop: 'clear', crew: { digger: 1 } }), 173);
+      const a = s.agents.find((agent) => agent.role === 'digger')!;
+      const crowded = (cell: number) => {
+        const x = cell % s.grid.w;
+        const y = (cell / s.grid.w) | 0;
+        let rock = 0;
+        for (let yy = y - DIG.openR; yy <= y + DIG.openR; yy++)
+          for (let xx = x - DIG.openR; xx <= x + DIG.openR; xx++)
+            if (!s.grid.inBounds(xx, yy) || s.rock[s.grid.idx(xx, yy)] === 1) rock++;
+        return rock > DIG.openRock && s.grid.moveBits(s.rock, x, y) !== 0;
+      };
+      const here = s.rock.findIndex((v, cell) => v === 0 && !s.occ[cell] && crowded(cell));
+      expect(here).toBeGreaterThanOrEqual(0);
+      s.occ[s.grid.idx(a.x, a.y)] = 0;
+      [a.x, a.y] = [here % s.grid.w, (here / s.grid.w) | 0];
+      s.occ[here] = a.id;
+      a.load = 1;
+      a.state = 'dump';
+      a.goal = -1;
+      a.dest = -1;
+      a.from = -1;
+      a.carried = 0;
+      for (const agent of s.agents) if (agent !== a) agent.cd = 100_000;
+      a.cd = 0;
+      a.mind.seen.fill(1);
+      a.mind.seenCells = Array.from({ length: s.grid.size }, (_, cell) => cell);
+      a.mind.knownRock.set(s.rock);
+      for (let y = 0; y < s.grid.h; y++)
+        for (let x = 0; x < s.grid.w; x++)
+          a.mind.moves[s.grid.idx(x, y)] = s.grid.moveBits(a.mind.knownRock, x, y);
+      a.mind.seenRubble.set(s.rubble);
+      a.mind.rubbleAt.fill(1);
+      a.mind.seenWear.set(s.wear);
+      a.mind.wearAt.fill(1);
+      const remote = s.rock.findIndex((v, cell) =>
+        v === 0 && !s.occ[cell] &&
+        Math.hypot(a.x - (cell % s.grid.w), a.y - ((cell / s.grid.w) | 0)) > ROLES.digger.vision + 1 &&
+        !s.free[cell],
+      );
+      expect(remote).toBeGreaterThanOrEqual(0);
+      if (alterRemote) {
+        s.rock[remote] = 2;
+        s.rubble[remote] = DIG.cellCap;
+        s.wear[remote] = WORN * 2;
+      }
+      step(s);
+      return a.dest;
+    };
+    const remembered = build(false);
+    const changedElsewhere = build(true);
+    expect(remembered).toBeGreaterThanOrEqual(0);
+    expect(changedElsewhere).toBe(remembered);
+  });
 
   it('silent haulers spread over the deposits instead of all working the nearest', () => {
     const share = SEEDS.slice(0, 8).map((seed) => {
@@ -1047,6 +1190,81 @@ describe('Contested Ground', () => {
     }
   });
 
+  it('guards chase radioed intruder positions, not the intruder live position', () => {
+    const radioLevel = {
+      ...level,
+      defaults: { ...level.defaults, comm: 'radio' as const },
+      fixed: { ...level.fixed, comm: 'radio' as const },
+    };
+    const s = createSim(radioLevel, withDefaults(radioLevel, { rival: 'hostile', comm: 'radio', range: 20, scoutRange: 20 }), levelSeed(i));
+    const rival = rivalFleet(s)!;
+    const guard = s.agents.find((a) => a.fleet === rival.id && a.role === 'guard')!;
+    const scout = s.agents.find((a) => a.fleet === rival.id && a.role === 'scout')!;
+    const prey = s.agents.find((a) => a.fleet === 0 && a.role === 'hauler')!;
+    const d = s.deposits[0];
+    d.x = 10;
+    d.y = 10;
+    d.r = 10;
+    s.rock.fill(0);
+    s.occ.fill(0);
+    s.agents = [guard, scout, prey];
+    s.byId = new Map(s.agents.map((a) => [a.id, a]));
+    [guard.x, guard.y] = [10, 10];
+    [scout.x, scout.y] = [17, 10];
+    [prey.x, prey.y] = [23, 10];
+    for (const a of s.agents) {
+      s.occ[s.grid.idx(a.x, a.y)] = a.id;
+      a.mind.knownRock.fill(0);
+      for (let y = 0; y < s.grid.h; y++)
+        for (let x = 0; x < s.grid.w; x++)
+          a.mind.moves[s.grid.idx(x, y)] = s.grid.moveBits(a.mind.knownRock, x, y);
+      a.cd = 100_000;
+    }
+    guard.target = d;
+    guard.known.set(d, { has: true, t: 0, first: false, hop: 0 });
+    scout.cd = 0;
+    step(s);
+    expect(scout.mind.intruders.get(prey.id)).toMatchObject({ x: 23, y: 10, hop: 0 });
+    const report = guard.mind.intruders.get(prey.id);
+    expect(report).toMatchObject({ x: 23, y: 10, hop: 1 });
+    expect(Math.hypot(prey.x - guard.x, prey.y - guard.y)).toBeGreaterThan(ROLES.guard.vision);
+    guard.cd = 0;
+    const before = Math.max(Math.abs(guard.x - report!.x), Math.abs(guard.y - report!.y));
+    step(s);
+    const after = Math.max(Math.abs(guard.x - report!.x), Math.abs(guard.y - report!.y));
+    expect(after).toBeLessThan(before);
+  });
+
+  it('a guard decision is unchanged by the position of an unseen, unreported hauler', () => {
+    const moveWithoutReport = (x: number, y: number) => {
+      const s = createSim(level, withDefaults(level, { rival: 'hostile' }), levelSeed(i));
+      const rival = rivalFleet(s)!;
+      const guard = s.agents.find((a) => a.fleet === rival.id && a.role === 'guard')!;
+      const prey = s.agents.find((a) => a.fleet === 0 && a.role === 'hauler')!;
+      const d = s.deposits[0];
+      d.x = 10;
+      d.y = 10;
+      d.r = 10;
+      s.rock.fill(0);
+      s.occ.fill(0);
+      s.agents = [guard, prey];
+      s.byId = new Map(s.agents.map((a) => [a.id, a]));
+      [guard.x, guard.y] = [10, 10];
+      [prey.x, prey.y] = [x, y];
+      for (const a of s.agents) {
+        s.occ[s.grid.idx(a.x, a.y)] = a.id;
+        a.cd = 100_000;
+      }
+      guard.target = d;
+      guard.known.set(d, { has: true, t: 0, first: false, hop: 0 });
+      guard.cd = 0;
+      step(s);
+      expect(guard.mind.intruders.has(prey.id)).toBe(false);
+      return [guard.x, guard.y];
+    };
+    expect(moveWithoutReport(23, 10)).toEqual(moveWithoutReport(10, 23));
+  });
+
   it('ore a guard knocks loose lies where it fell, and none is ever lost', () => {
     const s = run({ rival: 'hostile', contest: 'share' });
     const piles = s.deposits.filter((d) => d.dropped);
@@ -1138,8 +1356,16 @@ describe('Contested Ground', () => {
     expect(phases[0].guards).toBeLessThanOrEqual(3);
     expect(phases[2].guards).toBeGreaterThan(1);
     const text = debrief(s).join(' ');
-    expect(text).toMatch(/While all 3 rich deposits had ore, fleet A took \d+%; with 2 left, \d+%; with 1 left, \d+% of the ore brought home\./);
-    expect(text).toMatch(/guards held the last rich deposit/);
+    const judged = phases.filter((p) => p.left > 0 && p.delivered.reduce((n, v) => n + v, 0) >= 6);
+    expect(judged.length).toBeGreaterThan(1);
+    const phasesText = judged.map((p, i) => {
+      const when = p.left === 3 ? 'While all 3 rich deposits had ore' : `with ${p.left} left`;
+      const total = p.delivered.reduce((n, v) => n + v, 0);
+      return `${when}, ${i ? '' : 'fleet A took '}${Math.round((p.delivered[0] / total) * 100)}%`;
+    });
+    expect(text).toContain(`${phasesText.join('; ')} of the ore brought home.`);
+    const lastJudged = judged[judged.length - 1];
+    expect(text).toContain(`guards held the ${lastJudged.left === 1 ? 'last rich deposit' : `last ${lastJudged.left} rich deposits`}`);
     // No rival: nothing recorded, and nothing to compare.
     const fl = at('two-fleets');
     const one = runToEnd(createSim(LEVELS[fl], withDefaults(LEVELS[fl]), levelSeed(fl)));

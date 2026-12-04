@@ -4,7 +4,7 @@ import { cycles } from './cycles';
 import { BASIC_ROLES, FILLER, ROLES, ROLE_LIST } from './roles';
 import type {
   Point,
-  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, DepositTrace, Field, Fleet, FleetSpec, Level, LogKind, MapBuilder, Mind, MomentKind, Report, Rockfall, Role, Settings, Sim,
+  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, DepositTrace, Field, Fleet, FleetSpec, IntruderReport, Level, LogKind, MapBuilder, Mind, MomentKind, Report, Rockfall, Role, Settings, Sim,
 } from './types';
 
 /** The run report samples ore delivered every this many ticks. */
@@ -528,7 +528,7 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
-    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s), synced: -1, stash: null,
+    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s, role), synced: -1, stash: null,
     headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, aside: -1, fleet: f.id, rivals: new Map(),
     born: s.tick, dies: Infinity,
   };
@@ -543,13 +543,13 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
   // On a surveyed map, or in a fleet that surveyed the field itself, every agent starts out knowing where
   // the ore is. That is knowledge from before the run, not a message from another agent; from then on it
   // only changes by what it sees itself (and, in its own fleet, hears).
-  if (s.level.surveyed || f.cfg.prior === 'survey')
+  if (role !== 'beacon' && (s.level.surveyed || f.cfg.prior === 'survey'))
     for (const d of s.deposits) a.known.set(d, { has: d.amt > 0, t: 0, first: false, hop: 0 });
   if (role === 'beacon') setOut(s, f, a);
   s.occ[s.grid.idx(a.x, a.y)] = a.id;
   s.agents.push(a);
   s.byId.set(a.id, a);
-  reveal(s, a);
+  if (role !== 'beacon') reveal(s, a);
   return a;
 }
 
@@ -615,15 +615,19 @@ export const KNOW = {
  * A fresh map. On a surveyed mission it holds the hard rock from the survey, but no rubble, so every gap in
  * the rock looks open. Otherwise it is blank: unseen ground looks open until the agent sees otherwise.
  */
-function newMind(s: Sim): Mind {
+function newMind(s: Sim, role: Role): Mind {
   const { grid } = s;
   const knownRock = new Uint8Array(grid.size);
-  if (s.level.surveyed) for (let i = 0; i < grid.size; i++) if (s.rock[i] === 1) knownRock[i] = 1;
+  if (role !== 'beacon' && s.level.surveyed) for (let i = 0; i < grid.size; i++) if (s.rock[i] === 1) knownRock[i] = 1;
   const moves = new Uint8Array(grid.size);
   for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) moves[grid.idx(x, y)] = grid.moveBits(knownRock, x, y);
   return {
-    knownRock, knownAt: new Int32Array(grid.size), heard: new Uint8Array(grid.size), fresh: new Set(), rubble: new Map(), met: new Set(), doubtAt: 0,
-    moves, mapV: 0, home: null, routes: new Map(), sites: new Map(), news: new Map(), seen: new Uint8Array(grid.size),
+    knownRock, knownAt: new Int32Array(grid.size), heard: new Uint8Array(grid.size), fresh: new Set(), rubble: new Map(),
+    seenRubble: new Float32Array(grid.size), rubbleAt: new Int32Array(grid.size),
+    seenWear: new Float32Array(grid.size), wearAt: new Int32Array(grid.size),
+    intruders: new Map(), met: new Set(), doubtAt: 0,
+    moves, mapV: 0, home: null, routes: new Map(), sites: new Map(), news: new Map(),
+    seen: new Uint8Array(grid.size), seenCells: [],
   };
 }
 
@@ -634,6 +638,7 @@ function newMind(s: Sim): Mind {
  */
 function setCell(s: Sim, m: Mind, i: number, blocked: number, t: number, hop = 0): boolean {
   if (t < m.knownAt[i] || (hop && t === m.knownAt[i])) return false;
+  if (hop) m.news.delete(i);
   const known = m.knownAt[i] > 0;
   m.knownAt[i] = t;
   // Where its latest word on the cell came from: its own eyes, or how far the news travelled.
@@ -661,6 +666,7 @@ function setCell(s: Sim, m: Mind, i: number, blocked: number, t: number, hop = 0
  * With radio, it says what changed to everyone in range at once, and keeps repeating it for a while.
  */
 function senseMind(s: Sim, a: Agent) {
+  if (a.role === 'beacon') return;
   const m = a.mind!;
   const changed: number[] = [];
   for (const [dx, dy] of visionOffsets(vision(a))) {
@@ -668,7 +674,14 @@ function senseMind(s: Sim, a: Agent) {
     const y = a.y + dy;
     if (!s.grid.inBounds(x, y)) continue;
     const i = s.grid.idx(x, y);
+    if (!m.seen[i]) m.seenCells.push(i);
     m.seen[i] = 1;
+    if (a.role === 'digger') {
+      m.seenRubble[i] = s.rock[i] === 2 ? s.rubble[i] : 0;
+      m.rubbleAt[i] = s.tick;
+      m.seenWear[i] = s.wear[i];
+      m.wearAt[i] = s.tick;
+    }
     if (setCell(s, m, i, s.rock[i], s.tick) && s.rock[i] !== 1) {
       changed.push(i);
       m.news.set(i, s.tick);
@@ -760,11 +773,12 @@ function sendMap(s: Sim, a: Agent) {
 function tellMind(s: Sim, a: Agent, cells: Iterable<number>) {
   const m = a.mind!;
   const r2 = reach(s, a) ** 2;
+  const updates = [...cells].filter((i) => mayPass(s, a, i));
   let reached = 0;
   for (const b of s.agents) {
     if (b === a || b.fleet !== a.fleet || !b.mind || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
     let learned = false;
-    for (const i of cells) if (setCell(s, b.mind, i, m.knownRock[i], m.knownAt[i], 1)) learned = true;
+    for (const i of updates) if (setCell(s, b.mind, i, m.knownRock[i], m.knownAt[i], hopOf(a, i))) learned = true;
     if (learned) reached++;
   }
   if (reached) fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick, r: reach(s, a) });
@@ -774,7 +788,36 @@ function tellMind(s: Sim, a: Agent, cells: Iterable<number>) {
 function repeatNews(s: Sim, a: Agent) {
   const m = a.mind!;
   for (const [i, t] of m.news) if (s.tick - t > NEWS_TICKS) m.news.delete(i);
-  if (m.news.size) tellMind(s, a, m.news.keys());
+  if (m.news.size) tellMind(s, a, [...m.news.keys()]);
+}
+
+function receiveIntruder(b: Agent, id: number, report: IntruderReport): boolean {
+  const old = b.mind.intruders.get(id);
+  if (old && (old.t > report.t || (old.t === report.t && old.hop <= report.hop))) return false;
+  b.mind.intruders.set(id, report);
+  return true;
+}
+
+function broadcastIntruder(s: Sim, a: Agent, id: number, report: IntruderReport) {
+  const r2 = reach(s, a) ** 2;
+  let reached = false;
+  for (const b of s.agents) {
+    if (b === a || b.fleet !== a.fleet || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
+    reached = receiveIntruder(b, id, report) || reached;
+  }
+  if (reached) fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick, r: reach(s, a) });
+}
+
+function repeatIntruders(s: Sim, a: Agent) {
+  for (const [id, report] of a.mind.intruders) {
+    if (s.tick - report.t > RIVAL.sightingAge) {
+      a.mind.intruders.delete(id);
+      continue;
+    }
+    if (report.hop && !planted(a) && report.hop > cfgOf(s, a).hops) continue;
+    const hop = planted(a) ? report.hop : report.hop + 1;
+    broadcastIntruder(s, a, id, { ...report, hop });
+  }
 }
 
 function senseSites(s: Sim, a: Agent) {
@@ -868,6 +911,7 @@ function radioRepeats(s: Sim) {
     if ((s.tick + a.id) % RADIO_REPEAT || cfgOf(s, a).comm !== 'radio') continue;
     repeatNews(s, a);
     if (KNOW.snapshots) sendMap(s, a);
+    repeatIntruders(s, a);
     const relay = planted(a);
     for (const [d, rep] of a.known) {
       if (rep.first) broadcast(s, a, d, rep, 0);
@@ -1051,14 +1095,14 @@ export const DIG = {
 };
 
 /** Most rubble a drop may bring cell i to. */
-const capAt = (s: Sim, a: Agent, i: number) => (cfgOf(s, a).drop === 'clear' && openGround(s, i) ? DIG.cellCap * DIG.spoilHeap : DIG.cellCap);
+const capAt = (s: Sim, a: Agent, i: number) => (cfgOf(s, a).drop === 'clear' && openGround(s, i, a) ? DIG.cellCap * DIG.spoilHeap : DIG.cellCap);
 
 /**
  * Cells of hard rock (not rubble) within DIG.openR of cell i, the map's edge counting as rock. This is
  * how tight the ground is there. Diggers know the hard rock from the survey: it is the lie of the
  * land, which no agent made or changes, not news from another agent.
  */
-function rockAround(s: Sim, i: number): number {
+function rockAround(s: Sim, i: number, a?: Agent): number {
   const { grid, rock } = s;
   const cx = i % grid.w;
   const cy = (i / grid.w) | 0;
@@ -1069,23 +1113,66 @@ function rockAround(s: Sim, i: number): number {
       if (!grid.inBounds(x, y)) n++;
       else {
         const k = grid.idx(x, y);
-        if (rock[k] === 1) n++;
+        if ((a ? a.mind.knownRock[k] : rock[k]) === 1) n++;
       }
     }
   return n;
 }
 
-const openGround = (s: Sim, i: number) => rockAround(s, i) <= DIG.openRock;
+const openGround = (s: Sim, i: number, a?: Agent) => rockAround(s, i, a) <= DIG.openRock;
 
-/** Every open-ground cell on the map, worked out once: hard rock never moves. */
-const openCells = new WeakMap<Sim, number[]>();
+function rememberedRubble(s: Sim, a: Agent, i: number): number {
+  const t = a.mind.rubbleAt[i];
+  return t > 0 && s.tick - t <= KNOW.rubbleAge ? a.mind.seenRubble[i] : 0;
+}
+
+function rememberedWear(s: Sim, a: Agent, i: number): number {
+  const t = a.mind.wearAt[i];
+  if (t <= 0) return 0;
+  const fades = Math.floor((s.tick - t) / TRACE_EVERY);
+  return a.mind.seenWear[i] * WEAR_FADE ** fades;
+}
+
+function knownFree(s: Sim, a: Agent, i: number): boolean {
+  const x = i % s.grid.w;
+  const y = (i / s.grid.w) | 0;
+  if (s.fleets.some((f) => Math.abs(x - f.base.x) <= REACH.base && Math.abs(y - f.base.y) <= REACH.base)) return true;
+  for (const d of a.known.keys())
+    if (Math.abs(x - d.x) <= d.r + 1 && Math.abs(y - d.y) <= d.r + 1) return true;
+  return false;
+}
+
+function knownExposed(s: Sim, a: Agent, i: number): boolean {
+  const x = i % s.grid.w;
+  const y = (i / s.grid.w) | 0;
+  return DIRS.some(([dx, dy]) => {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (!s.grid.inBounds(nx, ny)) return false;
+    const k = s.grid.idx(nx, ny);
+    return a.mind.seen[k] && a.mind.knownRock[k] === 0;
+  });
+}
+
+const openCellsByWorld = new WeakMap<Sim, number[]>();
 function allOpen(s: Sim): number[] {
-  let out = openCells.get(s);
+  let out = openCellsByWorld.get(s);
   if (!out) {
     out = [];
     for (let i = 0; i < s.grid.size; i++) if (s.rock[i] !== 1 && openGround(s, i)) out.push(i);
-    openCells.set(s, out);
+    openCellsByWorld.set(s, out);
   }
+  return out;
+}
+
+/** Open-ground cells the digger has seen, evaluated on its own map. */
+function openCells(s: Sim, a: Agent): number[] {
+  const out: number[] = [];
+  if (surveyed(s, a)) {
+    for (const i of allOpen(s)) if (a.mind.seen[i] && a.mind.knownRock[i] !== 1) out.push(i);
+    return out;
+  }
+  for (const i of a.mind.seenCells) if (a.mind.knownRock[i] !== 1 && openGround(s, i, a)) out.push(i);
   return out;
 }
 
@@ -1097,13 +1184,13 @@ function openDest(s: Sim, a: Agent): number {
   const here = s.grid.idx(a.x, a.y);
   const f = cellField(s, here, false).f;
   // Already on open ground with nowhere to drop beside it: look a little farther off.
-  const near = openGround(s, here) ? 4 : 0;
+  const near = openGround(s, here, a) ? 4 : 0;
   let best = -1;
   let bv = Infinity;
-  for (const i of allOpen(s)) {
-    if (f[i] >= UNREACHED || f[i] < near || s.free[i] || s.wear[i] >= WORN || oreUnder(s, i)) continue;
+  for (const i of openCells(s, a)) {
+    if (f[i] >= UNREACHED || f[i] < near || knownFree(s, a, i) || rememberedWear(s, a, i) >= WORN) continue;
     // A spoil heap with room left will do; it is walked to by the open ground beside it.
-    if (s.rock[i] && (s.rubble[i] + a.load > capAt(s, a, i) || !exposed(s, i))) continue;
+    if (a.mind.knownRock[i] === 2 && (rememberedRubble(s, a, i) + a.load > capAt(s, a, i) || !knownExposed(s, a, i))) continue;
     const v = f[i] + 2 * Math.sqrt(around(s, a, i)) + roll(s, a) * 3;
     if (v < bv) [best, bv] = [i, v];
   }
@@ -1228,7 +1315,7 @@ function pickupGoal(s: Sim, a: Agent): number {
     if (out >= 0) return out;
   }
   const rule = cfgOf(s, a).drop === 'clear'
-    ? (i: number) => !openGround(s, i)
+    ? (i: number) => !openGround(s, i, a)
     : (i: number) => !sparse || s.wear[i] >= WORN || around(s, a, i) >= thick;
   // Ore under rubble glints through it to a digger close enough to see it: that rubble is worth working, whatever the rule.
   const worth = s.buried.length ? (i: number) => oreBelow(s, i) || rule(i) : rule;
@@ -1322,7 +1409,7 @@ function dropGoal(s: Sim, a: Agent, anywhere = false): number {
   // 'carry': the digger judges the ground around itself, and drops beside itself once it is thin.
   // 'clear': once it is thin and the rock has opened out.
   const here = s.grid.idx(a.x, a.y);
-  if (sparse && !anywhere && (clear ? !openGround(s, here) : around(s, a, here) >= DIG.dropDense)) return -1;
+  if (sparse && !anywhere && (clear ? !openGround(s, here, a) : around(s, a, here) >= DIG.dropDense)) return -1;
   const offs = sparse ? DIRS : visionOffsets(Math.min(DIG.dropReach, vision(a)));
   let best = -1;
   let bv = -Infinity;
@@ -1332,10 +1419,10 @@ function dropGoal(s: Sim, a: Agent, anywhere = false): number {
     if (!s.grid.inBounds(x, y) || (!dx && !dy)) continue;
     const i = s.grid.idx(x, y);
     const join = dropOk(s, a, i, sizes);
-    if (join < 0 || (clear && !anywhere && !openGround(s, i))) continue;
+    if (join < 0 || (clear && !anywhere && !openGround(s, i, a))) continue;
     let v: number;
     if (clear) {
-      v = -around(s, a, i) - 4 * rockAround(s, i) + roll(s, a) * 2;
+      v = -around(s, a, i) - 4 * rockAround(s, i, a) + roll(s, a) * 2;
     } else if (sparse || spread) {
       v = -around(s, a, i) + roll(s, a) * 2;
     } else v = (DIG.gather ? join : 0) + roll(s, a) * 2;
@@ -1372,7 +1459,7 @@ function carryAway(s: Sim, a: Agent): 'moved' | 'blocked' | 'none' {
     const j = s.grid.idx(a.x + dx, a.y + dy);
     if (f[j] <= cur || f[j] >= UNREACHED) continue;
     // 'clear' leans toward the side where the rock opens out.
-    const tight = cfgOf(s, a).drop === 'clear' ? 2 * rockAround(s, j) : 0;
+    const tight = cfgOf(s, a).drop === 'clear' ? 2 * rockAround(s, j, a) : 0;
     c.push({ dx, dy, v: around(s, a, j) + tight + (dirIndex(dx, dy) === a.heading ? -3 : 0) + roll(s, a) * 2 });
   }
   if (!c.length) return 'none';
@@ -1448,7 +1535,7 @@ function tightOutlook(s: Sim, a: Agent): number[] {
     const [dx, dy] = DIRS[(a.heading + k + 8) % 8];
     const x = a.x + 3 * dx;
     const y = a.y + 3 * dy;
-    const tight = s.grid.inBounds(x, y) && s.rock[s.grid.idx(x, y)] !== 1 && !openGround(s, s.grid.idx(x, y));
+    const tight = s.grid.inBounds(x, y) && a.mind.knownRock[s.grid.idx(x, y)] !== 1 && !openGround(s, s.grid.idx(x, y), a);
     opts.push({ k, sc: (tight ? 3 : 0) - Math.abs(k) * 0.5 + roll(s, a) * 1.5 });
   }
   return opts.sort((p, q) => q.sc - p.sc).map((o) => o.k);
@@ -1493,7 +1580,11 @@ function dumpLoad(s: Sim, a: Agent) {
   else if (a.goal < 0 || dropOk(s, a, a.goal, visiblePiles(s, a)) < 0) a.goal = dropGoal(s, a, tired);
   if (a.goal < 0 && cfgOf(s, a).drop === 'clear' && !tired && !stuck && !walled) {
     // Not on open ground yet: head for the nearest it knows of.
-    if (a.dest < 0 || s.rubble[a.dest] + a.load > capAt(s, a, a.dest) || s.wear[a.dest] >= WORN) a.dest = openDest(s, a);
+    if (
+      a.dest < 0 || !a.mind.seen[a.dest] ||
+      rememberedRubble(s, a, a.dest) + a.load > capAt(s, a, a.dest) ||
+      rememberedWear(s, a, a.dest) >= WORN
+    ) a.dest = openDest(s, a);
     if (a.dest >= 0 && travel(s, a, (force) => cellField(s, a.dest, force)) !== 'none') return;
     a.dest = -1;
   }
@@ -2131,6 +2222,8 @@ function lay(s: Sim, a: Agent, x: number, y: number, v: number) {
 export const RIVAL = {
   /** How far past the edge of the deposit it guards a guard treats another fleet's hauler as an intruder, in cells. */
   zone: 4,
+  /** How long a guard may act on a radioed position before it goes stale. */
+  sightingAge: 5 * TPS,
   /** Ticks a hauler pushed away by a guard is staggered for (a fresh push restarts it, it does not add up). */
   shove: 20,
   /** How many cells a guard pushes another fleet's hauler away from its deposit with one push. It follows and pushes again while the hauler is in its zone. */
@@ -2297,13 +2390,29 @@ function actGuard(s: Sim, a: Agent) {
   // a hostile guard knocks its load loose, a pushy one lets it go.
   const hostile = fleetOf(s, a).cfg.aggression === 'hostile';
   let prey: Agent | null = null;
+  let targetReport: IntruderReport | null = null;
+  let targetId = -1;
   let pd = Infinity;
-  for (const h of s.agents) {
-    if (h.fleet === a.fleet || h.role !== 'hauler' || off(h.x, h.y) > RIVAL.zone || (h.carry > 0 && !hostile)) continue;
-    const dd = Math.max(Math.abs(h.x - a.x), Math.abs(h.y - a.y));
-    if (dd < pd) [pd, prey] = [dd, h];
+  for (const [id, report] of a.mind.intruders) {
+    if (
+      s.tick - report.t > RIVAL.sightingAge || off(report.x, report.y) > RIVAL.zone ||
+      (report.carrying && !hostile)
+    ) continue;
+    const dd = Math.max(Math.abs(report.x - a.x), Math.abs(report.y - a.y));
+    if (dd < pd) {
+      targetReport = report;
+      targetId = id;
+      pd = dd;
+    }
   }
-  if (!prey) {
+  if (targetReport?.hop === 0 && targetReport.t === s.tick) {
+    const seen = s.byId.get(targetId);
+    if (
+      seen?.fleet !== a.fleet && seen?.role === 'hauler' && seen.x === targetReport.x && seen.y === targetReport.y &&
+      Math.hypot(seen.x - a.x, seen.y - a.y) <= vision(a) && !(seen.carry > 0 && !hostile)
+    ) prey = seen;
+  }
+  if (!targetReport) {
     // Nobody to see off: back to its deposit, then patrol around it.
     if (off(a.x, a.y) > 2) {
       if (goTo(s, a, d) === 'none') a.target = null;
@@ -2311,6 +2420,13 @@ function actGuard(s: Sim, a: Agent) {
     }
     if (roll(s, a) < 0.4) a.heading = (roll(s, a) * 8) | 0;
     wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4]);
+    return;
+  }
+  if (!prey) {
+    if (pd > 0) {
+      const i = s.grid.idx(targetReport.x, targetReport.y);
+      travel(s, a, (force) => cellField(s, i, force));
+    }
     return;
   }
   if (pd > 1) {
@@ -2423,6 +2539,11 @@ function senseRivals(s: Sim, a: Agent) {
   const vr = vision(a);
   for (const r of s.agents) {
     if (r.fleet === a.fleet || Math.hypot(r.x - a.x, r.y - a.y) > vr) continue;
+    if (r.role === 'hauler') {
+      const report = { x: r.x, y: r.y, t: s.tick, hop: 0, carrying: r.carry > 0 };
+      a.mind.intruders.set(r.id, report);
+      if (cfgOf(s, a).comm === 'radio') broadcastIntruder(s, a, r.id, { ...report, hop: 1 });
+    }
     if (r.role !== 'guard') continue;
     // Only deposits it knows of: a guard tells it nothing about ore it has never seen or heard of.
     for (const d of a.known.keys()) {

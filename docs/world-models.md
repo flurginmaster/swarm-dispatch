@@ -24,7 +24,7 @@ The lessons across the missions follow from how connected the agents are to each
 | Where others are heading | Heard on the radio within range (`claimsHeard`). | Yes, a signal. |
 | Scent, worn paths, rubble, deposit depletion | In the environment, sensed locally. | Yes. |
 | **Rock and walls (the route map)** | One map for the fleet (`s.knownRock`, `s.moves`), updated by whatever any agent sees. Every route is planned on it. Shifting Ground and All Hands have per-agent maps (`ownMaps`). | **No.** A hauler that sees 2 cells routes around walls only a scout has seen. |
-| **Where the fleet has looked** | One record for the fleet (`s.seen`). Scouts head for ground nobody has seen (`outlook`); beacons (before they were set out at the start, see [beacons.md](beacons.md)) headed for the farthest ground anyone had seen (`beaconGoal`); diggers drop only on ground anyone has seen (`dropOk`). | **No.** Scouts avoid each other's ground without being told: an "already searched" marker nobody laid. |
+| **Where the fleet has looked** | One record for the fleet (`s.seen`), used only to draw fog. Scouts and diggers use their own sightings; beacons have no senses and do not reveal fog. | **No.** Agents do not use the fleet's drawn-view record to make decisions. |
 
 ## How much the leaks matter now
 
@@ -66,11 +66,11 @@ What it shows:
 
 Recommendation: the second, since it is the mission about networks; keep the survey option for missions where navigation is not the subject. Retune the quota after either.
 
-**Shifting Ground** (Stigmergy). Already on own maps. The one remaining leak is `dropOk` reading the fleet's record of seen ground; in the probe, moving it to the digger's own sightings changed nothing measurable. Stale maps cost 8% of the ore (haulers keep going the long way after the road reopens). **Aging** of the agent's own observations of rubble (below) is an agent-internal fix and keeps the mission communication-free.
+**Shifting Ground** (Stigmergy). Diggers use their own map and timestamped local memories of rubble and wear when choosing a remote drop spot. Stale terrain maps can still cost ore when haulers keep taking the long way after the road reopens. **Aging** of an agent's own observations of rubble remains an agent-internal rule and keeps the mission communication-free.
 
 **All Hands** (Task switching). Already follows the rule, and its radio already sends cell changes with times, newer winning. It is the template for second-hand maps elsewhere. One open question: should a worker trust what it heard less than what it saw?
 
-**Free Play and Sandbox** (Emergence). Little measured change. Sandbox beacons now walk out to the farthest ground they have seen themselves, not the fleet's farthest. With 52 agents the cost is small (8 s on a 3-minute run).
+**Free Play and Sandbox** (Emergence). Beacons are fixed relays: they do not sense terrain or ore, and their placement does not reveal map fog.
 
 ## Agents born during a run
 
@@ -134,8 +134,8 @@ Decisions for whoever owns the design:
 
 ## Step 1: what was done
 
-- **No map is shared by the fleet any more.** The fleet-level route map (`knownRock`, `moves`, the shared route caches, and the beacons' shared frontier) is gone, so no agent code can read it, and the compiler enforces that. Every agent has a `Mind`: its own map, its own record of ground it has seen, and its own routes. It starts with the hard rock on surveyed missions and blank otherwise. `mind(s)` in `src/sim/sim.ts` returns the acting agent's map, and throws if called outside an agent's turn.
-- **Scouts** search ground they have not seen themselves; **beacons** walk to the farthest ground they have seen themselves; **diggers** drop only on ground they have seen themselves.
+- **No map is shared by the fleet any more.** The fleet-level route map (`knownRock`, `moves`, the shared route caches, and the beacons' shared frontier) is gone, so no agent code can read it, and the compiler enforces that. Every agent has a `Mind`: its own map, its own record of ground it has seen, and its own routes. Non-beacons start with the hard rock on surveyed missions and blank otherwise; beacons start with no map and only relay what reaches them by radio. `mind(s)` in `src/sim/sim.ts` returns the acting agent's map, and throws if called outside an agent's turn.
+- **Scouts** search ground they have not seen themselves; **beacons** start with no map and only relay radio messages; **diggers** choose clear-out drop destinations from ground they have seen themselves and their timestamped local wear and rubble memories.
 - **The fleet keeps one record**, `s.seen`, to lift the fog on the player's map. No agent reads it. The drawn fog is `s.shown`: the player's fleets' sightings and, on Contested Ground, the rival's (the rival fleet's own `Fleet.seen`), also read by no agent.
 - **Radio** still carries only what it did before: ore reports and destinations everywhere, and changed rubble cells on All Hands. Maps are not passed on yet (step 2).
 - **Echo Canyon** runs 190 s instead of 170 s. With 64 ore in 170 s, one relay hop won only 1 of 40 runs, because haulers that hear of a far find must now find their own way through the canyon. At 190 s, no hops wins 7 of 40 and one hop 21 of 40 (before: 9 and 27 of 40 at 170 s); on the mission's own seed the defaults lose and one hop wins, as before. A survey could not fix it: on this game a survey also gives away the ore.
