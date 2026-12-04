@@ -540,16 +540,18 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
   // A growing colony's agents age. The starting crew is of every age: each has some of its life still to run.
   const life = s.level.growth && role !== 'beacon' ? (f.cfg.growth?.life ?? 0) : 0;
   if (life > 0) a.dies = s.tick + Math.round(life * TPS * (0.75 + 0.5 * f.rand()) * (s.tick ? 1 : 0.2 + 0.8 * f.rand()));
-  // On a surveyed map, or in a fleet that surveyed the field itself, every agent starts out knowing where
-  // the ore is. That is knowledge from before the run, not a message from another agent; from then on it
-  // only changes by what it sees itself (and, in its own fleet, hears).
-  if (role !== 'beacon' && (s.level.surveyed || f.cfg.prior === 'survey'))
+  // The starting crew on a surveyed map knows where the ore is before the run; later births do not inherit that survey.
+  // From birth onward, ore knowledge changes only by what an agent sees itself, hears, or reads from its board.
+  if (role !== 'beacon' && s.tick === 0 && (s.level.surveyed || f.cfg.prior === 'survey'))
     for (const d of s.deposits) a.known.set(d, { has: d.amt > 0, t: 0, first: false, hop: 0 });
   if (role === 'beacon') setOut(s, f, a);
   s.occ[s.grid.idx(a.x, a.y)] = a.id;
   s.agents.push(a);
   s.byId.set(a.id, a);
-  if (role !== 'beacon') reveal(s, a);
+  if (role !== 'beacon') {
+    reveal(s, a);
+    if (s.tick > 0 && f.picture && cfgOf(s, a).board !== 'none') syncBoard(s, a);
+  }
   return a;
 }
 
@@ -2881,7 +2883,7 @@ function oreInSight(s: Sim, a: Agent) {
   let best: Deposit | null = null;
   let bd = Infinity;
   for (const d of s.deposits) {
-    if (d.amt <= 0) continue;
+    if (d.amt <= 0 || shunned(s, a, d)) continue;
     const dd = Math.hypot(a.x - d.x, a.y - d.y) - d.r;
     if (dd > vr || dd >= bd) continue;
     if (d !== a.target && radio && claimsHeard(s, a, d) >= MAX_CLAIMS) continue;
@@ -3551,12 +3553,18 @@ function growthObservations(s: Sim): string[] {
   const tr = s.trace.growth;
   if (!g || tr.length < 2) return [];
   const c = cycles(s);
+  const stripped = s.deposits.every((d) => d.amt <= 0);
   const out: string[] = [];
-  if (c.shape === 'cycles')
-    out.push(`The colony boomed ${c.booms} times and crashed after each. Lower "Most agents" below the size the ore can feed, say 40, and run it again: does it settle, and does it bring home more?`);
-  else if (c.shape === 'extinct')
-    out.push(`The colony died out.${(g.seep ?? 0) === 0 ? ' With no seepage, a deposit stripped bare never grows back.' : ''} Try a lower "Most agents", so the deposits are never stripped bare.`);
-  else if (c.shape === 'collapse')
+  if (c.shape === 'cycles') {
+    const suggestion = stripped && g.cap > 40
+      ? 'Lower "Most agents" below the size the ore can feed, say 40, and run it again: does it settle, and does it bring home more?'
+      : 'Compare the colony chart with the ore left before changing "Most agents".';
+    out.push(`The colony boomed ${c.booms} times and crashed after each. ${suggestion}`);
+  } else if (c.shape === 'extinct') {
+    const note = stripped && (g.seep ?? 0) === 0 ? ' With no seepage, a deposit stripped bare never grows back.' : '';
+    const suggestion = stripped && g.cap > 10 ? ' Try a lower "Most agents", so the deposits are never stripped bare.' : '';
+    out.push(`The colony died out.${note}${suggestion}`);
+  } else if (c.shape === 'collapse')
     out.push(`The colony crashed from ${c.peak} to ${c.end} and never boomed again. Try faster regrowth or more seepage, and see whether the deposits come back while some of the colony is still alive to work them.`);
   else if (c.peak >= g.cap)
     out.push(`The colony held at its limit of ${g.cap}. Raise "Most agents" and look for the size at which it starts to boom and bust, and watch the ore it brings home as you do.`);

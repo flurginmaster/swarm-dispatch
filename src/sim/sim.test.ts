@@ -1164,6 +1164,38 @@ describe('Contested Ground', () => {
   const level = LEVELS[i];
   const run = (patch: Partial<Config>, seed = levelSeed(i)) => runToEnd(createSim(level, withDefaults(level, patch), seed));
 
+  it('does not retarget a guarded deposit when a valid alternative is in sight', () => {
+    const s = createSim(level, withDefaults(level, { rival: 'hostile', contest: 'avoid' }), levelSeed(i));
+    const a = s.agents.find((agent) => agent.fleet === 0 && agent.role === 'hauler')!;
+    const guarded = s.deposits[0];
+    const alternative = s.deposits[1];
+    s.agents = [a];
+    s.byId = new Map([[a.id, a]]);
+    s.occ.fill(0);
+    s.rock.fill(0);
+    a.mind.knownRock.fill(0);
+    for (let y = 0; y < s.grid.h; y++)
+      for (let x = 0; x < s.grid.w; x++)
+        a.mind.moves[s.grid.idx(x, y)] = s.grid.moveBits(a.mind.knownRock, x, y);
+    [a.x, a.y] = [10, 10];
+    s.occ[s.grid.idx(a.x, a.y)] = a.id;
+    for (const d of s.deposits) {
+      d.r = 1;
+      if (d !== guarded && d !== alternative) [d.x, d.y] = [s.grid.w - 3, s.grid.h - 3];
+      d.amt = Math.max(1, d.amt);
+      a.known.set(d, { has: true, t: 0, first: false, hop: 0 });
+    }
+    [guarded.x, guarded.y] = [11, 10];
+    [alternative.x, alternative.y] = [14, 10];
+    a.rivals.set(guarded.id, s.tick);
+    a.target = alternative;
+    a.state = 'seek';
+    a.carry = 0;
+    a.cd = 0;
+    step(s);
+    expect(a.target).toBe(alternative);
+  });
+
   it('logs what the rival does', () => {
     const log = allLog(createSim(level, withDefaults(level, { rival: 'hostile', contest: 'share' }), levelSeed(i)));
     expect(log.some((e) => e.who === 'RIVAL' && e.kind === 'r' && /knocked \d+ ore out of H\d+ \(\d+ knocks? so far, \d+ ore dropped\)/.test(e.text))).toBe(true);
