@@ -1,12 +1,12 @@
 # Beacons: fixed relays with strong radios
 
-Beacons are agents that never move. Before the run they are set out at random across the map, and from then on they sense and act like any other agent: they hear the radio and see what is near them, and they pass on everything they hear, on their beat, without using a relay hop. They do no task work, so they are signal relays ([ontology.md](ontology.md)). Only Echo Canyon offers them.
+Beacons are fixed relays. Before the run they are set out across the map; after that they have no senses of their own. They do not detect terrain or ore, and do not reveal fog on the player's map. They receive radio messages within the sender's range and pass on what they hear on their beat, without using a relay hop. They do no task work, so they are signal relays ([ontology.md](ontology.md)). Echo Canyon and Sandbox offer them.
 
 ## The rules
 
 - **Radio power by type.** A message is heard only within its sender's range. On Echo Canyon each type has its own radio: haulers 6 cells (`range`), only enough to tell those nearby; scouts 12 (`scoutRange`), because their job is to be out beyond the rest; beacons 32 (`beaconRange`). On every other mission all agents share one range, as before. There are no special receivers: a beacon hears a hauler only within the hauler's 6 cells, like anyone else.
 - **Set out at the start.** Each beacon stands on a random open cell that can be reached from base, at least `spacing` cells (24 on Echo Canyon) from the fleet's other beacons and half that from base. If none of 400 drawn cells keeps that spacing, it takes the drawn cell farthest from the rest. The draws come from the fleet's own dice. Where beacons stand is the mission's setup, not a decision any agent makes, so no agent learns anything from it.
-- **Free.** Beacons come on top of the budget, up to 6. They take no hauler's place.
+- **Free.** Beacons come on top of the budget, up to 8. They take no hauler's place.
 - **Relaying.** A beacon repeats everything it knows on every radio beat (1 s), as planted beacons always did. A relay queue was tried (below) and left out.
 
 ## Why these rules

@@ -181,6 +181,15 @@ export interface Report {
   walked?: number;
 }
 
+/** A position report of a rival hauler, with the time and radio hops it arrived with. */
+export interface IntruderReport {
+  x: number;
+  y: number;
+  t: number;
+  hop: number;
+  carrying: boolean;
+}
+
 export type Lead = 'trail' | 'radio' | null;
 
 export interface Ping {
@@ -219,6 +228,13 @@ export interface Mind {
   fresh: Set<number>;
   /** Cells it believes rubble blocks, with when it last had word of each, so it can come to doubt them. */
   rubble: Map<number, number>;
+  /** Digger's own remembered snapshots of rubble amounts and path wear. */
+  seenRubble: Float32Array;
+  rubbleAt: Int32Array;
+  seenWear: Float32Array;
+  wearAt: Int32Array;
+  /** Rival haulers seen by this agent or reported through its fleet's radio. */
+  intruders: Map<number, IntruderReport>;
   /** Agents within radio range when it last spoke, so it knows who is newly met. */
   met: Set<number>;
   /** Tick of its next check for rubble it no longer trusts. */
@@ -232,6 +248,8 @@ export interface Mind {
   news: Map<number, number>;
   /** 1 where it has seen the cell itself. */
   seen: Uint8Array;
+  /** Cells it has seen itself, for decisions that need to search its own map. */
+  seenCells: number[];
 }
 
 export interface DepositSpec {
