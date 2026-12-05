@@ -2086,6 +2086,8 @@ function yieldStep(s: Sim, a: Agent): boolean {
   }
   a.blocked = 1;
   a.cd = a.carry ? ROLES[a.role].loadedStride : ROLES[a.role].stride;
+  // Backing off is still being held up: a worker's headway clock keeps running while it yields (heldUp).
+  if (a.worker) a.headway.seen = s.tick;
   if (y.parked) return true;
   const [hx, hy] = DIRS[y.heading];
   const opts = freeNeighbors(s, a)
@@ -3221,7 +3223,7 @@ export const thresholdOf = (s: Sim, a: Agent) => cfgOf(s, a).threshold * (1 + cf
  * fades, and when it has fallen the gap below that threshold the worker goes back to hauling. It finishes
  * the load in hand first, either way. Whether it is cut off is judged on its own map, so it learns of a blockage only by coming to it, or by hearing of it on the radio.
  */
-function switchTask(s: Sim, a: Agent): boolean {
+function switchTask(s: Sim, a: Agent, decideOnly = false): boolean {
   const seen = rubbleInSight(s, a);
   const hauling = a.role === FILLER;
   a.cut = cutOff(s, a);
@@ -3241,7 +3243,7 @@ function switchTask(s: Sim, a: Agent): boolean {
     // A loaded worker digs only if it has no way home; it keeps its ore while it digs.
     if ((a.carry && !a.cut && !held) || a.state === 'mining' || a.drive <= theta) {
       // Not digging yet, but cut off: go up to whatever is in the way rather than wander off.
-      if (!a.cut || a.state === 'mining' || !towardBlockage(s, a)) return false;
+      if (decideOnly || !a.cut || a.state === 'mining' || !towardBlockage(s, a)) return false;
       a.cd = a.carry ? ROLES[a.role].loadedStride : ROLES[a.role].stride;
       return true;
     }
@@ -3557,7 +3559,10 @@ export function step(s: Sim) {
     if (fleetOf(s, a).picture && cfgOf(s, a).board !== 'none' && atBase(s, a)) syncBoard(s, a);
     s.home = fleetOf(s, a).base;
     s.view = a.mind;
-    if (!yieldStep(s, a) && !(a.worker && switchTask(s, a))) BEHAVIORS[a.role](s, a);
+    // A yielding worker still weighs switching task; if it turns to digging, that ends the retreat.
+    const decided = a.worker && !!a.yielding;
+    if (decided) switchTask(s, a, true);
+    if (!yieldStep(s, a) && !(a.worker && !decided && switchTask(s, a))) BEHAVIORS[a.role](s, a);
     s.view = null;
     if (VARY.speed && a.state !== 'planted') {
       if (VARY.per === 'act') a.pace = 1 + VARY.speed * (2 * roll(s, a) - 1);

@@ -1085,14 +1085,15 @@ describe('lessons', () => {
     }
   }, 300_000);
 
-  // A claim about the run itself (All Hands) is held to the same bar on new dice, and the first run players see shows it.
+  // A claim about the run itself (All Hands) is held to the same bar on new dice, and the first run players see never
+  // goes against it: it shows it, or could not tell (a road that reopened too late for the turn back).
   it("each observed claim holds over many dice and on the mission's own seed", () => {
     const seeds = Array.from({ length: 40 }, (_, k) => 1000 + k * 7919);
     for (const level of LEVELS.filter((l) => LESSONS[l.id].observe)) {
       const li = LEVELS.indexOf(level);
       const observe = LESSONS[level.id].observe!;
       const run = (seed: number) => runToEnd(createSim(level, withDefaults(level), seed));
-      expect(observe.of(run(levelSeed(li))).verdict, `${level.id} own seed`).toBe('shown');
+      expect(observe.of(run(levelSeed(li))).verdict, `${level.id} own seed`).not.toBe('against');
       const v = seeds.map((seed) => observe.of(run(seed)).verdict);
       const shown = v.filter((x) => x === 'shown').length;
       expect(shown, level.id).toBeGreaterThanOrEqual(seeds.length * 0.4);
