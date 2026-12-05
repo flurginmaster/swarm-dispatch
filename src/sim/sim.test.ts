@@ -1048,6 +1048,21 @@ describe('lessons', () => {
     }
   }, 300_000);
 
+  // A claim about the run itself (All Hands) is held to the same bar on new dice, and the first run players see shows it.
+  it("each observed claim holds over many dice and on the mission's own seed", () => {
+    const seeds = Array.from({ length: 40 }, (_, k) => 1000 + k * 7919);
+    for (const level of LEVELS.filter((l) => LESSONS[l.id].observe)) {
+      const li = LEVELS.indexOf(level);
+      const observe = LESSONS[level.id].observe!;
+      const run = (seed: number) => runToEnd(createSim(level, withDefaults(level), seed));
+      expect(observe.of(run(levelSeed(li))).verdict, `${level.id} own seed`).toBe('shown');
+      const v = seeds.map((seed) => observe.of(run(seed)).verdict);
+      const shown = v.filter((x) => x === 'shown').length;
+      expect(shown, level.id).toBeGreaterThanOrEqual(seeds.length * 0.4);
+      expect(shown, level.id).toBeGreaterThan(v.filter((x) => x === 'against').length * 2);
+    }
+  }, 300_000);
+
   it('says plainly when a run goes against the lesson', () => {
     const li = at('shifting-ground');
     const s = runToEnd(createSim(LEVELS[li], withDefaults(LEVELS[li]), levelSeed(li)));
@@ -1065,7 +1080,10 @@ describe('lessons', () => {
   });
 
   it('makes no claim it cannot check on the open-ended maps', () => {
-    for (const id of ['free-play', 'sandbox', 'two-fleets']) expect(LESSONS[id].other).toBeUndefined();
+    for (const id of ['free-play', 'sandbox', 'two-fleets']) {
+      expect(LESSONS[id].other).toBeUndefined();
+      expect(LESSONS[id].observe).toBeUndefined();
+    }
   });
 });
 

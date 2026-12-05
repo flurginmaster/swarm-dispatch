@@ -354,7 +354,8 @@ export function WorkPanel({ sim, fleet = 0, configure }: ConfigProps) {
       </h3>
       <div className="note">
         Every worker hauls ore and can dig, but digs only as a last resort. Its urge to dig builds while it is cut off from
-        the ore (or, carrying ore, from home), the longer the more, and fades once a way opens. It knows only what it has seen
+        the ore (or, carrying ore, from home), or held up behind rubble that narrows the way, the longer the more, and fades
+        once it is on its way again. It knows only what it has seen
         {c.comm === 'radio' ? ', and what workers near it say they have seen' : ''}. It finishes the load in hand, then
         switches by its own threshold.
       </div>

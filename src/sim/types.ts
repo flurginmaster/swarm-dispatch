@@ -316,9 +316,10 @@ export interface Agent {
   /**
    * Headway along the route it is following: the route, the nearest it has come to the goal on it, and
    * when it last came nearer. On Shuffle right of way, an agent that makes no headway for long enough
-   * gives up on that path (SHUFFLE in sim.ts).
+   * gives up on that path (SHUFFLE in sim.ts). `since` is when it last really came nearer: unlike `at`,
+   * giving up on a path does not reset it, so it measures how long the agent has been held up.
    */
-  headway: { route: Int16Array | null; best: number; at: number; seen: number };
+  headway: { route: Int16Array | null; best: number; at: number; since: number; seen: number };
   /** A way around a jam it gave up on: the route it replaces, the route around, the cells it avoids, and until when. */
   detour: Detour | null;
   /** The cell it last stepped aside from when its way on was blocked, so it does not step straight back (-1 for none). */
@@ -366,6 +367,12 @@ export interface Agent {
   cutSince: number;
   /** Workers: rubble in the way it saw on its last turn. */
   sees: number;
+  /**
+   * Workers that turned to digging because they were held up behind rubble, not cut off: the urge they
+   * switched with, and the tick they switched. It fades as they dig (TASK.fade), so they dig a while and haul again. 0 otherwise.
+   */
+  heldUrge: number;
+  heldAt: number;
   /** Its own map. Every route it plans, and every judgement of where it has looked, is made on this. */
   mind: Mind;
   /** Tick it last synced with the board (Common Picture), or -1. */

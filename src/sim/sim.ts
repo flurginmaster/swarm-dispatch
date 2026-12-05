@@ -528,8 +528,8 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
-    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, mind: newMind(s, role), synced: -1, stash: null,
-    headway: { route: null, best: 0, at: 0, seen: -1 }, detour: null, aside: -1, fleet: f.id, rivals: new Map(),
+    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, mind: newMind(s, role), synced: -1, stash: null,
+    headway: { route: null, best: 0, at: 0, since: 0, seen: -1 }, detour: null, aside: -1, fleet: f.id, rivals: new Map(),
     born: s.tick, dies: Infinity,
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * f.rand() - 1);
@@ -2077,7 +2077,7 @@ function headway(s: Sim, a: Agent, route: Int16Array, base: Int16Array) {
   if (fresh || v < h.best) {
     h.route = route;
     h.best = v;
-    h.at = s.tick;
+    h.at = h.since = s.tick;
     return;
   }
   if (cfgOf(s, a).policy !== 1 || !SHUFFLE.giveUp || s.tick - h.at < SHUFFLE.giveUp) return;
@@ -3047,7 +3047,23 @@ export const TASK = {
    * it waits, so every threshold is crossed in the end; higher thresholds just answer later.
    */
   grow: 2,
+  /**
+   * A worker held up behind rubble that narrows the way, though not cut off: after this many ticks of coming
+   * no nearer its goal, the urge to dig starts at `held` and grows by `grow` for each second more it waits.
+   * Rubble it cannot see does not count, so a crowd with nothing to dig in front of it stays a crowd.
+   */
+  wait: 3 * TPS,
+  held: 60,
+  /** How fast that urge fades, per second, once it has turned to digging: it digs a while, then hauls again. */
+  fade: 1,
 };
+
+/** Ticks since a worker last came nearer the goal of the route it is on: its own headway, nothing it was told. 0 off a route. */
+function heldUp(s: Sim, a: Agent): number {
+  const h = a.headway;
+  if (!h.route || s.tick - h.seen > TPS) return 0;
+  return s.tick - h.since;
+}
 
 /** 1 for ground where the rock closes in, so rubble there is in the way. Hard rock never moves, so worked out once. */
 const tightMasks = new WeakMap<Sim, Uint8Array>();
@@ -3148,9 +3164,11 @@ function towardBlockage(s: Sim, a: Agent): boolean {
 export const thresholdOf = (s: Sim, a: Agent) => cfgOf(s, a).threshold * (1 + cfgOf(s, a).spread * a.temper);
 
 /**
- * Digging is a last resort. A worker's urge to dig builds only while it believes it is cut off, from the
- * ore or, carrying ore, from home, and builds the longer that lasts. Rubble it can get past does not
- * count. Once the urge passes its own threshold it stops hauling and digs; once a way opens the urge
+ * Digging is a last resort. A worker's urge to dig builds while it believes it is cut off, from the
+ * ore or, carrying ore, from home, and builds the longer that lasts. It also builds while the worker is
+ * held up, coming no nearer its goal, with rubble in sight narrowing the way: a jam there is the rubble's
+ * doing. A crowd with no rubble in sight does not count, nor does rubble it is getting past. A worker turned
+ * by a jam digs while the urge fades, then hauls again. Once the urge passes its own threshold it stops hauling and digs; once a way opens the urge
  * fades, and when it has fallen the gap below that threshold the worker goes back to hauling. It finishes
  * the load in hand first, either way. Whether it is cut off is judged on its own map, so it learns of a blockage only by coming to it, or by hearing of it on the radio.
  */
@@ -3162,11 +3180,17 @@ function switchTask(s: Sim, a: Agent): boolean {
   else if (a.cutSince < 0) a.cutSince = s.tick;
   a.sees = seen.n;
   const cut = a.cut ? TASK.cut + (TASK.grow * (s.tick - a.cutSince)) / TPS : 0;
-  a.drive += (cut - a.drive) * TASK.rate;
+  // Held up with rubble in sight narrowing the way: the jam is the rubble's doing, so digging may clear it.
+  let held = 0;
+  if (hauling) {
+    const t = heldUp(s, a);
+    if (t > TASK.wait && seen.n > 0) held = TASK.held + (TASK.grow * (t - TASK.wait)) / TPS;
+  } else if (a.heldUrge && seen.n > 0) held = Math.max(0, a.heldUrge - (TASK.fade * (s.tick - a.heldAt)) / TPS);
+  a.drive += (Math.max(cut, held) - a.drive) * TASK.rate;
   const theta = thresholdOf(s, a);
   if (hauling) {
     // A loaded worker digs only if it has no way home; it keeps its ore while it digs.
-    if ((a.carry && !a.cut) || a.state === 'mining' || a.drive <= theta) {
+    if ((a.carry && !a.cut && !held) || a.state === 'mining' || a.drive <= theta) {
       // Not digging yet, but cut off: go up to whatever is in the way rather than wander off.
       if (!a.cut || a.state === 'mining' || !towardBlockage(s, a)) return false;
       a.cd = a.carry ? ROLES[a.role].loadedStride : ROLES[a.role].stride;
@@ -3174,6 +3198,9 @@ function switchTask(s: Sim, a: Agent): boolean {
     }
     // Where ore is a physical thing, it does not dig with a load in hand: it sets the ore down first.
     if (a.carry && s.level.groundOre) setDown(s, a);
+    // Turned by a jam, not a cut: the urge it switched with fades as it digs.
+    a.heldUrge = a.cut ? 0 : a.drive;
+    a.heldAt = s.tick;
     dropTarget(a);
     a.role = 'digger';
     a.state = 'forage';

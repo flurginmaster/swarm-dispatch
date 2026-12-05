@@ -23,11 +23,14 @@ The fleet keeps only a record of which ground anyone has seen, to lift the fog o
 
 ## The rule each worker follows
 
-**Digging is a last resort.** A worker's urge to dig builds only while it believes it is cut off: carrying ore with no way home, or knowing of ore with no way to any of it. On each of its turns, the urge moves 10% of the way (`TASK.rate`) toward:
-- 0 while it has a way;
-- 60 (`TASK.cut`) once it is cut off, plus 2 more for every second that lasts (`TASK.grow`).
+**Digging is a last resort.** A worker's urge to dig builds while it believes it is cut off, carrying ore with no way home, or knowing of ore with no way to any of it, and while it is held up behind rubble (below). On each of its turns, the urge moves 10% of the way (`TASK.rate`) toward:
+- 0 while it has a way and is getting along it;
+- 60 (`TASK.cut`) once it is cut off, plus 2 more for every second that lasts (`TASK.grow`);
+- 60 (`TASK.held`) once it has come no nearer its goal for 3 s (`TASK.wait`) with rubble in sight narrowing the way, plus 2 more for every second after that.
 
-Rubble it can get past does not count. A task left undone presses harder the longer it waits, as in the classic response-threshold model, so every threshold is crossed in the end and a higher one just answers later.
+Rubble it is getting past does not count.
+
+**Held up behind rubble.** A worker cannot tell a jam from a blockage by looking at the agents ahead of it. What it can tell, from where it stands, is that it is getting no nearer its goal (its own headway), and whether it sees rubble narrowing the way. Held up with rubble in sight, the jam is the rubble's doing, and digging may clear it. Held up in a crowd with no rubble in sight, it waits, since a digger there would have nothing to dig. A worker turned to digging this way, not cut off, keeps the urge it switched with only while it sees such rubble, and the urge fades by 1 a second (`TASK.fade`), so it digs for a while and then hauls again. A loaded worker held up this way sets its ore down to dig, as a cut-off one does. Nothing is sent: each worker reads its own progress and its own eyes, and the digging reaches the others only through the ground, so the jam eases for whoever comes next. A task left undone presses harder the longer it waits, as in the classic response-threshold model, so every threshold is crossed in the end and a higher one just answers later.
 
 **Its own threshold.** This is the player's threshold, moved up or down by the worker's own temper, which is drawn once. The player's spread sets how far it can move. At threshold 80, a worker cut off digs after about 10 s, a little more as the urge catches up.
 
@@ -78,7 +81,7 @@ Tried and dropped: haulers taking ore off the ground to fill up a part load (the
 **Rubble.** Background cave-ins come at 1 a minute. On top of those, every run draws its own rockfalls (`drawFalls` in `src/sim/sim.ts`, set by `rockfalls` in the level):
 
 - **Two big falls close the road** (`closures`): one between 0:20 and 0:55, the other between 4:40 and 5:20. Each fills every row, 5 columns deep with straight edges: 35 cells, 350 units of rubble.
-- **Smaller falls never quite close it.** The first comes down between 0:35 and 1:10, then one every 55 to 100 s until a minute before the end: about 5 a run. Each is 2 columns deep, with perhaps one more cell either side in each row, and leaves a gap two rows wide at a random place across the road. Nobody clears these, since they cut nobody off, so their rubble stays; one landing beside an old one, with its gap in other rows, would close the road between them. So a smaller fall that would close the road lands, the same shape, at the nearest place along the canyon where a way stays open, and a background cave-in that would close it does not come down (`closesRoad` in `src/sim/sim.ts`). Without this the road shut 55 times in 40 runs with no big fall, for about 50 s each.
+- **Smaller falls never quite close it.** The first comes down between 0:35 and 1:10, then one every 55 to 100 s until a minute before the end: about 5 a run. Each is 2 columns deep, with perhaps one more cell either side in each row, and leaves a gap two rows wide at a random place across the road. They cut nobody off, so most of their rubble stays: only workers held up in the gap dig at it, for a while; one landing beside an old one, with its gap in other rows, would close the road between them. So a smaller fall that would close the road lands, the same shape, at the nearest place along the canyon where a way stays open, and a background cave-in that would close it does not come down (`closesRoad` in `src/sim/sim.ts`). Without this the road shut 55 times in 40 runs with no big fall, for about 50 s each.
 - **Where.** Anywhere along the canyon except across the necks of the spoil chambers (x 29 to 33), where a fall would leave a way round. 10 units of rubble a cell.
 
 The game starts every run of this mission, and of Shifting Ground, on new dice, so the rubble never falls the same way twice. Tests and studies still name their seeds.
@@ -95,7 +98,9 @@ Agents under a rockfall scramble clear to the nearest open cell outside it befor
 
 **The report.** A chart shows how many workers were hauling and how many digging over the run, whatever each was doing within its task, with the times the road was shut shaded and each rockfall marked (`RoleTimeline` in `src/components/Dynamics.tsx`). The suggestions at the end say how the crew answered each big fall: how soon the first worker dug, when the road reopened, and when the last went back to hauling (`closureResponses` in `src/sim/sim.ts`).
 
-**Defaults.** Radio, range 8, threshold 80, spread 50%, gap 30%.
+**The lesson check.** The report checks the switching itself, on the run, with no second run to compare (`observe` in `src/sim/lessons.ts`). For each fall that closed the road it looks for at least half the crew digging before the road reopened, and, once it reopened, digging down to a quarter of that peak or less: a few held up at the smaller falls may still be digging. A run shows the lesson when every closure does; it did not when a closure turned too few or the crew stayed digging; it could not tell when the road was still shut at the end, since the turn back had no time to show. The same rules on new dice say how often it holds. Radio against silent is no longer the check: it was a claim about communication, and on some dice it went the other way while the crew switched and switched back exactly as the mission teaches. It remains one of the report's what-if replays.
+
+**Defaults.** Radio, range 8, threshold 80, spread 50%, gap 20%, Shuffle right of way, as on every mission. Until 2026-12-05 the defaults were Priority right of way and a gap of 30%.
 
 ## What the study found
 
@@ -105,10 +110,31 @@ Agents under a rockfall scramble clear to the nearest open cell outside it befor
 
 | Comm | Ore home | Road open | Switches |
 | --- | --- | --- | --- |
-| Radio (defaults) | 140.7 | 60% | 82 |
-| Silent | 113.3 | | |
+| Radio (defaults) | 95.3 | 60% | 128 |
+| Silent | 77.5 | 54% | |
 
-The run report's check (ore home, within 5 counts as even) finds radio ahead in 35 of 40 pairs, behind in 3, and too close to call in 2. On the mission's own seed radio brings home 121 and silent 95. These figures were rerun on 2026-12-05, when diggers came to know the spoil chambers from the survey of the rock ([digger-balance.md](digger-balance.md)). Just before that, when a digger knew only the open ground it had seen, no worker knew the spoil chambers: workers carried rubble to the mouth of the home chamber, dropped it on the tight ground beside it, and dug it up again, about 166 units a run. The fleet then brought home 94 ore with the road open 43% of the run; the check came out 26, 3 and 11, and even on the mission's own seed (18 ore each). The timings that follow were measured before that, and have not been rerun. Radio makes the crew turn to digging only a little sooner (6 s after a big fall against 8 s), and the road reopens about 7 s sooner. It shows most in the turn back: on radio the last digger is hauling again about 2 s after the road opens, silent about 10 s, since news of the way through reaches diggers before they find it themselves.
+At the defaults the lesson check finds the crew turning to digging and back after every closure in 28 of 40 runs, not in 2, and cannot tell in 10 (the road still shut at the end). Silent, it is 26, 7 and 7. On the mission's own seed it shows, with radio and silent alike: all 18 workers dug after each fall, and most were hauling again 10 s after the road reopened on the radio, 12 s and 55 s silent.
+
+Radio against silent, by ore home (within 5 counts as even), radio is ahead in 24 of 40 pairs, behind in 6, and too close to call in 10, and behind on the mission's own seed (58 against 76). Over the 40 seeds radio does what it promises: the crew starts digging 1.8 s sooner after a closure (4.0 s against 5.8 s), the road reopens 18 s sooner (85 s against 103 s), fewer are still digging after it reopens (3.0 against 4.8), and the crew brings home a third more ore in the 2 minutes after (32 against 24). Haulers are no more blocked after a reopening on the radio than silent (3.6 against 3.4 at a time). The mission's own seed is an exception: after the first closure the radio crew, all told at once that the way was clear, met in the freshly dug channel, and up to 12 haulers at a time waited there for two minutes while the silent crew, arriving one by one, got through. Under Shuffle the road was still shut at the end after 10 of 80 closures on the radio and 7 silent; under Priority, 2 and 7.
+
+These figures are from 2026-12-05, at Shuffle and gap 20%. Earlier the same day, at Priority and gap 30% and with workers held up behind rubble turning to digging (below), radio brought home 140.5 and silent 115.6, the road was open 60% of the run, workers switched 82 times, and the old check, radio against silent by ore, came out 35, 3 and 2, with 121 against 79 on the mission's own seed. Before workers held up turned to digging, radio brought home 140.7 and silent 113.3, with the same check, and 121 against 95 on the mission's own seed. They were first rerun the same day, when diggers came to know the spoil chambers from the survey of the rock ([digger-balance.md](digger-balance.md)). Just before that, when a digger knew only the open ground it had seen, no worker knew the spoil chambers: workers carried rubble to the mouth of the home chamber, dropped it on the tight ground beside it, and dug it up again, about 166 units a run. The fleet then brought home 94 ore with the road open 43% of the run; the check came out 26, 3 and 11, and even on the mission's own seed (18 ore each). The timings that follow were measured before that, and have not been rerun. Radio makes the crew turn to digging only a little sooner (6 s after a big fall against 8 s), and the road reopens about 7 s sooner. It shows most in the turn back: on radio the last digger is hauling again about 2 s after the road opens, silent about 10 s, since news of the way through reaches diggers before they find it themselves.
+
+### Held up behind rubble
+
+On Shuffle right of way, workers caught in the gap a smaller fall leaves could jam it for a long while: none was cut off, so none dug, and the way round a jam that Shuffle looks for does not exist in a gap two rows wide. 40 seeds, at the defaults otherwise, against the same rules with no urge from being held up (measured at Priority's old defaults otherwise, gap 30%):
+
+| Right of way | Ore home | Road open | Switches per worker | Actions held up per worker | Own seed |
+| --- | --- | --- | --- | --- | --- |
+| Shuffle, before | 62.8 | 55% | 4.6 | 333 | 118 |
+| Shuffle, held up counts | 92.2 | 59% | 7.2 | 124 | 118 |
+| Priority, before | 140.7 | 61% | 4.5 | 7 | 121 |
+| Priority, held up counts | 140.5 | 60% | 4.5 | 7 | 121 |
+
+On Shuffle the crew brings home about half as much ore again, and spends about a third as long held up; each worker turns to digging about 1.6 more times a run. On Priority workers are almost never held up, so it barely changes. The mission's own seed jams only in the first minute, before anyone's urge passes its threshold, so it is unchanged on both. Shuffle still brings home well under Priority.
+
+Every hold-up on this map was in the canyon, and nearly all with rubble in sight, since the only narrow places are the ones rubble makes. So the same rule without the rubble condition, an urge from being held up alone, played the same here (93.7 ore on Shuffle). It was dropped because on a map with narrow places in hard rock it would turn a held-up queue into diggers with nothing to dig.
+
+Tried and dropped: a worker that had turned to digging kept its urge from being held up for as long as it saw rubble, with no fade. Workers held up briefly before a big fall carried that urge into digging at the closure, and after the road reopened kept digging the smaller falls, in the gap the haulers needed. On the mission's own seed that made a jam of about 900 held-up actions where there had been none, and the crew brought home 99 ore instead of 118.
 
 ### With rockfalls drawn each run (before)
 
@@ -144,7 +170,7 @@ Silent workers now know of a blockage only once they reach it. On the radio, mor
 Three things, in the execution rather than in the idea that sharing news should help:
 
 1. **The shared map gave silent workers radio's news for free.** That is fixed by each worker's own map.
-2. **Radio carried a call to dig, not news.** Each worker called out how much rubble it saw, and every listener's urge rose to the loudest call. That synchronized the crew: every worker dug at every fall, even ones haulers could squeeze past. Radio now carries only what changed, and the urge to dig comes only from being cut off.
+2. **Radio carried a call to dig, not news.** Each worker called out how much rubble it saw, and every listener's urge rose to the loudest call. That synchronized the crew: every worker dug at every fall, even ones haulers could squeeze past. Radio now carries only what changed, and the urge to dig comes only from what each worker meets itself: being cut off, or held up behind rubble.
 3. **Radio cost 3 of the 18 slots.** On equal head counts radio was already ahead once agents had their own maps:
 
 | Crew | Runs reaching 160 | Average win |

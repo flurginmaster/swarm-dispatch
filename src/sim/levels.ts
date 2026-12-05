@@ -349,7 +349,7 @@ export const LEVELS: Level[] = [
     fixed: { hops: 0, memory: 60, curiosity: 0.1, drop: 'clear', avoidPaths: true },
     // Digging is a last resort: a high threshold, and a small gap so a way opening sends workers back
     // to hauling soon. Radio reaches only those nearby. See docs/task-switching.md.
-    defaults: { comm: 'radio', crew: {}, curiosity: 0.1, memory: 60, policy: 2, range: 8, hops: 0, spacing: 10, pileLimit: 40, collapse: 1, avoidPaths: true, drop: 'clear', threshold: 80, spread: 0.5, gap: 0.3, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    defaults: { comm: 'radio', crew: {}, curiosity: 0.1, memory: 60, policy: 1, range: 8, hops: 0, spacing: 10, pileLimit: 40, collapse: 1, avoidPaths: true, drop: 'clear', threshold: 80, spread: 0.5, gap: 0.2, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
