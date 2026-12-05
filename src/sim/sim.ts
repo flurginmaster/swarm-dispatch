@@ -1167,9 +1167,19 @@ function allOpen(s: Sim): number[] {
   return out;
 }
 
-/** Open-ground cells the digger has seen, evaluated on its own map. */
+/**
+ * Open-ground cells the digger knows of, evaluated on its own map. Where the mission charted the hard rock
+ * (`Level.surveyed`), open ground follows from that survey, a prior every agent starts with, so the spoil
+ * chambers count before anyone has looked into them. Without it, a worker that has only walked the canyon
+ * knows no open ground but the road's mouth, drops there on tight ground, and the next digger digs it again.
+ * Elsewhere, only ground it has seen.
+ */
 function openCells(s: Sim, a: Agent): number[] {
   const out: number[] = [];
+  if (s.level.surveyed) {
+    for (const i of allOpen(s)) if (a.mind.knownRock[i] !== 1) out.push(i);
+    return out;
+  }
   if (surveyed(s, a)) {
     for (const i of allOpen(s)) if (a.mind.seen[i] && a.mind.knownRock[i] !== 1) out.push(i);
     return out;
@@ -1594,7 +1604,10 @@ function dumpLoad(s: Sim, a: Agent) {
     // Still among thick rubble: carry it farther from where it came from.
     const res = carryAway(s, a);
     if (res !== 'none') return;
-    a.goal = dropGoal(s, a, true);
+    // 'clear' never settles for tight ground here: that rubble would be in the way, and dug again. With no
+    // open spot beside it, it moves on and, on open ground, looks a little farther off (openDest). Only a
+    // digger carrying too long, or walled in, drops on tight ground (below).
+    a.goal = dropGoal(s, a, cfgOf(s, a).drop !== 'clear');
   }
   if (a.goal < 0) {
     // Nowhere in reach to drop: move on and look again.

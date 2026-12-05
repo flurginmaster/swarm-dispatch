@@ -105,10 +105,10 @@ Agents under a rockfall scramble clear to the nearest open cell outside it befor
 
 | Comm | Ore home | Road open | Switches |
 | --- | --- | --- | --- |
-| Radio (defaults) | 138.8 | 59% | 82 |
-| Silent | 117.4 | | |
+| Radio (defaults) | 140.7 | 60% | 82 |
+| Silent | 113.3 | | |
 
-The run report's check (ore home, within 5 counts as even) finds radio ahead in 33 of 40 pairs, behind in 1, and too close to call in 6. On the mission's own seed radio brings home 142 and silent 112. Radio makes the crew turn to digging only a little sooner (6 s after a big fall against 8 s), and the road reopens about 7 s sooner. It shows most in the turn back: on radio the last digger is hauling again about 2 s after the road opens, silent about 10 s, since news of the way through reaches diggers before they find it themselves.
+The run report's check (ore home, within 5 counts as even) finds radio ahead in 35 of 40 pairs, behind in 3, and too close to call in 2. On the mission's own seed radio brings home 121 and silent 95. These figures were rerun on 2026-12-05, when diggers came to know the spoil chambers from the survey of the rock ([digger-balance.md](digger-balance.md)). Just before that, when a digger knew only the open ground it had seen, no worker knew the spoil chambers: workers carried rubble to the mouth of the home chamber, dropped it on the tight ground beside it, and dug it up again, about 166 units a run. The fleet then brought home 94 ore with the road open 43% of the run; the check came out 26, 3 and 11, and even on the mission's own seed (18 ore each). The timings that follow were measured before that, and have not been rerun. Radio makes the crew turn to digging only a little sooner (6 s after a big fall against 8 s), and the road reopens about 7 s sooner. It shows most in the turn back: on radio the last digger is hauling again about 2 s after the road opens, silent about 10 s, since news of the way through reaches diggers before they find it themselves.
 
 ### With rockfalls drawn each run (before)
 
