@@ -395,7 +395,7 @@ export function faultFlows(s: Sim) {
   };
 }
 
-/** One-change alternatives to the rules the run started with, limited to what this mission lets the player change. */
+/** What-if alternatives to the rules the run started with, limited to what this mission lets the player change. */
 export function variantsFor(s: Sim): Variant[] {
   const c = player(s).startCfg;
   const fixed = s.level.fixed ?? {};
@@ -445,7 +445,8 @@ export function variantsFor(s: Sim): Variant[] {
   }
   if (roles.includes('beacon') && c.comm === 'radio') {
     const b = c.crew.beacon ?? 0;
-    out.push(b ? { label: 'No beacons', patch: { crew: { ...c.crew, beacon: 0 } } } : { label: 'Three beacons', patch: { crew: { ...c.crew, beacon: 3 } } });
+    const count = s.level.defaults.crew.beacon || 3;
+    out.push(b ? { label: 'No beacons', patch: { crew: { ...c.crew, beacon: 0 } } } : { label: `${count} beacons`, patch: { crew: { ...c.crew, beacon: count } } });
   }
   if (s.level.switching) {
     if (c.threshold * 2 <= 200) out.push({ label: `Threshold ${c.threshold * 2}`, patch: { threshold: c.threshold * 2 } });

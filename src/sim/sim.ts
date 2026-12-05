@@ -529,7 +529,7 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
     worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, mind: newMind(s, role), synced: -1, stash: null,
-    headway: { route: null, best: 0, at: 0, since: 0, seen: -1 }, detour: null, aside: -1, fleet: f.id, rivals: new Map(),
+    headway: { route: null, best: 0, at: 0, since: 0, seen: -1 }, detour: null, yielding: null, aside: -1, fleet: f.id, rivals: new Map(),
     born: s.tick, dies: Infinity,
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * f.rand() - 1);
@@ -2013,8 +2013,24 @@ function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
     return;
   }
   const pol = cfgOf(s, a).policy;
-  if (pol === 1 && a.blocked >= 4) stepAway(s, a);
-  else if (pol === 2 && blocker) {
+  if (pol === 1 && a.blocked >= 4) {
+    if (!SHUFFLE.yield || !blocker) stepAway(s, a);
+    else {
+      const [ax, ay] = DIRS[a.heading];
+      const [bx, by] = DIRS[blocker.heading];
+      if (ax * bx + ay * by <= 0) {
+        a.yielding = {
+          heading: a.heading,
+          until: s.tick + SHUFFLE.yield * (1 + roll(s, a)),
+          parked: false,
+          state: a.state,
+          target: a.target,
+          goal: a.goal,
+        };
+        yieldStep(s, a);
+      }
+    }
+  } else if (pol === 2 && blocker) {
     // The one pass: a loaded hauler gets by an empty agent, as if the empty one pulled over to let it through.
     if (a.carry && !blocker.carry && !planted(blocker)) {
       swapPlaces(s, a, blocker);
@@ -2044,6 +2060,8 @@ function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
  * Exported so studies can change it; the game never does at run time. See docs/ontology.md.
  */
 export const SHUFFLE = {
+  /** Minimum retreat time before retrying a head-on jam, randomized up to twice this; 0 keeps one-step shuffling. */
+  yield: 5 * TPS,
   /** Ticks without coming nearer its goal before it gives up on the path. 0 never gives up. */
   giveUp: 1 * TPS,
   /** How far ahead, in cells (and never past what it sees), it counts agents as part of the jam. */
@@ -2054,6 +2072,37 @@ export const SHUFFLE = {
   stretch: 2,
   slack: 12,
 };
+
+function yieldStep(s: Sim, a: Agent): boolean {
+  const y = a.yielding;
+  if (!y) return false;
+  if (
+    cfgOf(s, a).policy !== 1 || s.tick >= y.until || a.state !== y.state ||
+    a.target !== y.target || a.goal !== y.goal
+  ) {
+    a.yielding = null;
+    a.blocked = 0;
+    return false;
+  }
+  a.blocked = 1;
+  a.cd = a.carry ? ROLES[a.role].loadedStride : ROLES[a.role].stride;
+  if (y.parked) return true;
+  const [hx, hy] = DIRS[y.heading];
+  const opts = freeNeighbors(s, a)
+    .map(([dx, dy]) => ({ dx, dy, back: dx * hx + dy * hy, r: roll(s, a) }))
+    .filter((m) => m.back <= 0);
+  opts.sort((p, q) => q.back - p.back || p.r - q.r);
+  const m = opts[0];
+  if (m) {
+    tryMove(s, a, m.dx, m.dy);
+    a.heading = dirIndex(m.dx, m.dy);
+    y.parked = m.back === 0;
+  } else {
+    // Face the retreat so agents behind can see a head-on conflict too.
+    a.heading = (y.heading + 4) % 8;
+  }
+  return true;
+}
 
 /** The route to follow toward the goal of `base`: the way round a jam, while that holds, or `base` itself. */
 function routeFor(s: Sim, a: Agent, base: Int16Array): Int16Array {
@@ -3508,7 +3557,7 @@ export function step(s: Sim) {
     if (fleetOf(s, a).picture && cfgOf(s, a).board !== 'none' && atBase(s, a)) syncBoard(s, a);
     s.home = fleetOf(s, a).base;
     s.view = a.mind;
-    if (!(a.worker && switchTask(s, a))) BEHAVIORS[a.role](s, a);
+    if (!yieldStep(s, a) && !(a.worker && switchTask(s, a))) BEHAVIORS[a.role](s, a);
     s.view = null;
     if (VARY.speed && a.state !== 'planted') {
       if (VARY.per === 'act') a.pace = 1 + VARY.speed * (2 * roll(s, a) - 1);

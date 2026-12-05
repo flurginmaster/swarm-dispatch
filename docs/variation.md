@@ -25,7 +25,7 @@ Both are the same lesson. Randomness matters most where it passes through someth
 
 Each cell is the mission's own seed plus 40 more (41 runs), with Echo Canyon at its current quota (64 ore in 170 s). "Both ±20%, per agent" is the default. Missions with a quota show the share of runs won; Shifting Ground, an experiment, shows how often the road was open.
 
-Every figure on this page predates per-agent maps (see [world-models.md](world-models.md)): agents then planned routes on a map shared by the fleet, and Echo Canyon ran 170 s (it is now 190 s). Rerun the study before relying on the numbers. The Shifting Ground figures on this page are also from its earlier form: 4-minute runs, 4 diggers heaping rubble, and no spoil chambers. It is now a 12-minute run with 6 diggers clearing rubble out; see [digger-balance.md](digger-balance.md) for its current numbers.
+Every figure in the table predates per-agent maps (see [world-models.md](world-models.md)): agents then planned routes on a map shared by the fleet, and Echo Canyon ran 170 s (it is now 190 s). The table also predates Shuffle becoming the default and The Gap's thinner wall and sustained yielding. In particular, its old 0% Gap row is not a current result. The Shifting Ground figures are from its earlier form too: 4-minute runs, 4 diggers heaping rubble, and no spoil chambers. It is now a 12-minute run with 6 diggers clearing rubble out; see [digger-balance.md](digger-balance.md) for its current numbers.
 
 | Mission | All alike | Speed ±20%, per agent | Speed ±40%, per agent | Speed ±40%, per action | Both ±20%, per agent | Capacity only (noise check) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -40,11 +40,26 @@ Every figure on this page predates per-agent maps (see [world-models.md](world-m
 
 The last column is the key to reading the rest. Capacity variation only touches diggers, and only Shifting Ground has diggers, yet the other missions still move (First Light 7% → 0%, Echo Canyon 20% → 15%). The only thing that changed for them is that a few extra random numbers were drawn, which reshuffles every run. That is the noise: about ±10 points on a win rate at 41 runs, more on missions balanced on a knife-edge like Echo Canyon.
 
-Against that noise, no setting shows a consistent effect. Echo Canyon at speed ±20% (12%) and ±40% (34%) move in opposite directions. Time spent blocked by other agents is unchanged in every row (0 to 4%, and 31% on The Gap, whose bottleneck jams with or without variation). Finishing times for won runs move by a few seconds at most.
+Against that noise, no setting shows a consistent effect. Echo Canyon at speed ±20% (12%) and ±40% (34%) move in opposite directions. The table's waiting figures, including the old 31% on The Gap, belong to the earlier policy and map.
+
+### The Gap with the current layout and Shuffle
+
+The following probe used the one-cell wall, sustained yielding, and the same 40 seeds plus the mission's own seed (41 runs total). Variation changed how often the fleet met its quota, but not the average time agents spent waiting:
+
+| Variation | Wins | Mean ore | Mean agent time waiting | Own seed |
+|---|---:|---:|---:|---|
+| All alike | 56.1% | 37.9 | 18.7% | 40 ore, win |
+| Speed ±20%, per agent | 39.0% | 37.5 | 18.7% | 40 ore, win |
+| Speed ±40%, per agent | 41.5% | 37.1 | 19.5% | 40 ore, win |
+| Speed ±40%, per action | 43.9% | 36.9 | 18.4% | 31 ore, loss |
+| Both ±20%, per agent | 51.2% | 37.7 | 18.1% | 40 ore, win |
+| Capacity ±20%, per agent | 36.6% | 36.8 | 17.9% | 32 ore, loss |
+
+This is not evidence that variation improves traffic flow: waiting stayed within a narrow band while wins varied. Priority remains the more reliable way through the gap.
 
 ## What it shows
 
-1. **Variation that keeps the average changes little here.** Agents mostly travel alone or in loose streams, and the map's bottlenecks are short. Where slow agents would matter most, a long single-file corridor where everyone behind waits for the slowest, the game has few. With per-agent speed, a slow hauler on The Gap does hold others up, but the gap jams anyway.
+1. **Variation that keeps the average changes little here.** Agents mostly travel alone or in loose streams, and the map's bottlenecks are short. Where slow agents would matter most, a long single-file corridor where everyone behind waits for the slowest, the game has few.
 2. **It shifts the premise more than the numbers.** With identical agents, two agents in the same situation always do the same thing, and synchronised behaviour (convoys, everyone arriving at once) is partly an artefact of identical clocks. Varied agents break that lockstep. That is closer to real swarms, and it makes "the swarm did this" a claim about the rules rather than about clockwork timing.
 3. **Fixed traits and moment-to-moment noise are different experiments.** Per-agent variation is diversity: there really is a fastest hauler, and over a run its differences add up. Per-action variation is noise: it averages away within a trip or two. For the game, per-agent is the more interesting one, since a player could see it (a quick hauler overtaking a slow one) and future rules could exploit it, for example faster agents taking longer routes.
 4. **It makes single runs harder to read, not easier.** Every mission's outcome already depends heavily on the seed. More randomness does not change that much, but it does mean any balance claim needs many seeds, as `CLAUDE.md` already asks.

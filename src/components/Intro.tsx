@@ -68,8 +68,8 @@ const PATTERNS: { name: string; kind: string; what: string; where: string }[] = 
   {
     name: 'Gridlock',
     kind: 'Deadlock',
-    what: 'Every agent follows a sensible rule, and still two that meet head-on in a tunnel can wait on each other forever. A tie-break every agent shares, not a leader, clears it.',
-    where: 'The Gap, with Stubborn right of way',
+    what: 'Two agents meet head-on at a narrow gap. Shuffle lets one yield and try again; Priority gives loaded haulers precedence and is more reliable.',
+    where: 'The Gap',
   },
 ];
 

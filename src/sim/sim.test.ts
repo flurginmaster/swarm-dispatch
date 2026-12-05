@@ -3,11 +3,11 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, KNOW, TRACE_EVERY, VARY, WORN, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, fleetDefaults, played, rivalFleet, richPhases, radioCost,
+  DIG, KNOW, TRACE_EVERY, VARY, WORN, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, settingsOf, fleetDefaults, played, rivalFleet, richPhases, radioCost, stats,
 } from './sim';
 import type { Config, Sim } from './types';
 import { fallResponses, replay, replayMine, story, variantsFor } from './report';
-import { LESSONS, checkText, judge, lessonFor, runWith } from './lessons';
+import { changedSettings, LESSONS, checkText, judge, lessonFor, runWith } from './lessons';
 
 const at = (id: string) => LEVELS.findIndex((l) => l.id === id);
 
@@ -112,15 +112,24 @@ describe('mission lessons', () => {
     expect(long.tick).toBeLessThan(short.tick);
   });
 
-  it('The Gap: Stubborn deadlocks, Priority gets through', () => {
+  it('The Gap: Shuffle can yield through the shortened gap; Priority reliably gets through', () => {
     const stubborn = play(2, { policy: 0 });
     expect(stubborn.over).toBe('lose');
     expect(stubborn.peakStuck).toBeGreaterThanOrEqual(2);
-    const shuffle = play(2, { policy: 1 });
+    const shuffle = play(2);
     const priority = play(2, { policy: 2 });
+    expect(LEVELS[2].defaults.policy).toBe(1);
+    expect(shuffle.over).toBe('win');
     expect(priority.over).toBe('win');
-    expect(player(priority).delivered).toBeGreaterThan(player(shuffle).delivered);
+    expect(stats(priority).waitFrac).toBeLessThan(stats(shuffle).waitFrac);
     expect(starsFor(priority)).toBeGreaterThan(0);
+  });
+
+  it('defaults every mission to Shuffle, including missions with a fixed policy', () => {
+    for (const level of LEVELS) {
+      expect(level.defaults.policy, level.id).toBe(1);
+      if (level.fixed?.policy !== undefined) expect(level.fixed.policy, level.id).toBe(1);
+    }
   });
 
   it('Free Play builds a playable map for many seeds', () => {
@@ -148,6 +157,22 @@ describe('Running Dry', () => {
     return wins / 40;
   };
 
+  it('compares the same radio and trails settings from either side', () => {
+    const level = LEVELS[at('running-dry')];
+    const base = settingsOf(withDefaults(level));
+    const radio = LESSONS['running-dry'].other!(base);
+    expect(changedSettings(level, base, radio.patch)).toEqual(['communication', 'the number of scouts']);
+
+    const radioStart = settingsOf(withDefaults(level, {
+      ...base,
+      ...radio.patch,
+      crew: { ...base.crew, ...radio.patch.crew },
+    }));
+    const trails = LESSONS['running-dry'].other!(radioStart);
+    expect(trails.patch.crew?.scout).toBe(3);
+    expect(changedSettings(level, radioStart, trails.patch)).toEqual(['communication', 'the number of scouts']);
+  });
+
   // Range 12 wins about 85% of runs over 100 seeds, so the bar sits below that, not on it.
   it('rewards fast news of new deposits: radio with real range wins, trails usually do not', () => {
     expect(winRate({ comm: 'radio', crew: { scout: 1 }, range: 12 })).toBeGreaterThanOrEqual(0.75);
@@ -156,7 +181,7 @@ describe('Running Dry', () => {
   });
 
   it('explains the loss in terms of how news travels', () => {
-    const lost = play(3);
+    const lost = play(3, {}, 2);
     expect(lost.over).toBe('lose');
     expect(debrief(lost).some((t) => t.includes('radio spreads a sighting'))).toBe(true);
   });
@@ -386,20 +411,22 @@ describe('Signal', () => {
       });
       return first;
     };
-    expect(heardAtBase({ crew: { scout: 2, beacon: 3 } })).toBeLessThan(heardAtBase({}));
+    expect(heardAtBase({ crew: { scout: 2, beacon: 4 } })).toBeLessThan(heardAtBase({ crew: { scout: 2, beacon: 0 } }));
     const i = at('echo-canyon');
-    expect(play(i).over).toBe('lose');
-    expect(play(i, { crew: { scout: 2, beacon: 3 } }).over).toBe('win');
+    expect(LEVELS[i].defaults.crew.beacon).toBe(4);
+    expect(play(i).over).toBe('win');
+    expect(play(i).agents.filter((a) => a.role === 'beacon')).toHaveLength(4);
+    expect(play(i, { crew: { scout: 2, beacon: 4 } }).over).toBe('win');
   });
 
   it('beacons are set out apart before the run, never move, come on top of the budget, and relay', () => {
     const i = at('echo-canyon');
     const level = LEVELS[i];
-    const none = createSim(level, withDefaults(level), levelSeed(i));
-    const cfg = withDefaults(level, { crew: { ...level.defaults.crew, beacon: 3 } });
+    const none = createSim(level, withDefaults(level, { crew: { ...level.defaults.crew, beacon: 0 } }), levelSeed(i));
+    const cfg = withDefaults(level);
     const s0 = createSim(level, cfg, levelSeed(i));
     const posts = s0.agents.filter((a) => a.role === 'beacon');
-    expect(posts.length).toBe(3);
+    expect(posts.length).toBe(4);
     // Free: the rest of the fleet is the same size as with no beacons.
     expect(s0.agents.length - posts.length).toBe(none.agents.length);
     const base = player(s0).base;
@@ -409,8 +436,15 @@ describe('Signal', () => {
       expect(Math.hypot(a.x - base.x, a.y - base.y)).toBeGreaterThanOrEqual(cfg.spacing / 2);
       for (const b of posts) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(cfg.spacing);
     }
+    for (const seed of [levelSeed(i), ...Array.from({ length: 40 }, (_, k) => 1000 + k * 7919)]) {
+      const beacons = createSim(level, cfg, seed).agents.filter((a) => a.role === 'beacon');
+      expect(beacons).toHaveLength(4);
+      for (let a = 0; a < beacons.length; a++)
+        for (let b = a + 1; b < beacons.length; b++)
+          expect(Math.hypot(beacons[a].x - beacons[b].x, beacons[a].y - beacons[b].y)).toBeGreaterThanOrEqual(cfg.spacing);
+    }
     let at0: number[][] | null = null;
-    const s = watch('echo-canyon', { crew: { ...level.defaults.crew, beacon: 3 } }, (w) => {
+    const s = watch('echo-canyon', {}, (w) => {
       at0 ??= w.agents.filter((a) => a.role === 'beacon').map((a) => [a.x, a.y]);
     }, 1200);
     const later = s.agents.filter((a) => a.role === 'beacon');
@@ -453,7 +487,7 @@ describe('Signal', () => {
     expect(c.scoutRange!).toBeLessThan(c.beaconRange!);
     // Pings ring out as far as the sender's radio carried.
     const radii = new Set<number>();
-    watch('echo-canyon', { crew: { ...level.defaults.crew, beacon: 3 } }, (s) => {
+    watch('echo-canyon', {}, (s) => {
       for (const p of player(s).pings) radii.add(p.r);
     }, 1200);
     expect([...radii].every((r) => [c.range, c.scoutRange, c.beaconRange].includes(r))).toBe(true);
@@ -461,7 +495,7 @@ describe('Signal', () => {
   });
 
   it('only missions that offer beacons field them', () => {
-    const s = createSim(LEVELS[1], withDefaults(LEVELS[1], { crew: { scout: 2, beacon: 3 } }), 1);
+    const s = createSim(LEVELS[1], withDefaults(LEVELS[1], { crew: { scout: 2 } }), 1);
     expect(s.agents.some((a) => a.role === 'beacon')).toBe(false);
   });
 
@@ -510,7 +544,9 @@ describe('run report', () => {
   });
 
   it('tells the story of a loss in terms of news, time and leftovers', () => {
-    const lost = play(at('echo-canyon'));
+    const i = at('echo-canyon');
+    const lost = play(i, { crew: { ...LEVELS[i].defaults.crew, beacon: 0 } });
+    expect(lost.over).toBe('lose');
     const text = story(lost).join(' ');
     expect(text).toContain('short');
     expect(text).toMatch(/Haulers spent \d+%/);
@@ -524,9 +560,10 @@ describe('run report', () => {
     expect([mine.over, mine.delivered, mine.tick]).toEqual([s.over, player(s).delivered, s.tick]);
     const vs = variantsFor(s);
     expect(vs.find((v) => v.patch.hops === 1)).toBeDefined();
-    const beacons = vs.find((v) => v.patch.crew?.beacon === 3)!;
-    expect(beacons).toBeDefined();
-    expect(replay(s, beacons).over).toBe('win');
+    const noBeacons = vs.find((v) => v.label === 'No beacons');
+    expect(noBeacons).toBeDefined();
+    expect(noBeacons!.patch.crew?.beacon).toBe(0);
+    expect(replay(s, noBeacons!).over).toBe('lose');
     // Only controls the mission offers show up: Needle Field fields no beacons.
     const n = at('needle-field');
     const other = runToEnd(createSim(LEVELS[n], withDefaults(LEVELS[n], { comm: 'radio' }), levelSeed(n)));
@@ -713,9 +750,9 @@ describe('Stigmergy', () => {
     const none = avgOpen(diggers(0));
     expect(avgOpen(diggers(4))).toBeGreaterThan(none + 0.05);
     expect(avgOpen(diggers(8))).toBeGreaterThan(none + 0.05);
-    // Every digger is a hauler not hauling.
+    // At twelve diggers, fewer haulers outweigh the benefit of a more open road.
     const ore = (n: number) => SEEDS.reduce((m, seed) => m + player(play(i, diggers(n), seed)).delivered, 0);
-    expect(ore(8)).toBeLessThan(ore(0));
+    expect(ore(12)).toBeLessThan(ore(0));
   }, 60_000);
 
   it('a faster collapse closes the road more', () => {

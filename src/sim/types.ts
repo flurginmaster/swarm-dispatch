@@ -322,6 +322,8 @@ export interface Agent {
   headway: { route: Int16Array | null; best: number; at: number; since: number; seen: number };
   /** A way around a jam it gave up on: the route it replaces, the route around, the cells it avoids, and until when. */
   detour: Detour | null;
+  /** A temporary retreat from a jam; canceled if the agent changes task or destination. */
+  yielding: { heading: number; until: number; parked: boolean; state: AgentState; target: Deposit | null; goal: number } | null;
   /** The cell it last stepped aside from when its way on was blocked, so it does not step straight back (-1 for none). */
   aside: number;
   /** Index of the fleet it belongs to (Sim.fleets). */
@@ -748,7 +750,7 @@ export interface RichOut {
 
 export interface Sim {
   level: Level;
-  /** The seed the run was built from, so the report can replay it with one rule changed. */
+  /** The seed the run was built from, so the report can replay it with an alternative rule set. */
   seed: number;
   /**
    * Every side in the run: each fleet's rules, base, score, trails, radio rings and board. fleets[0] is

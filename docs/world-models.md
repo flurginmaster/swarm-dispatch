@@ -12,6 +12,8 @@ Every agent has its own world model. It is built from three sources, in this ord
 
 No agent gets instant, global updates from a world model that all agents share without anyone sending anything. Before step 1 the game had two such leaks (below).
 
+Test knowledge boundaries counterfactually: hold an agent's own observations and reports fixed, change something it cannot see or hear, and verify that its decision does not change. Then verify that a permitted sighting or signal can change the decision.
+
 A shared, global picture is a real mechanism in human and machine systems: a central knowledge store that agents write to and read from, through something like an API. It has no good counterpart in biological swarms. It is worth teaching, so it gets a mission of its own (**Common Picture**, below), where it is the variable being studied and not a hidden assumption.
 
 The lessons across the missions follow from how connected the agents are to each other and to their environment. That only holds if connectivity is the only way knowledge moves.
@@ -55,7 +57,7 @@ What it shows:
 
 **Needle Field** (Persistent signals vs. broadcast). No change in result or text.
 
-**The Gap** (Coordination and deadlock). No change; the lesson is about right of way, and the tunnel is the only way anyway. If a later change makes navigation matter here, give it a survey (`surveyed`) so the lesson stays about deadlock. That is a deliberate prior, stated in the brief.
+**The Gap** (Coordination and deadlock). This was true when the mission still had the original tunnel. A later change made its wall one cell thick and added sustained local yielding under Shuffle; the current comparison is Priority versus Shuffle, not the old Stubborn-versus-Priority lesson. See [lessons.md](lessons.md) for the latest paired study.
 
 **Running Dry** (Adapting to change). The defaults win 1 time in 21 instead of 6. Either lower the quota or the default needs more scouts. The idea text ("a fleet can only adapt as fast as news of the change reaches it") becomes truer and can stay. Retune with the lesson check over many seeds and on the mission's own seed.
 
@@ -77,6 +79,8 @@ Recommendation: the second, since it is the mission about networks; keep the sur
 On missions where the colony grows (docs/growth.md), an agent born mid-run gets its own map, including surveyed hard rock when the mission provides that prior, and its base. It does not get the starting crew's ore survey. If its fleet's board is enabled, it reads the board's current picture at birth; otherwise it starts without deposit knowledge and learns only what it sees and what reaches it by its fleet's signals. It inherits nothing from the agents already working. When an agent dies, everything it knew dies with it. No agent reads the store, the colony's size or another agent's age.
 
 Diggers see ore lying under rubble, but only within their own vision (it glints through close up). That is their own eyes, not a map: it adds nothing to what they know of deposits.
+
+For clear-out decisions, a digger uses timestamped memories of rubble and worn ground it has observed itself, not the live state elsewhere on the map. A remembered observation is still local knowledge, not a shared view.
 
 ## Second-hand maps
 
