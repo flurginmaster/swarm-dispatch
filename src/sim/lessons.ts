@@ -171,8 +171,10 @@ const at = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(
  * All Hands: after each rockfall that closed the road, did the crew turn to digging (at least half of it at
  * once before the road reopened), and once it reopened, go back to hauling (digging down to a quarter of that
  * peak or less; a few held up at the smaller falls may still dig)? A road still shut at the end cannot show
- * the turn back, so that run cannot tell.
+ * the turn back, so that run cannot tell; nor can one that reopened in the last BACK_TIME, too late for diggers
+ * to finish their loads and go back.
  */
+const BACK_TIME = 30 * TPS;
 function switchedAndBack(s: Sim): Observed {
   const tr = s.trace;
   const open = s.level.route?.open ?? Infinity;
@@ -199,6 +201,9 @@ function switchedAndBack(s: Sim): Observed {
     } else if (reopen < 0) {
       shut = true;
       text.push(`The fall at ${at(f.t)} closed the road, and up to ${peak} of ${workers} workers turned to digging, but the road was still shut at the end.`);
+    } else if (back < 0 && s.tick - reopen * TRACE_EVERY < BACK_TIME) {
+      shut = true;
+      text.push(`The fall at ${at(f.t)} closed the road, and up to ${peak} of ${workers} workers turned to digging. The road reopened at ${when(reopen)}, too close to the end for the turn back to show.`);
     } else if (back < 0) {
       against = true;
       text.push(`The fall at ${at(f.t)} closed the road, and up to ${peak} of ${workers} workers turned to digging. The road reopened at ${when(reopen)}, but most were still digging at the end.`);
