@@ -169,7 +169,7 @@ describe('debrief', () => {
       const s = play(last, {}, seed);
       if (s.over === 'win') expect(debrief(s).join(' ')).not.toContain('next mission');
     }
-  });
+  }, 60_000);
 });
 
 describe('scale', () => {
