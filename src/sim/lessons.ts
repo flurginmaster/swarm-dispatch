@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { createSim, routeOpen, runToEnd, stats, withDefaults, player, otherFleets } from './sim';
+import { TRACE_EVERY, createSim, routeOpen, runToEnd, stats, withDefaults, player, otherFleets } from './sim';
 import type { Settings, Sim } from './types';
 
 /**
@@ -10,6 +10,9 @@ import type { Settings, Sim } from './types';
  * difference comes from that rule, and then repeats the pair with new dice. A single run is mostly
  * the luck of the seed, so the check can come out three ways: it shows the lesson, it went the other
  * way, or the two were too close to call.
+ *
+ * A lesson about how the colony behaves, not which rules do better, is checked on the run itself instead
+ * (`observe`): it shows the behaviour, it did not, or the run could not tell. New dice say how often it holds.
  */
 
 export interface Measure {
@@ -44,6 +47,21 @@ export interface Lesson {
   measure?: Measure;
   /** Why a run can go against the claim, said when one does. */
   caveat?: string;
+  /** For a claim about the run itself, with no other rules to compare: what to look for, and how a run showed it. */
+  observe?: Observation;
+}
+
+/** A claim checked on one run: how it came out, in words. */
+export interface Observation {
+  /** What the check looks for, for the note under it. */
+  name: string;
+  of: (s: Sim) => Observed;
+}
+
+export interface Observed {
+  verdict: Verdict;
+  /** What happened in the run, in sentences. */
+  text: string[];
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -86,6 +104,69 @@ const RESULT: Measure = {
   tol: 0.05,
   show: (s) => (s.over === 'win' ? `won at ${clock(s.tick)}` : `lost with ${player(s).delivered} of ${s.quota} ore`),
 };
+
+const at = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
+
+/**
+ * All Hands: after each rockfall that closed the road, did the crew turn to digging (at least half of it at
+ * once before the road reopened), and once it reopened, go back to hauling (digging down to a quarter of that
+ * peak or less; a few held up at the smaller falls may still dig)? A road still shut at the end cannot show
+ * the turn back, so that run cannot tell.
+ */
+function switchedAndBack(s: Sim): Observed {
+  const tr = s.trace;
+  const open = s.level.route?.open ?? Infinity;
+  const workers = s.agents.filter((a) => a.worker).length;
+  const digging = (k: number) => { const d = tr.diggerSeries[k]; return d ? d.search + d.dig + d.carry + d.wait : 0; };
+  const falls = s.falls.filter((f) => f.closes && f.t <= s.tick);
+  if (!falls.length) return { verdict: 'even', text: ['No rockfall closed the road in this run, so there was nothing to switch for.'] };
+  const text: string[] = [];
+  let against = false;
+  let shut = false;
+  for (const f of falls) {
+    const k0 = Math.ceil(f.t / TRACE_EVERY);
+    let peak = 0, reopen = -1, back = -1;
+    for (let k = k0; k < tr.route.length; k++) {
+      if (reopen < 0) {
+        peak = Math.max(peak, digging(k));
+        if (k > k0 && tr.route[k] <= open) reopen = k;
+      } else if (digging(k) <= peak / 4) { back = k; break; }
+    }
+    const when = (k: number) => at(k * TRACE_EVERY);
+    if (peak < workers / 2) {
+      against = true;
+      text.push(`The fall at ${at(f.t)} closed the road, and at most ${peak} of ${workers} workers turned to digging.`);
+    } else if (reopen < 0) {
+      shut = true;
+      text.push(`The fall at ${at(f.t)} closed the road, and up to ${peak} of ${workers} workers turned to digging, but the road was still shut at the end.`);
+    } else if (back < 0) {
+      against = true;
+      text.push(`The fall at ${at(f.t)} closed the road, and up to ${peak} of ${workers} workers turned to digging. The road reopened at ${when(reopen)}, but most were still digging at the end.`);
+    } else
+      text.push(`The fall at ${at(f.t)} closed the road, and up to ${peak} of ${workers} workers turned to digging. The road reopened at ${when(reopen)}, and by ${when(back)} most were hauling again.`);
+  }
+  return { verdict: against ? 'against' : shut ? 'even' : 'shown', text };
+}
+
+/** What an observed check found, in sentences: this run first, then the new dice. */
+export function observeText(lesson: Lesson, here: Observed, more: Observed[]): string[] {
+  const out = [
+    ...here.text,
+    here.verdict === 'shown'
+      ? 'This run shows the lesson.'
+      : here.verdict === 'against'
+        ? `This run did not show it. ${lesson.caveat ?? 'One run is partly luck.'}`
+        : 'This run could not show all of it.',
+  ];
+  if (more.length) {
+    const n = (v: Verdict) => more.filter((r) => r.verdict === v).length;
+    const parts = [`it showed in ${n('shown')} of ${more.length}`];
+    if (n('against')) parts.push(`did not in ${n('against')}`);
+    if (n('even')) parts.push(`could not tell in ${n('even')}`);
+    out.push(`With new dice, ${parts.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`);
+  }
+  return out;
+}
 
 export const LESSONS: Record<string, Lesson> = {
   'first-light': {
@@ -204,14 +285,10 @@ export const LESSONS: Record<string, Lesson> = {
   'all-hands': {
     concept: 'Task switching',
     idea:
-      'Nobody assigns jobs, and digging is a last resort: a worker digs only once it has been cut off long enough for its urge to pass its own threshold, and goes back to hauling once a way opens. Each knows only what it has seen, so a worker finds the road blocked by walking up to it. On the radio, workers tell whoever is near what they have just seen change, so the news of a blockage, and of a way through again, reaches others sooner.',
-    claim: 'Workers that tell those nearby what they have just seen bring more ore home than workers who each find out by walking up to it.',
-    other: (c) =>
-      c.comm === 'radio'
-        ? { label: 'each worker finding out for itself (silent)', patch: { comm: 'silent' }, mineBetter: true }
-        : { label: 'workers telling those nearby on the radio', patch: { comm: 'radio' }, mineBetter: false },
-    measure: ORE,
-    caveat: 'On this map the canyon is the only road, and every worker walks it all the time, so each blockage found for yourself costs only seconds, and where the falls land can matter more.',
+      'Nobody assigns jobs, and digging is a last resort: a worker digs only once it has been cut off, or held up behind rubble, long enough for its urge to pass its own threshold, and goes back to hauling once a way opens. Each knows only what it has seen, so a worker finds the road blocked by walking up to it. Each decides for itself, yet the whole crew turns to digging when the road closes, and back to hauling when it opens. On the radio, workers tell whoever is near what they have just seen change: try it silent and compare.',
+    claim: 'When a rockfall closes the road, the crew turns to digging, each worker by its own threshold, and goes back to hauling once the road reopens.',
+    observe: { name: 'how many workers dug after each fall that closed the road, and how many were hauling again once it reopened', of: switchedAndBack },
+    caveat: 'Where the falls land, and how the crew jams in the canyon, can keep the road shut or keep workers digging.',
   },
   'common-picture': {
     concept: 'Shared situational awareness',

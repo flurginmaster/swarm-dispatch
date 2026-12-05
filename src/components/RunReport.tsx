@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
-  cycles, fleetLetter, judge, lessonFor, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
+  cycles, fleetLetter, judge, lessonFor, observeText, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
-import type { Activity, DigActivity, Moment, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
+import type { Activity, DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
 import { ActivityTimeline, FlowChart, GrowthChart, PhasePlot, RoleTimeline } from './Dynamics';
 
@@ -208,6 +208,8 @@ function Tile({ label, value }: { label: string; value: string }) {
 // ---------------------------------------------------------------- the lesson
 
 const VERDICT_TAG: Record<Verdict, string> = { shown: 'Shown', against: 'Went the other way', even: 'Too close to call' };
+/** Tags for a check made on the run itself, with nothing to compare. */
+const OBSERVED_TAG: Record<Verdict, string> = { shown: 'Shown', against: 'Not shown', even: 'Could not tell' };
 
 /**
  * What the mission teaches, and whether this run showed it: the run's opening rules against the other
@@ -219,6 +221,34 @@ function Lesson({ sim }: { sim: Sim }) {
   const seeds = useMemo(() => extraSeeds(sim), [sim]);
   const [here, setHere] = useState<PairResult | null>(null);
   const [more, setMore] = useState<PairResult[]>([]);
+  const [seen, setSeen] = useState<Observed | null>(null);
+  const [seenMore, setSeenMore] = useState<Observed[]>([]);
+
+  // A claim about the run itself: this run, then the same rules on new dice.
+  useEffect(() => {
+    setSeen(null);
+    setSeenMore([]);
+    const observe = found?.lesson.observe;
+    if (!observe) return;
+    let cancelled = false;
+    const jobs: (() => void)[] = [
+      () => setSeen(observe.of(sim.changes ? runWith(sim, {}, sim.seed) : sim)),
+      ...seeds.map((seed) => () => {
+        const r = observe.of(runWith(sim, {}, seed));
+        setSeenMore((prev) => [...prev, r]);
+      }),
+    ];
+    let k = 0;
+    const next = () => {
+      if (cancelled || k >= jobs.length) return;
+      jobs[k++]();
+      window.setTimeout(next, 0);
+    };
+    window.setTimeout(next, 30);
+    return () => {
+      cancelled = true;
+    };
+  }, [sim, found, seeds]);
 
   useEffect(() => {
     setHere(null);
@@ -275,6 +305,26 @@ function Lesson({ sim }: { sim: Sim }) {
             {done
               ? `Measured on ${lesson.measure.name}. The comparison changes one rule, so the difference comes from that rule; the ${seeds.length} new-dice pairs show whether this run was typical.`
               : `Running the comparison: ${(here ? 1 : 0) + more.length} of ${1 + seeds.length} pairs`}
+          </p>
+        </div>
+      )}
+      {lesson.observe && (
+        <div className={`lesson-check${seen ? ` v-${seen.verdict}` : ''}`}>
+          <div className="lesson-head">
+            <span className="lesson-claim">{lesson.claim}</span>
+            <span className="lesson-tag">{seen ? OBSERVED_TAG[seen.verdict] : 'Checking…'}</span>
+          </div>
+          {seen && (
+            <ul className="story">
+              {observeText(lesson, seen, seenMore.length === seeds.length ? seenMore : []).map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          )}
+          <p className="note">
+            {seenMore.length === seeds.length
+              ? `Looked for in the run itself: ${lesson.observe.name}. The ${seeds.length} runs on new dice, with your rules, show whether this run was typical.`
+              : `Checking new dice: ${seenMore.length} of ${seeds.length} runs`}
           </p>
         </div>
       )}
