@@ -48,7 +48,7 @@ const VARIANTS: Record<string, Partial<Settings>> = {
   passive: { rival: 'passive' },
   pushyAvoid: { rival: 'pushy', contest: 'avoid' },
   hostileAvoid: { rival: 'hostile', contest: 'avoid' },
-  beacons: { comm: 'radio', crew: { beacon: 3 } },
+  beacons: { comm: 'radio', crew: { beacon: 4 } },
 };
 
 function all(): Record<string, string> {

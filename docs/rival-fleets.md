@@ -10,7 +10,7 @@ The rival is a **fleet of its own** (`Level.fleets[0]` on the mission, `Sim.flee
 
 Both fleets have:
 
-- **The same rules, fixed by the mission** (`Level.fixed`, and `rivalOnly`, which hides every other control): scent trails, Priority right of way, 2 scouts, the same curiosity and trail memory. The rival copies the player's rules (`follow` in `src/sim/sim.ts`) before the run and on each change; no agent reads the player's fleet.
+- **The same rules, fixed by the mission** (`Level.fixed`, and `rivalOnly`, which hides every other control): scent trails, Shuffle right of way, 2 scouts, the same curiosity and trail memory. The rival copies the player's rules (`follow` in `src/sim/sim.ts`) before the run and on each change; no agent reads the player's fleet.
 - **The same crew and budget**: 16 slots, 2 scouts and 14 haulers. A rival with guards turns 3 of its haulers into guards, so it has 11.
 - **No survey**: nobody knows where the ore is before the run. Each agent learns by its own eyes and its own fleet's scent.
 - **Mirror-image bases**: every rock and deposit at x has a twin at 66 − x, and so do the bases (6 and 60). An earlier version had the rival's base at 59, a cell closer to everything.
@@ -56,11 +56,11 @@ A medium map. A small deposit (12 ore) sits near each base, and the rich ore, th
 
 | Rival | Your haulers | Your share | You came out ahead | Your ore | Rival's ore | Loads knocked loose | Mined out | Own seed |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Passive | Either (no guards, so the same) | 49.6% | 17 of 40 | 116.0 | 118.0 | 0 | 40 of 40, at 3:23 | 50% |
-| Pushy | Work alongside | 47.1% | 7 of 40 | 110.2 | 123.8 | 0 | 40 of 40, at 4:23 | 49% |
-| Pushy | Keep clear | 35.8% | 0 of 40 | 83.7 | 150.3 | 0 | 40 of 40, at 5:18 | 39% |
-| Hostile | Work alongside | 43.6% | 1 of 40 | 102.0 | 131.9 | 37 | 40 of 40, at 4:49 | 44% |
-| Hostile (defaults) | Keep clear | 34.9% | 0 of 40 | 81.7 | 152.3 | 24 | 40 of 40, at 5:16 | 38% |
+| Passive | Either (no guards, so the same) | 50.2% | 24 of 40 | 117.5 | 116.5 | 0 | 40 of 40, at 3:18 | 45% |
+| Pushy | Work alongside | 47.6% | 10 of 40 | 111.4 | 122.6 | 0 | 40 of 40, at 4:20 | 42% |
+| Pushy | Keep clear | 36.4% | 0 of 40 | 85.2 | 148.8 | 0 | 40 of 40, at 5:00 | 31% |
+| Hostile | Work alongside | 44.2% | 1 of 40 | 103.3 | 130.7 | 36 | 40 of 40, at 4:32 | 45% |
+| Hostile (defaults) | Keep clear | 34.6% | 0 of 40 | 81.0 | 153.0 | 21 | 40 of 40, at 5:16 | 31% |
 
 Rerun on 30 November after two fixes:
 - A keeping-clear hauler no longer learns of guards at deposits it has never seen or heard of (`senseRivals` now looks only through its own `known`).
@@ -69,9 +69,9 @@ Rerun on 30 November after two fixes:
 What it shows:
 
 - **Equal fleets split the field.** With no guards, the player's share averages half, and either fleet comes out ahead by chance.
-- **Hostile guards give the rival the larger share.** Working alongside a hostile rival, the player's share falls to 44%, and the player comes out ahead in 1 run in 40. The guards cost the rival 3 haulers, and it still comes out ahead.
-- **Pushy guards alone give little.** Pushed haulers walk back in, and a pushy guard lets loaded ones go, so working alongside a pushy rival comes out close to even (47%, ahead in 7 runs in 40). Against a fleet that keeps clear they pay: 39 of 40 pairs shown against a passive rival, none against. So the claim names the guards that knock loads loose, and the lesson check compares a pushy rival with a hostile one when the player works alongside (21 shown, 0 against, 19 even), and with a passive one when the player keeps clear.
-- **On trails, keeping clear does not pay.** It cuts the loads knocked loose by a third, but a hauler on trails knows little besides the deposit its trail leads to, so one that turns away spends its time searching. Ore it gives up at the guarded deposits goes to the rival.
+- **Hostile guards give the rival the larger share.** Working alongside a hostile rival, the player's share falls to 44.2%, and the player comes out ahead in 1 run in 40. The guards cost the rival 3 haulers, and it still comes out ahead.
+- **Pushy guards alone give little.** Pushed haulers walk back in, and a pushy guard lets loaded ones go, so working alongside a pushy rival comes out close to even (47.6%, ahead in 10 runs in 40). Against a fleet that keeps clear, the player's share falls to 36.4%. The lesson check compares the default hostile rival with a passive one while the player keeps clear; it is shown in all 40 pairs.
+- **On trails, keeping clear does not pay.** It cuts the loads knocked loose from 36.4 to 20.6 per run, but a hauler on trails knows little besides the deposit its trail leads to, so one that turns away spends its time searching. Ore it gives up at the guarded deposits goes to the rival.
 - **Guards slow the field down,** with about 400 to 600 pushes a run: it is mined out in 4½ to 5½ minutes, against 3:23 with no guards.
 - **The lesson check** compares the rival as it is with a passive rival on the same map and dice, by the player's share of the field (3 points either way counts as too close to call). From the defaults it is shown in all 40 pairs, from either side, and on the mission's own seed (38% against a hostile rival, 50% against a passive one).
 
@@ -81,12 +81,12 @@ On the ore chart the two fleets run level for the first two minutes or so, then 
 
 | Rival, your haulers | 3 rich deposits left | 2 left | 1 left | Guards per rich deposit left |
 | --- | --- | --- | --- | --- |
-| Passive (the control) | 49.5% | 49.3% | 50.7% | none |
-| Pushy, work alongside | 48.3% | 46.5% | 42.1% | 0.8, 1.4, 2.2 |
-| Hostile, work alongside | 45.2% | 41.4% | 36.6% | 0.8, 1.4, 2.3 |
-| Hostile, keep clear (defaults) | 40.4% | 28.9% | 21.0% | 0.8, 1.4, 2.3 |
+| Passive (the control) | 49.7% | 51.4% | 51.6% | none |
+| Pushy, work alongside | 49.1% | 49.0% | 40.0% | 0.8, 1.4, 2.2 |
+| Hostile, work alongside | 46.5% | 41.0% | 33.8% | 0.8, 1.4, 2.2 |
+| Hostile, keep clear (defaults) | 41.3% | 28.9% | 12.1% | 0.8, 1.4, 2.3 |
 
-On the mission's own seed at the defaults: 43%, 30%, 23%.
+On the mission's own seed at the defaults: 38%, 29%, 10%, and 0% after all three rich deposits are empty.
 
 Why it happens:
 - **The guards gather.** A guard whose deposit runs dry moves on to the biggest it still knows has ore. So the guards gather on the last rich deposits, just when every hauler of both fleets has to go there, since it is the only ore left.

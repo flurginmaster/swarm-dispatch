@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
-  cycles, fleetLetter, judge, lessonFor, observeText, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
+  changedSettings, cycles, fleetLetter, judge, lessonFor, observeText, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
 import type { Activity, DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
@@ -36,7 +36,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
   const { explored, waitFrac } = stats(sim);
   const lines = useMemo(() => story(sim), [sim]);
   const tips = useMemo(() => debrief(sim), [sim]);
-  // The player's own rules on new dice, from the one-change replays, drawn behind this run's ore line.
+  // The player's own rules on new dice, from the what-if replays, drawn behind this run's ore line.
   const [others, setOthers] = useState<Replay[]>([]);
   // On a task-switching mission both activity charts are the same workers, on one scale.
   const workers = sim.agents.filter((a) => a.worker).length;
@@ -165,7 +165,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
         </section>
 
         <section>
-          <h3>Same map, one change</h3>
+          <h3>Same map, what-if replays</h3>
           <WhatIf sim={sim} onMine={setOthers} />
         </section>
 
@@ -282,6 +282,8 @@ function Lesson({ sim }: { sim: Sim }) {
   if (!found) return null;
   const { lesson, side } = found;
   const done = more.length === seeds.length;
+  const changed = side ? changedSettings(sim.level, player(sim).startCfg, side.patch) : [];
+  const changedText = changed.length ? changed.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'no settings';
   return (
     <section className="lesson">
       <h3>What this mission teaches</h3>
@@ -303,7 +305,7 @@ function Lesson({ sim }: { sim: Sim }) {
           )}
           <p className="note">
             {done
-              ? `Measured on ${lesson.measure.name}. The comparison changes one rule, so the difference comes from that rule; the ${seeds.length} new-dice pairs show whether this run was typical.`
+              ? `Measured on ${lesson.measure.name}. The comparison changes ${changedText}; the ${seeds.length} new-dice pairs show whether this run was typical.`
               : `Running the comparison: ${(here ? 1 : 0) + more.length} of ${1 + seeds.length} pairs`}
           </p>
         </div>
@@ -613,7 +615,7 @@ interface Row {
 }
 
 /**
- * Replays the run with one rule changed at a time, a run per browser task so the page stays
+ * Replays each alternative, a run per browser task so the page stays
  * responsive. Same seed first (the true counterfactual), then a few new seeds to show luck.
  */
 function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void }) {
@@ -674,15 +676,15 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   return (
     <div className="whatif">
       <p className="note">
-        Each row reruns this {random ? 'map' : 'mission'} from the rules you started with, changing one thing. The bar is the same
-        map and the same dice as your run, so any difference comes from that one rule. The last column reruns it {seeds.length} more
+        Each row reruns this {random ? 'map' : 'mission'} from the rules you started with, changing the setting or settings named in the row. The bar is the same
+        map and the same dice as your run, so any difference comes from those changes. The last column reruns it {seeds.length} more
         times with new dice{random ? ' on new random maps' : ''}, to show whether the result was luck.
         {multi && (rivalFleet(sim)
           ? ' The measure is your share of all the ore both fleets brought home.'
           : ' Each change is to your fleet (A); the other fleets keep the rules they started with. The measure is your share of all the ore every fleet brought home.')}
         {sim.changes > 0 && ' You changed rules mid-run, so "Your rules" replays your opening rules and may not match what you watched.'}
       </p>
-      <div className="wi-rows" role="table" aria-label="One-change replays">
+      <div className="wi-rows" role="table" aria-label="What-if replays">
         <div className="wi-row wi-headrow" role="row">
           <span role="columnheader">Change</span>
           <span role="columnheader">{multi ? 'Share of all ore, this map and dice' : exp && !byOre ? 'Short way open, this map and dice' : 'Ore home, this map and dice'}</span>

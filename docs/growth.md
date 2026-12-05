@@ -117,8 +117,8 @@ These are the study's own map and settings, not a mission's. Boom and Bust has i
 
 The first mission where the colony grows (`boom-and-bust` in `src/sim/levels.ts`): an experiment with no quota,
 25 minutes long, on the growth study's map (six deposits of 60 ore). The player sets only the colony's growth: most
-agents, birth cost, upkeep, working life, regrowth and seepage (`GrowthPanel`); how agents share news is fixed (radio, two
-scouts in every nine built). Its defaults are `{ cost: 3, upkeep: 0.4, life: 300, cap: 150, start: 20, regrow: 2, seep: 0.06 }`,
+agents, birth cost, upkeep, working life, regrowth and seepage (`GrowthPanel`); communication and right of way are fixed
+(radio, Shuffle, two scouts in every nine built). Its defaults are `{ cost: 3, upkeep: 0.4, life: 300, cap: 150, start: 20, regrow: 2, seep: 0.06 }`,
 and ore regrows with no `work`: a thin deposit is as quick to work as a full one, so haulers strip deposits bare.
 
 ### Finding it
@@ -137,6 +137,9 @@ it holds enough for regrowth (fastest half full) to take over.
 ### Study
 
 `studies/boom.study.ts`, 40 seeds (`1000 + k × 7919`) and the mission's own seed (1219), one change at a time from the defaults:
+
+The sensitivity sweep below predates Shuffle becoming the default, so its per-setting figures are historical. The current
+lesson comparison was rerun under Shuffle and is reported below.
 
 | Change | Cycles | Steady | Collapse | Extinct | Booms | Period (s) | Lowest after first boom | Peak | Mean | End | Ore home | Own seed |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -160,7 +163,7 @@ What it shows:
 
 - **A colony that grows as big as its store allows booms and busts**: all 40 runs, two booms each, falling each time to
   about 11 agents from 150.
-- **Held to 40, it is steady and brings home the most**: 1609 ore against 1363. That is about the most the deposits can
+- **Held to 40, it is steady and brings home the most**: 1610.9 ore against 1362.0 in the current lesson comparison. That is about the most the deposits can
   feed for good. Ore home rises toward it from below (20, 30) and falls past it (50, 70): a limit a little above what the
   ore can feed does worse than none, because the colony holds there and keeps the deposits thin without ever having a
   boom's windfall.
@@ -173,8 +176,8 @@ What it shows:
 ### Lesson check
 
 The claim: *a colony held to 40 agents brings home more ore than one that grows as big as its store allows*, judged on
-ore home (30 ore counts as even). From the defaults, against a colony held to 40: 40 shown, 0 against, 0 even (1363 vs 1609
-ore home on average), and shown on the mission's own seed (1381 vs 1587). From a colony held to 40, against one that may
+ore home (30 ore counts as even). From the Shuffle defaults, against a colony held to 40: 40 shown, 0 against, 0 even
+(1362.0 vs 1610.9 ore home on average), and shown on the mission's own seed (1452 vs 1620). From a colony held to 40, against one that may
 grow to 150: 40 shown, 0 against, 0 even. The test suite (`each growth claim holds`) checks 8 pairs from each side and
 the own seed, since a run takes about 4 s.
 

@@ -5,7 +5,7 @@ Beacons are fixed relays. Before the run they are set out across the map; after 
 ## The rules
 
 - **Radio power by type.** A message is heard only within its sender's range. On Echo Canyon each type has its own radio: haulers 6 cells (`range`), only enough to tell those nearby; scouts 12 (`scoutRange`), because their job is to be out beyond the rest; beacons 32 (`beaconRange`). On every other mission all agents share one range, as before. There are no special receivers: a beacon hears a hauler only within the hauler's 6 cells, like anyone else.
-- **Set out at the start.** Each beacon stands on a random open cell that can be reached from base, at least `spacing` cells (24 on Echo Canyon) from the fleet's other beacons and half that from base. If none of 400 drawn cells keeps that spacing, it takes the drawn cell farthest from the rest. The draws come from the fleet's own dice. Where beacons stand is the mission's setup, not a decision any agent makes, so no agent learns anything from it.
+- **Set out at the start.** Each beacon stands on a random open cell that can be reached from base, at least `spacing` cells (16 on Echo Canyon) from the fleet's other beacons and half that from base. If none of 400 drawn cells keeps that spacing, it takes the drawn cell farthest from the rest. The draws come from the fleet's own dice. Where beacons stand is the mission's setup, not a decision any agent makes, so no agent learns anything from it.
 - **Free.** Beacons come on top of the budget, up to 8. They take no hauler's place.
 - **Relaying.** A beacon repeats everything it knows on every radio beat (1 s), as planted beacons always did. A relay queue was tried (below) and left out.
 
@@ -23,4 +23,4 @@ Probes on a scratch branch, 20 seeds each, the mission's own seed among them, co
 
 ## Echo Canyon
 
-The mission's defaults field no beacons and no relay hops, and lose on its own seed (60 of 64 ore). Three beacons win it (64 ore at 2:37), as do two relay hops (64 at 2:46); one hop does not. The lesson check compares the run with the same rules and three beacons, or none. Over 40 pairs it is shown 37 times, never against, and 3 times too close to call, from either side, and it is shown on the mission's own seed ([lessons.md](lessons.md)). As a relay-hops claim it was 28 shown, 3 against, 9 even.
+The mission starts with four beacons and no relay hops. On the mission's own seed, it wins at 2:13; without beacons it loses with 57 of 64 ore. Over 40 new seeds, four beacons win 38 times versus 5 without them. The lesson check shows the beacon advantage in 38 pairs, goes against it once, and is even once. A beacon setup is still random, so four beacons help reliably here but do not guarantee a win.

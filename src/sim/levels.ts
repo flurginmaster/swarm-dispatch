@@ -114,22 +114,22 @@ export const LEVELS: Level[] = [
     complexity: {
       rank: 2,
       profile: {
-        environment: { level: 2, note: 'A one-lane tunnel between base and the ore.' },
+        environment: { level: 2, note: 'A one-cell gap through a one-cell-thick wall.' },
         agents: { level: 1, note: 'Scouts and haulers.' },
         purpose: { level: 1, note: '40 ore, all past the tunnel.' },
         connectivity: { level: 2, note: 'Shared space: who gives way when two meet.' },
         time: { level: 1, note: 'A jam shows the moment two agents meet.' },
       },
     },
-    goal: 'Deliver 40 ore. Everything valuable is on the far side of a one-lane tunnel.',
-    brief: 'Two agents meeting head-on in the tunnel both want the same cell. See what each right-of-way rule does about it.',
+    goal: 'Deliver 40 ore. Everything valuable is on the far side of a narrow gap in the rock.',
+    brief: 'Two agents meeting head-on at the gap both want the same cell. Shuffle makes a held agent yield for a while; Priority gives loaded haulers precedence over empty agents.',
     quota: 40,
     time: 170,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 0, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     build(g) {
       g.setBase(5, 14);
-      g.rect(20, 0, 23, 27); g.carve(20, 14, 23, 14);
+      g.rect(23, 0, 23, 27); g.carve(23, 14, 23, 14);
       g.blob(12, 6, 2); g.blob(12, 22, 2); g.blob(30, 10, 2); g.blob(30, 20, 2);
       g.dep(27, 14, 2, 14); g.dep(34, 6, 3, 25); g.dep(37, 14, 3, 25); g.dep(33, 23, 3, 25);
     },
@@ -153,7 +153,7 @@ export const LEVELS: Level[] = [
     quota: 76,
     time: 130,
     budget: 16,
-    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    defaults: { comm: 'trails', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     events: [
       { t: 500, x: 6, y: 4, r: 2, amt: 26 },
       { t: 850, x: 40, y: 24, r: 2, amt: 26 },
@@ -168,8 +168,8 @@ export const LEVELS: Level[] = [
     id: 'echo-canyon',
     name: 'Echo Canyon',
     concept: 'Networks and relays',
-    // 1: beacons set out at the start, and a radio for each type.
-    revision: 1,
+    // 2: four beacons set out at the start, and a radio for each type.
+    revision: 2,
     complexity: {
       rank: 3,
       profile: {
@@ -187,7 +187,7 @@ export const LEVELS: Level[] = [
     budget: 20,
     size: 'medium',
     roles: ['scout', 'hauler', 'beacon'],
-    defaults: { comm: 'radio', crew: { scout: 2, beacon: 0 }, curiosity: 0.1, memory: 60, policy: 2, range: 6, scoutRange: 12, beaconRange: 32, hops: 0, spacing: 24, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    defaults: { comm: 'radio', crew: { scout: 2, beacon: 4 }, curiosity: 0.1, memory: 60, policy: 1, range: 6, scoutRange: 12, beaconRange: 32, hops: 0, spacing: 16, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -238,7 +238,7 @@ export const LEVELS: Level[] = [
       ],
     },
     fixed: { comm: 'silent', range: 16, hops: 0, memory: 60, curiosity: 0.1 },
-    defaults: { comm: 'silent', crew: { digger: 6 }, curiosity: 0.1, memory: 60, policy: 2, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 3, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    defaults: { comm: 'silent', crew: { digger: 6 }, curiosity: 0.1, memory: 60, policy: 1, range: 16, hops: 0, spacing: 10, pileLimit: 40, collapse: 3, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     build(g) {
       g.rect(0, 0, g.w - 1, g.h - 1);
       g.setBase(5, 21);
@@ -385,7 +385,7 @@ export const LEVELS: Level[] = [
     budget: 18,
     size: 'medium',
     board: { reach: 18, cost: 3 },
-    defaults: { comm: 'radio', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    defaults: { comm: 'radio', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     events: [
       { t: 300, x: 8, y: 8, r: 2, amt: 22 },
       { t: 600, x: 58, y: 34, r: 2, amt: 22 },
@@ -432,9 +432,9 @@ export const LEVELS: Level[] = [
       name: 'Rival', base: [60, 21], opponent: true, roles: ['scout', 'hauler', 'guard'],
       defaults: { crew: { guard: 3 }, contest: 'share' },
     }],
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'hostile', contest: 'avoid', prior: 'none', aggression: 'passive', pick: 'spread' },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'hostile', contest: 'avoid', prior: 'none', aggression: 'passive', pick: 'spread' },
     // Both fleets work the same way, so only the rival's stance and the player's response differ.
-    fixed: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0 },
+    fixed: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0 },
     rivalOnly: true,
     endsMinedOut: true,
     experiment: {
@@ -485,7 +485,7 @@ export const LEVELS: Level[] = [
       ],
     },
     fleets: [{ name: 'Fleet B', base: [59, 21], defaults: { comm: 'radio', crew: { scout: 2 } } }],
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     build(g) {
       // Point-symmetric about the middle: every rock and deposit has a twin at (65 - x, 41 - y).
       g.setBase(6, 20);
@@ -532,9 +532,9 @@ export const LEVELS: Level[] = [
         'Try dearer births, a shorter working life, or faster regrowth. Which ones settle the colony, and at what size?',
       ],
     },
-    fixed: { comm: 'radio', crew: { scout: 2 }, range: 10, hops: 1, memory: 60, curiosity: 0.1, policy: 2 },
+    fixed: { comm: 'radio', crew: { scout: 2 }, range: 10, hops: 1, memory: 60, curiosity: 0.1, policy: 1 },
     defaults: {
-      comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 2, range: 10, hops: 1, spacing: 10, pileLimit: 40,
+      comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 10, hops: 1, spacing: 10, pileLimit: 40,
       collapse: 0, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive',
       contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread',
       growth: { cost: 3, upkeep: 0.4, life: 300, cap: 150, start: 20, regrow: 2, seep: 0.06 },

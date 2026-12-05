@@ -1,6 +1,6 @@
 import { TPS } from './grid';
 import { TRACE_EVERY, createSim, routeOpen, runToEnd, stats, withDefaults, player, otherFleets } from './sim';
-import type { Settings, Sim } from './types';
+import type { Growth, Level, Role, Settings, Sim } from './types';
 
 /**
  * What each mission teaches, and how to check a run against it.
@@ -64,6 +64,67 @@ export interface Observed {
   text: string[];
 }
 
+const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth'>, string> = {
+  comm: 'communication',
+  curiosity: 'scout curiosity',
+  policy: 'right-of-way rule',
+  memory: 'trail memory',
+  range: 'radio range',
+  scoutRange: 'scout radio range',
+  beaconRange: 'beacon radio range',
+  hops: 'relay hops',
+  spacing: 'beacon spacing',
+  pileLimit: 'rubble pile limit',
+  collapse: 'cave-in rate',
+  avoidPaths: 'worn-path avoidance',
+  drop: 'rubble drop rule',
+  threshold: 'task-switching threshold',
+  spread: 'threshold spread',
+  gap: 'switch-back gap',
+  board: 'board access',
+  rival: 'rival stance',
+  contest: 'hauler response to the rival',
+  prior: 'starting survey',
+  aggression: 'guard stance',
+  pick: 'deposit selection rule',
+};
+const ROLE_NAMES: Record<Role, string> = {
+  scout: 'the number of scouts',
+  hauler: 'the number of haulers',
+  beacon: 'the number of beacons',
+  digger: 'the number of diggers',
+  guard: 'the number of guards',
+};
+const GROWTH_NAMES: Record<keyof Growth, string> = {
+  cost: 'birth cost',
+  upkeep: 'upkeep',
+  life: 'agent lifespan',
+  cap: 'population cap',
+  start: 'starting store',
+  regrow: 'ore regrowth',
+  seep: 'ore seep',
+};
+
+/** Names the settings that actually differ after applying a comparison patch. */
+export function changedSettings(level: Level, from: Settings, patch: Partial<Settings>): string[] {
+  const before = withDefaults(level, from);
+  const baseGrowth = from.growth ?? patch.growth;
+  const after = withDefaults(level, {
+    ...from,
+    ...patch,
+    crew: { ...from.crew, ...patch.crew },
+    ...(baseGrowth ? { growth: { ...baseGrowth, ...patch.growth } } : {}),
+  });
+  const names: string[] = [];
+  for (const key of Object.keys(RULE_NAMES) as (keyof typeof RULE_NAMES)[])
+    if (before[key] !== after[key]) names.push(RULE_NAMES[key]);
+  for (const role of Object.keys(ROLE_NAMES) as Role[])
+    if ((before.crew[role] ?? 0) !== (after.crew[role] ?? 0)) names.push(ROLE_NAMES[role]);
+  for (const key of Object.keys(GROWTH_NAMES) as (keyof Growth)[])
+    if (before.growth?.[key] !== after.growth?.[key]) names.push(GROWTH_NAMES[key]);
+  return names;
+}
+
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const sec = (t: number) => `${Math.round(t / TPS)} s`;
 
@@ -104,7 +165,6 @@ const RESULT: Measure = {
   tol: 0.05,
   show: (s) => (s.over === 'win' ? `won at ${clock(s.tick)}` : `lost with ${player(s).delivered} of ${s.quota} ore`),
 };
-
 const at = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
 
 /**
@@ -196,12 +256,12 @@ export const LESSONS: Record<string, Lesson> = {
   'the-gap': {
     concept: 'Coordination and deadlock',
     idea:
-      'In a narrow gap someone has to give way. Agents that never do (Stubborn) jam the gap. A rule every agent follows for who goes first (Priority) keeps traffic moving, with no agent in charge.',
-    claim: 'Stubborn agents spend more time waiting on each other than agents with a rule for who goes first.',
+      'At a narrow gap someone has to give way. Stubborn agents can deadlock; Shuffle yields locally but cannot guarantee the traffic clears. Priority gives loaded haulers precedence and is the most reliable way through.',
+    claim: 'Priority clears the gap more reliably than Shuffle.',
     other: (c) =>
-      c.policy === 0
-        ? { label: 'Priority right of way', patch: { policy: 2 }, mineBetter: false }
-        : { label: 'Stubborn right of way', patch: { policy: 0 }, mineBetter: true },
+      c.policy === 2
+        ? { label: 'Shuffle right of way', patch: { policy: 1 }, mineBetter: true }
+        : { label: 'Priority right of way', patch: { policy: 2 }, mineBetter: false },
     measure: { name: 'agent time spent waiting on another agent', of: (s) => stats(s).waitFrac, higher: false, tol: 0.03, show: (s) => `${pct(stats(s).waitFrac)} of agent time waiting` },
   },
   'running-dry': {
@@ -211,7 +271,7 @@ export const LESSONS: Record<string, Lesson> = {
     claim: 'Radio, which tells every hauler in range at once, gets the fleet onto the new deposits and does better than trails.',
     other: (c) =>
       c.comm === 'radio'
-        ? { label: 'trails instead of radio', patch: { comm: 'trails' }, mineBetter: true }
+        ? { label: 'trails instead of radio', patch: { comm: 'trails', crew: { ...c.crew, scout: 3 } }, mineBetter: true }
         : { label: 'radio with range 12', patch: { comm: 'radio', crew: { ...c.crew, scout: 1 }, range: 12 }, mineBetter: false },
     measure: RESULT,
     caveat: 'Some hauler hears of a new deposit within seconds either way. What radio changes is how many hear, and when the first new ore lies close to where haulers already are, that matters less.',
@@ -223,10 +283,10 @@ export const LESSONS: Record<string, Lesson> = {
     claim: 'With beacons to relay it, news of the far finds reaches the fleet, and it does better than without.',
     other: (c) =>
       c.comm !== 'radio'
-        ? { label: 'radio with three beacons', patch: { comm: 'radio', crew: { ...c.crew, beacon: 3 } }, mineBetter: false }
+        ? { label: 'radio with four beacons', patch: { comm: 'radio', crew: { ...c.crew, beacon: 4 } }, mineBetter: false }
         : (c.crew.beacon ?? 0) > 0
           ? { label: 'no beacons', patch: { crew: { ...c.crew, beacon: 0 } }, mineBetter: true }
-          : { label: 'three beacons', patch: { crew: { ...c.crew, beacon: 3 } }, mineBetter: false },
+          : { label: 'four beacons', patch: { crew: { ...c.crew, beacon: 4 } }, mineBetter: false },
     measure: RESULT,
     caveat:
       'Beacons are set out at random. A beacon a scout never comes within range of hears nothing to pass on, and a hauler already deep in the canyon can hear a scout directly. When the beacons land badly, or enough haulers are there early, they have little to add.',
