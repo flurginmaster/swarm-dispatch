@@ -218,7 +218,15 @@ export function story(s: Sim): string[] {
   } else if (s.over === 'lose') {
     out.push(`The storm hit with ${player(s).delivered} of ${s.quota} ore home: ${s.quota - player(s).delivered} short.`);
   } else if (s.over === 'done') {
-    const end = s.tick < s.limit ? `The field was mined out at ${clock(s.tick)}` : `The storm ended the experiment at ${clock(s.tick)}`;
+    const remaining = s.deposits.reduce((n, d) => n + d.amt, 0);
+    const remainingText = remaining < 1 ? 'less than 1' : String(Math.round(remaining));
+    const extinct = !!s.level.growth && cycles(s).shape === 'extinct';
+    const end =
+      extinct && remaining > 0
+        ? `The colony died out at ${clock(s.tick)} with ${remainingText} ore still in the deposits`
+        : s.tick < s.limit
+          ? `The field was mined out at ${clock(s.tick)}`
+          : `The storm ended the experiment at ${clock(s.tick)}`;
     out.push(
       s.fleets.length > 1
         ? `${end}, with ${s.fleets.map((f, i) => `${f.delivered}${i ? '' : ' ore home'} for ${f.opponent ? 'the rival' : `fleet ${fleetLetter(f.id)}`}`).join(' and ')}: ${Math.round(shareOf(s) * 100)}% of the field to you.`
