@@ -563,7 +563,7 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, gene: null, limit: ROLES[role].capacity,
-    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, mind: newMind(s, role), synced: -1, stash: null,
+    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, movedAt: 0, mind: newMind(s, role), synced: -1, stash: null,
     headway: { route: null, best: 0, at: 0, since: 0, seen: -1 }, detour: null, yielding: null, aside: -1, fleet: f.id, rivals: new Map(),
     born: s.tick, dies: Infinity,
   };
@@ -1952,6 +1952,7 @@ function place(s: Sim, a: Agent, x: number, y: number) {
   if (s.occ[old] === a.id) s.occ[old] = 0;
   a.x = x;
   a.y = y;
+  a.movedAt = s.tick;
   const now = s.grid.idx(x, y);
   s.occ[now] = a.id;
   // Haulers on their way somewhere wear a path into the ground they walk. Nobody lays it to tell
@@ -2844,7 +2845,64 @@ export const HAUL = {
   pull: 4,
   /** A hauler on its way to a deposit switches to ore it can see on the way. */
   sight: true,
+  /** How many times slower a hauler climbs over rubble than it walks. */
+  clamber: 4,
+  /** How long a hauler stands in one cell, stuck, before it climbs over rubble beside it to get on. */
+  jam: 20 * TPS,
 };
+
+/**
+ * Rubble is not a wall to a hauler with no other way: it climbs over, slowly, one straight step at a time.
+ * One sealed in, with no way home and, empty, no way to any ore it knows of, climbs out toward home; one
+ * stuck in one cell a while, in a jam, with rubble beside it climbs toward its goal, if the rubble lies that way. It moves no
+ * rubble, so the road stays shut for everyone else: nobody plans a route over rubble, and a hauler climbs
+ * only while it is sealed in or stuck. Judged on its own map. Workers that switch task dig themselves out
+ * instead, so this is for haulers alone.
+ */
+function clamber(s: Sim, a: Agent): boolean {
+  const here = s.grid.idx(a.x, a.y);
+  const base = fleetOf(s, a).base;
+  let goal: { x: number; y: number } | null = null;
+  // Already on rubble, it climbs on toward where it was going, free ground or more rubble.
+  let sealed = s.rock[here] === 2;
+  if (sealed) goal = a.carry || !a.target ? base : a.target;
+  else {
+    sealed = homeField(s).f[here] >= UNREACHED;
+    if (sealed && !a.carry) {
+      for (const [d, rep] of a.known) if (rep.has && !groundPile(s, d) && siteField(s, d).f[here] < UNREACHED) sealed = false;
+    }
+    if (sealed) goal = base;
+    else if (s.tick - a.movedAt > HAUL.jam) goal = a.carry ? base : a.target;
+  }
+  if (!goal) return false;
+  const f = clearRoute(s, goal.x, goal.y);
+  const cur = f[here];
+  if (cur >= UNREACHED) return false;
+  let best = -1;
+  let bv = cur;
+  let br = 0;
+  for (let k = 0; k < 8; k++) {
+    const [dx, dy] = DIRS[k];
+    const nx = a.x + dx;
+    const ny = a.y + dy;
+    if (!s.grid.inBounds(nx, ny)) continue;
+    const j = s.grid.idx(nx, ny);
+    // Over rubble, straight steps only; on open ground, any step it could walk. Stuck in a jam, only over rubble:
+    // the open ground nearer its goal is where the jam is.
+    const ok = dx && dy ? sealed && s.grid.canStep(s.rock, a.x, a.y, dx, dy) : s.rock[j] === 2 || (sealed && !s.rock[j]);
+    if (!ok || s.occ[j] || f[j] > bv || (f[j] === bv && best < 0)) continue;
+    const r = roll(s, a);
+    if (f[j] < bv || r < br) [best, bv, br] = [k, f[j], r];
+  }
+  if (best < 0) return false;
+  const [dx, dy] = DIRS[best];
+  const over = s.rock[s.grid.idx(a.x + dx, a.y + dy)] === 2 || s.rock[here] === 2;
+  place(s, a, a.x + dx, a.y + dy);
+  a.heading = best;
+  a.blocked = 0;
+  a.cd = (a.carry ? ROLES[a.role].loadedStride : ROLES[a.role].stride) * (over ? HAUL.clamber : 1);
+  return true;
+}
 
 /**
  * How much agents differ from their role's figures. Each is a fraction: 0.2 means anywhere from 20%
@@ -2885,7 +2943,22 @@ function claimsHeard(s: Sim, a: Agent, d: Deposit) {
   return n;
 }
 
+/**
+ * Whether the acting hauler has a way to a deposit from where it stands, on its own map. One with a way home
+ * has a way to every deposit home does; one cut off from home (in a pocket the rubble closed) is checked from
+ * where it is, so it never picks ore it cannot walk to and stands still for good, picking it again each turn.
+ * Only rubble cuts a way that was open, so where none falls, every deposit counts, as it always did.
+ */
+function reachable(s: Sim, a: Agent): (d: Deposit) => boolean {
+  if (!s.hasRubble) return () => true;
+  const here = s.grid.idx(a.x, a.y);
+  const home = homeField(s).f;
+  if (home[here] < UNREACHED) return (d) => home[s.grid.idx(d.x, d.y)] < UNREACHED;
+  return (d) => siteField(s, d).f[here] < UNREACHED;
+}
+
 function chooseTarget(s: Sim, a: Agent) {
+  const canReach = reachable(s, a);
   if (cfgOf(s, a).comm === 'radio' || surveyed(s, a) || (fleetOf(s, a).picture && cfgOf(s, a).board !== 'none')) {
     // Only what this hauler has actually heard, seen or been told by the survey counts, ranked by
     // its own route home. Crowding is judged from destinations heard on the radio, so only with radio.
@@ -2898,7 +2971,7 @@ function chooseTarget(s: Sim, a: Agent) {
       for (const [d, rep] of a.known) {
         // Ore on the ground: a worker goes for its own set-down load, or for ore it sees on its way, never for a pile it only remembers.
         if (groundPile(s, d)) continue;
-        if (!rep.has) continue;
+        if (!rep.has || !canReach(d)) continue;
         const v = home[s.grid.idx(d.x, d.y)] + (shunned(s, a, d) ? RIVAL.detour : 0);
         if (v < bv && claimsHeard(s, a, d) < MAX_CLAIMS) {
           bv = v;
@@ -2911,14 +2984,16 @@ function chooseTarget(s: Sim, a: Agent) {
       // nearer deposits more likely. Picking the nearest sends every hauler to the same one, which a
       // fleet may do on purpose (pick 'nearest': it works the field from its base outward).
       const nearest = cfgOf(s, a).pick === 'nearest';
+      const cut = s.hasRubble && home[s.grid.idx(a.x, a.y)] >= UNREACHED;
       const opts: [Deposit, Report, number][] = [];
       let total = 0;
       for (const [d, rep] of a.known) {
         // Ore on the ground: a worker goes for its own set-down load, or for ore it sees on its way, never for a pile it only remembers.
         if (groundPile(s, d)) continue;
         const v = home[s.grid.idx(d.x, d.y)];
-        if (!rep.has || v >= UNREACHED) continue;
-        const w = (1 / Math.max(1, v + (shunned(s, a, d) ? RIVAL.detour : 0))) ** HAUL.pull;
+        // Cut off from home by rubble, it ranks every deposit it can still reach as just as far.
+        if (!rep.has || (cut ? !canReach(d) : v >= UNREACHED)) continue;
+        const w = (1 / Math.max(1, (v < UNREACHED ? v : 1) + (shunned(s, a, d) ? RIVAL.detour : 0))) ** HAUL.pull;
         opts.push([d, rep, w]);
         total += w;
       }
@@ -2942,7 +3017,7 @@ function chooseTarget(s: Sim, a: Agent) {
     }
   }
   // Back to the deposit it last loaded from, unless it has since learned that one is empty.
-  if (a.mem && a.known.get(a.mem)?.has !== false && !shunned(s, a, a.mem)) {
+  if (a.mem && a.known.get(a.mem)?.has !== false && !shunned(s, a, a.mem) && canReach(a.mem)) {
     a.target = a.mem;
     a.lead = null;
     return;
@@ -2956,9 +3031,9 @@ function chooseTarget(s: Sim, a: Agent) {
       // Ore on the ground: a worker goes for its own set-down load, or for ore it sees on its way, never for a pile it only remembers.
       if (groundPile(s, d)) continue;
       const v = home[s.grid.idx(d.x, d.y)];
-      if (rep.has && !shunned(s, a, d) && v < av) [alt, av] = [d, v];
+      if (rep.has && !shunned(s, a, d) && canReach(d) && v < av) [alt, av] = [d, v];
     }
-    if (alt && av < UNREACHED) {
+    if (alt && (av < UNREACHED || s.hasRubble)) {
       a.target = alt;
       a.lead = null;
       return;
@@ -2969,7 +3044,7 @@ function chooseTarget(s: Sim, a: Agent) {
   let best: Deposit | null = null;
   let bd = Infinity;
   for (const d of s.deposits) {
-    if (d.amt <= 0 || shunned(s, a, d)) continue;
+    if (d.amt <= 0 || shunned(s, a, d) || !canReach(d)) continue;
     const dd = Math.hypot(a.x - d.x, a.y - d.y);
     if (dd <= vision(a) + d.r && dd < bd) {
       bd = dd;
@@ -3689,7 +3764,9 @@ export function step(s: Sim) {
     // A yielding worker still weighs switching task; if it turns to digging, that ends the retreat.
     const decided = a.worker && !!a.yielding;
     if (decided) switchTask(s, a, true);
-    if (!yieldStep(s, a) && !(a.worker && !decided && switchTask(s, a))) BEHAVIORS[a.role](s, a);
+    // A hauler stuck behind rubble climbs over it, whether or not it is backing off for another (clamber).
+    if (a.role === 'hauler' && !a.worker && s.hasRubble && a.state !== 'mining' && clamber(s, a)) a.yielding = null;
+    else if (!yieldStep(s, a) && !(a.worker && !decided && switchTask(s, a))) BEHAVIORS[a.role](s, a);
     s.view = null;
     if (VARY.speed && a.state !== 'planted') {
       if (VARY.per === 'act' && a.gene === null) a.pace = 1 + VARY.speed * (2 * roll(s, a) - 1);

@@ -26,7 +26,7 @@ Each row is 40 pairs on new dice, starting from the mission's defaults; the last
 | Running Dry | Radio gets the fleet onto the new deposits and does better than trails | How the run ended (5% of quota) | 31 | 0 | 9 | Even (won at 2:09 vs won at 2:07) |
 | Echo Canyon | With beacons to relay it, news of the far finds reaches the fleet, and it does better than without | How the run ended (5% of quota) | 38 | 1 | 1 | Shown (won at 2:13 vs lost with 57 of 64) |
 | Shifting Ground | By the end of the run, diggers have kept the short way open, where with no diggers it has closed | Share of the last third of the run open (5 points) | 38 | 1 | 1 | Shown (100% vs 0%) |
-| All Hands | When a rockfall closes the road, the crew turns to digging, each worker by its own threshold, and goes back to hauling once the road reopens | Observed in the run itself: at least half the crew digging after each closure, and digging down to a quarter of that once the road reopens | 29 | 0 | 11 | Could not tell (all 18 dug after each fall; the second closure reopened 23 s before the end) |
+| All Hands | When a rockfall closes the road, the crew turns to digging, each worker by its own threshold, and goes back to hauling once the road reopens | Observed in the run itself: at least half the crew digging after each closure, and digging down to a quarter of that once the road reopens | 28 | 0 | 12 | Shown (all 18 dug after each fall; most were hauling again 16 s and 15 s after the road reopened) |
 | Free Play | Sharing finds works on any map: a fleet that shares what it finds does better than haulers who each search alone | Time to bring all the ore home (10 s) | 38 | 0 | 2 | Shown (all the ore home at 2:50 vs 3:52) |
 | Sandbox | At scale, Priority right of way brings all the ore home sooner than Shuffle | Time to bring all the ore home (10 s) | 22 | 0 | 18 | Shown (all the ore home at 5:51 on Shuffle vs 5:27 on Priority) |
 | Common Picture | One picture for the whole fleet, even one read only at base, does better than radio news passed between peers | How the run ended (5% of quota) | 30 | 1 | 9 | Even (lost with 101 of 118 vs lost with 101 of 118) |
@@ -60,6 +60,18 @@ Both are experiments with no quota and no stars: a run goes on until every unit 
 Shifting Ground's first claim was "diggers keep the short way open for more of the run", over a 4-minute run. It went against the lesson on the mission's own seed (39% open with diggers, 100% without) and in 8 of 61 pairs. The trouble was the time scale: in 4 minutes a canyon with no diggers often has not filled yet, while diggers heaping rubble beside the road can spill it across.
 
 Run for longer, the canyon with no diggers closes for good in every run. The old diggers only slowed that, because the rubble they moved stayed in the canyon. Now diggers can carry rubble out to open ground (the **Clear out** drop rule, the default), the map has two spoil chambers for it, and the run lasts 12 minutes. The claim is judged on the last third of the run: whether the crew kept up, not who was ahead early. See [digger-balance.md](digger-balance.md).
+
+### Haulers caught by the rubble
+
+With no diggers, haulers used to stand still for minutes: on 18 of 21 runs (the own seed and 20 new ones) at least one hauler stood in one cell for 30 s or more, 92 haulers in all, the longest for 522 s of the 720. Three things held them:
+
+- **Picking ore it could not reach.** A hauler ranks deposits by its route home. One cut off from home kept picking a deposit home could reach and it could not, found no route, dropped it, and picked it again the next turn. Now one cut off from home picks only ore it can walk to from where it stands.
+- **Sealed in.** A hauler in a pocket the rubble closed on both sides, with no way home, had nothing to do but wait for diggers that never came.
+- **Jams in a narrowing canyon.** As the rubble builds up, the way through winds and narrows to one cell. Loaded haulers pile into it, the front ones find it shut, and the ones behind are in the way back.
+
+Now a hauler with no other way climbs over rubble, four times slower than it walks: one sealed in climbs out toward home, and one that has stood in one cell for 20 s with rubble beside it climbs toward where it was going, if the rubble lies that way. It moves no rubble, and nobody plans a route over it, so the road shuts as before: the claim above still comes out 38 shown, 1 against, 1 even from both sides, and the own seed is unchanged. Workers on All Hands dig themselves out instead, so they do not climb.
+
+Over the same 21 runs, 7 now have a hauler still for 30 s or more, 15 haulers in all, and the longest stop is 69 s, mostly a crowd queueing while the hauler at its front climbs. With six diggers there were 2 such haulers (41 s at most) before and none after.
 
 ## Measures that did not work
 

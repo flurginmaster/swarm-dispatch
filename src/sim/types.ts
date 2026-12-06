@@ -404,6 +404,8 @@ export interface Agent {
    */
   heldUrge: number;
   heldAt: number;
+  /** The tick it last stepped to another cell. */
+  movedAt: number;
   /** Its own map. Every route it plans, and every judgement of where it has looked, is made on this. */
   mind: Mind;
   /** Tick it last synced with the board (Common Picture), or -1. */
