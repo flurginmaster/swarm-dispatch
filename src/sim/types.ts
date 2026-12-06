@@ -91,6 +91,24 @@ export interface Config {
   pick: Pick;
   /** Missions where the colony grows and dies (`Level.growth`): its birth and death rules. Unset elsewhere. */
   growth?: Growth;
+  /** Missions where the colony evolves (with `growth`): how a newborn inherits its gene. Unset elsewhere. See docs/evolution.md. */
+  evolve?: Evolve;
+}
+
+/**
+ * How a growing colony's agents inherit, on missions where it evolves (`Config.evolve`). See docs/evolution.md.
+ * Each agent is born one of GENE.types types; a newborn takes after a hauler whose ore came home lately.
+ */
+export interface Evolve {
+  /** 0..1: the chance a newborn is born one type lighter or heavier than its parent. 0 copies the type exactly. */
+  mutation: number;
+  /**
+   * A setting of the world, kept on the player's fleet like `Growth.regrow`: seconds into the run when the ore that
+   * fades (`DepositSpec.fades`) starts to regrow more slowly. 0: it never does.
+   */
+  fade: number;
+  /** Seconds it takes, once it starts, to slow to its least (`OreSupply.fadeTo`). */
+  fadeFor: number;
 }
 
 /**
@@ -151,6 +169,8 @@ export interface OreSupply {
    * size, on top of the regrowth. Unset or 0: a deposit mined out stays empty for good.
    */
   seep?: number;
+  /** 'regrow': the share of its `per` a fading deposit keeps once the colony's schedule has run (`Evolve.fade`). */
+  fadeTo?: number;
 }
 
 /** Ore under rubble (`OreRule` 'buried', or a map's `MapBuilder.buried`): a deposit nobody can see until every cell over it is clear. */
@@ -262,6 +282,10 @@ export interface DepositSpec {
    * or set down by a worker about to dig (All Hands, `Level.groundOre`). Anyone who sees it may pick it up.
    */
   dropped?: boolean;
+  /** Ore that grows back each minute, whatever is left, up to its starting size (on missions with `OreSupply` 'regrow'). */
+  per?: number;
+  /** Its `per` slows on the colony's schedule (`Evolve.fade`): the pressure on a colony that evolves. */
+  fades?: boolean;
 }
 
 export interface DepositEvent extends DepositSpec {
@@ -355,6 +379,11 @@ export interface Agent {
   pace: number;
   /** Its capacity as a multiple of its role's, for the load it is on (1 unless agents vary). */
   cap: number;
+  /**
+   * Missions where the colony evolves: its type, from 0 (fast and light) to GENE.types - 1 (slow and strong),
+   * inherited from a parent. A hauler's pace and capacity follow from it (GENE in sim.ts). null elsewhere.
+   */
+  gene: number | null;
   /** Diggers: the most rubble it takes on the load it is gathering. */
   limit: number;
   /** A worker that switches between hauling and digging (missions with `switching`). Its role is the task it is on now. */
@@ -445,6 +474,19 @@ export interface Fleet {
   born: number;
   aged: number;
   starved: number;
+  /**
+   * Missions where the colony evolves: the latest ore brought home, oldest first, by the type of the hauler that
+   * brought it, kept to the last GENE.recent units. Each newborn takes after one of these haulers.
+   */
+  recent: Paid[];
+  /** Missions where the colony evolves: ore brought home so far by each type. */
+  oreBy: number[];
+}
+
+/** Ore brought home, and the type of the hauler that brought it. */
+export interface Paid {
+  gene: number;
+  amt: number;
 }
 
 /** A fleet beyond the player's on a mission with several: its name, base and the rules it starts on. */
@@ -485,7 +527,7 @@ export interface MapBuilder {
   carve(x0: number, y0: number, x1: number, y1: number): void;
   blob(cx: number, cy: number, r: number): void;
   clearBase(): void;
-  dep(x: number, y: number, r: number, amt: number): void;
+  dep(x: number, y: number, r: number, amt: number, opts?: { per?: number; fades?: boolean }): void;
   /** A deposit under rubble, `units` per cell over it: nobody sees or reaches it until diggers clear every cell. */
   buried(x: number, y: number, r: number, amt: number, units: number): void;
   /** Fill a box with rubble, `units` per cell. */
@@ -739,6 +781,9 @@ export interface GrowthSample {
   born: number;
   aged: number;
   starved: number;
+  /** Missions where the colony evolves: living haulers of each type, and ore brought home so far by each type. */
+  genes?: number[];
+  oreBy?: number[];
 }
 
 /** One rich deposit running out, on a run with several fleets (Trace.richOut). */

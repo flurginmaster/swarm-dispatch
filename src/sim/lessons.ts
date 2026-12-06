@@ -64,7 +64,7 @@ export interface Observed {
   text: string[];
 }
 
-const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth'>, string> = {
+const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth' | 'evolve'>, string> = {
   comm: 'communication',
   curiosity: 'scout curiosity',
   policy: 'right-of-way rule',
@@ -114,6 +114,7 @@ export function changedSettings(level: Level, from: Settings, patch: Partial<Set
     ...patch,
     crew: { ...from.crew, ...patch.crew },
     ...(baseGrowth ? { growth: { ...baseGrowth, ...patch.growth } } : {}),
+    ...(from.evolve ?? patch.evolve ? { evolve: { ...(from.evolve ?? patch.evolve)!, ...patch.evolve } } : {}),
   });
   const names: string[] = [];
   for (const key of Object.keys(RULE_NAMES) as (keyof typeof RULE_NAMES)[])
@@ -122,6 +123,8 @@ export function changedSettings(level: Level, from: Settings, patch: Partial<Set
     if ((before.crew[role] ?? 0) !== (after.crew[role] ?? 0)) names.push(ROLE_NAMES[role]);
   for (const key of Object.keys(GROWTH_NAMES) as (keyof Growth)[])
     if (before.growth?.[key] !== after.growth?.[key]) names.push(GROWTH_NAMES[key]);
+  if (before.evolve?.mutation !== after.evolve?.mutation) names.push('mutation rate');
+  if (before.evolve?.fade !== after.evolve?.fade || before.evolve?.fadeFor !== after.evolve?.fadeFor) names.push('when the near ore fades');
   return names;
 }
 

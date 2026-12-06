@@ -1,6 +1,6 @@
 # Plan: competing fleets, then an evolving swarm
 
-**Status:** phases 1 to 3 are built: fleets as objects, with every mission playing out exactly as before (the fingerprint test); a first two-fleet mission with per-fleet settings and a shared view; and Contested Ground's rival rebuilt as a fleet of its own. On 30 November the plan was trimmed: the tournament study and the competition missions (section 3) are dropped, growth (section 4) becomes the first part of Evolution, and eavesdropping (section 2.5) waits until Evolution wants deception. See the phase table (section 6) and the decisions (section 8). It covers four requests:
+**Status:** phases 1 to 3 are built: fleets as objects, with every mission playing out exactly as before (the fingerprint test); a first two-fleet mission with per-fleet settings and a shared view; and Contested Ground's rival rebuilt as a fleet of its own. On 30 November the plan was trimmed: the tournament study and the competition missions (section 3) are dropped, growth (section 4) becomes the first part of Evolution, and eavesdropping (section 2.5) waits until Evolution wants deception. See the phase table (section 6) and the decisions (section 8). On 5 December Evolution's design was settled (see [evolution.md](evolution.md)), and genomes and inheritance (phase 5 below) were built. It covers four requests:
 
 - a view of the map that lifts as *any* fleet discovers ground;
 - options that are set per fleet;
