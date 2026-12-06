@@ -3,8 +3,10 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   GENE,
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
-  changedSettings, cycles, fleetLetter, judge, lessonFor, observeText, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
+  changedSettings, cycles, fleetLetter, judgeScores, lessonFor, observeText, routeOpen, runBaseOf, scoreOf, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
+import type { Job } from '../sim/jobs';
+import { runJobs } from '../game/replayPool';
 import type { DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
 import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, HAULER_KEYS, PhasePlot, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
@@ -226,8 +228,8 @@ const OBSERVED_TAG: Record<Verdict, string> = { shown: 'Shown', against: 'Not sh
 
 /**
  * What the mission teaches, and whether this run showed it: the run's opening rules against the other
- * side of the mission's claim, on the same map and dice, then on new dice. Runs one sim per browser
- * task so the page stays responsive.
+ * side of the mission's claim, on the same map and dice, then on new dice. The runs go to Web Workers
+ * (src/game/replayPool.ts), so the page stays responsive.
  */
 function Lesson({ sim }: { sim: Sim }) {
   const found = useMemo(() => lessonFor(sim), [sim]);
@@ -243,24 +245,15 @@ function Lesson({ sim }: { sim: Sim }) {
     setSeenMore([]);
     const observe = found?.lesson.observe;
     if (!observe) return;
-    let cancelled = false;
-    const jobs: (() => void)[] = [
-      () => setSeen(observe.of(sim.changes ? runWith(sim, {}, sim.seed) : sim)),
-      ...seeds.map((seed) => () => {
-        const r = observe.of(runWith(sim, {}, seed));
-        setSeenMore((prev) => [...prev, r]);
-      }),
-    ];
-    let k = 0;
-    const next = () => {
-      if (cancelled || k >= jobs.length) return;
-      jobs[k++]();
-      window.setTimeout(next, 0);
-    };
-    window.setTimeout(next, 30);
-    return () => {
-      cancelled = true;
-    };
+    // The run itself needs no replay, unless rules changed mid-run.
+    const own = !!sim.changes;
+    if (!own) setSeen(observe.of(sim));
+    const jobs: Job[] = [...(own ? [sim.seed] : []), ...seeds].map((seed) => ({ kind: 'observe', seed }));
+    return runJobs(runBaseOf(sim), jobs, (i, r) => {
+      if (r.kind !== 'observe') return;
+      if (own && i === 0) setSeen(r.observed);
+      else setSeenMore((prev) => [...prev, r.observed]);
+    });
   }, [sim, found, seeds]);
 
   useEffect(() => {
@@ -268,28 +261,17 @@ function Lesson({ sim }: { sim: Sim }) {
     setMore([]);
     if (!found?.side) return;
     const { lesson, side } = found;
-    let cancelled = false;
     // Same seed first. The run itself is the player's side, unless rules changed mid-run.
-    const jobs: (() => void)[] = [
-      () => {
-        const mine = sim.changes ? runWith(sim, {}, sim.seed) : sim;
-        setHere(judge(lesson, side, mine, runWith(sim, side.patch, sim.seed)));
-      },
-      ...seeds.map((seed) => () => {
-        const r = judge(lesson, side, runWith(sim, {}, seed), runWith(sim, side.patch, seed));
-        setMore((prev) => [...prev, r]);
-      }),
+    const jobs: Job[] = [
+      { kind: 'pair', seed: sim.seed, withMine: !!sim.changes },
+      ...seeds.map((seed): Job => ({ kind: 'pair', seed, withMine: true })),
     ];
-    let k = 0;
-    const next = () => {
-      if (cancelled || k >= jobs.length) return;
-      jobs[k++]();
-      window.setTimeout(next, 0);
-    };
-    window.setTimeout(next, 30);
-    return () => {
-      cancelled = true;
-    };
+    return runJobs(runBaseOf(sim), jobs, (i, r) => {
+      if (r.kind !== 'pair') return;
+      const result = judgeScores(lesson, side, r.mine ?? scoreOf(lesson, sim), r.other);
+      if (i === 0) setHere(result);
+      else setMore((prev) => [...prev, result]);
+    });
   }, [sim, found, seeds]);
 
   if (!found) return null;
@@ -638,34 +620,34 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   const [done, setDone] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
     // Start clean whenever the replays (re)start, so results never stack up.
     setRows(variants.map((v, i) => ({ v, mine: i === 0, more: [] })));
     setDone(0);
     onMine([]);
-    const mineMore: Replay[] = [];
-    const jobs: [number, number][] = [];
-    variants.forEach((_, i) => jobs.push([i, sim.seed]));
-    variants.forEach((_, i) => seeds.forEach((seed) => jobs.push([i, seed])));
-    let k = 0;
-    const next = () => {
-      if (cancelled || k >= jobs.length) return;
-      const [i, seed] = jobs[k++];
-      const r = replay(sim, variants[i], seed, i === 0);
+    // Same seed first for every row (the true counterfactual), then the new seeds. Rows fill in as replays finish,
+    // each in its own place, whatever order they finish in.
+    const where: [number, number][] = [];
+    variants.forEach((_, i) => where.push([i, sim.seed]));
+    variants.forEach((_, i) => seeds.forEach((seed) => where.push([i, seed])));
+    const jobs: Job[] = where.map(([i, seed]) => ({ kind: 'replay', variant: variants[i], seed, mine: i === 0 }));
+    const mineMore: (Replay | undefined)[] = seeds.map(() => undefined);
+    let count = 0;
+    const started = performance.now();
+    return runJobs(runBaseOf(sim), jobs, (k, res) => {
+      if (res.kind !== 'replay') return;
+      const r = res.replay;
+      const [i, seed] = where[k];
       if (i === 0 && seed !== sim.seed) {
-        mineMore.push(r);
-        onMine([...mineMore]);
+        mineMore[seeds.indexOf(seed)] = r;
+        onMine(mineMore.filter((m): m is Replay => !!m));
       }
       setRows((prev) =>
         prev.map((row, j) => (j !== i ? row : seed === sim.seed ? { ...row, here: r } : { ...row, more: [...row.more, r] })),
       );
-      setDone(k);
-      window.setTimeout(next, 0);
-    };
-    window.setTimeout(next, 30);
-    return () => {
-      cancelled = true;
-    };
+      setDone(++count);
+      if (import.meta.env.DEV && count === jobs.length)
+        console.info(`What-if replays: ${jobs.length} in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+    });
   }, [sim, variants, seeds, onMine]);
 
   const max =Math.max(sim.quota, ...rows.map((r) => r.here?.delivered ?? 0)) || 1;

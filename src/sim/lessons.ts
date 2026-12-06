@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, createSim, routeOpen, runToEnd, stats, withDefaults, player, otherFleets } from './sim';
+import { TRACE_EVERY, routeOpen, runBaseOf, runFrom, stats, player, withDefaults } from './sim';
 import type { Growth, Level, Role, Settings, Sim } from './types';
 
 /**
@@ -481,12 +481,22 @@ export interface LessonCheck {
 
 /** Which way a pair of runs came out, given what the lesson predicts. */
 export function judge(lesson: Lesson, side: Side, mineRun: Sim, otherRun: Sim): PairResult {
+  return judgeScores(lesson, side, scoreOf(lesson, mineRun), scoreOf(lesson, otherRun));
+}
+
+/** One run on a lesson's measure: the number, and the run in words. Plain data, so a worker can send it back. */
+export interface Score {
+  value: number;
+  text: string;
+}
+export const scoreOf = (lesson: Lesson, run: Sim): Score => ({ value: lesson.measure!.of(run), text: lesson.measure!.show(run) });
+
+/** As judge, from each side's score rather than its run. */
+export function judgeScores(lesson: Lesson, side: Side, mine: Score, other: Score): PairResult {
   const m = lesson.measure!;
-  const mine = m.of(mineRun);
-  const other = m.of(otherRun);
-  const better = (m.higher ? mine - other : other - mine) * (side.mineBetter ? 1 : -1);
+  const better = (m.higher ? mine.value - other.value : other.value - mine.value) * (side.mineBetter ? 1 : -1);
   return {
-    mine, other, mineText: m.show(mineRun), otherText: m.show(otherRun),
+    mine: mine.value, other: other.value, mineText: mine.text, otherText: other.text,
     verdict: better > m.tol ? 'shown' : better < -m.tol ? 'against' : 'even',
   };
 }
@@ -513,13 +523,17 @@ export function checkText(lesson: Lesson, side: Side, here: PairResult, more: Pa
 
 /** Runs a mission with the run's opening rules plus a patch, on a seed. */
 export function runWith(s: Sim, patch: Partial<Settings>, seed: number): Sim {
-  const c = player(s).startCfg;
-  return runToEnd(createSim(s.level, [withDefaults(s.level, { ...c, ...patch, crew: { ...c.crew, ...patch.crew } }), ...otherFleets(s)], seed));
+  return runFrom(runBaseOf(s), patch, seed);
 }
 
 /** The lesson for a run's mission, with the side to compare against, or null if it makes no testable claim. */
 export function lessonFor(s: Sim): { lesson: Lesson; side?: Side } | null {
-  const lesson = LESSONS[s.level.id];
+  return lessonOf(s.level.id, player(s).startCfg);
+}
+
+/** As lessonFor, from the mission's id and the player's opening rules. */
+export function lessonOf(levelId: string, start: Settings): { lesson: Lesson; side?: Side } | null {
+  const lesson = LESSONS[levelId];
   if (!lesson) return null;
-  return { lesson, side: lesson.other?.(player(s).startCfg) };
+  return { lesson, side: lesson.other?.(start) };
 }

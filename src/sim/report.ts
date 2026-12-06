@@ -1,5 +1,6 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, createSim, fleetLetter, rolesOf, routeOpen, runToEnd, starsFor, withDefaults, player, otherFleets, hasRival, rivalFleet } from './sim';
+import { TRACE_EVERY, runBaseOf, fleetLetter, rolesOf, routeOpen, runFrom, starsFor, player, hasRival, rivalFleet } from './sim';
+import type { RunBase } from './sim';
 import { cycles } from './cycles';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
 
@@ -515,9 +516,12 @@ export function variantsFor(s: Sim): Variant[] {
  * same map and the same dice. Other seeds roll new dice (and, on random missions, a new map).
  */
 export function replay(s: Sim, v: Variant, seed = s.seed, mine = false): Replay {
-  const level = s.level;
-  const cfg = withDefaults(level, { ...player(s).startCfg, ...v.patch, crew: { ...player(s).startCfg.crew, ...v.patch.crew } });
-  const r = runToEnd(createSim(level, [cfg, ...otherFleets(s)], seed));
+  return replayFrom(runBaseOf(s), v, seed, mine);
+}
+
+/** As replay, from a RunBase rather than the run, so a worker can run it. */
+export function replayFrom(b: RunBase, v: Variant, seed = b.seed, mine = false): Replay {
+  const r = runFrom(b, v.patch, seed);
   return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), share: shareOf(r), mine, series: r.trace.delivered, endType: endType(r) };
 }
 
