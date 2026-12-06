@@ -14,6 +14,8 @@ interface Props {
   /** Whose sightings the map shows, on missions with several fleets: one fleet's, or null for all. */
   viewFleet?: number | null;
   onSelect: (id: number | null) => void;
+  /** Redraw the map at most this often while nothing on it is moved by the player (0: every frame). */
+  drawEveryMs?: number;
   children?: ReactNode;
 }
 
@@ -28,7 +30,7 @@ const FOLLOW_ZOOM = 2.5;
  * The field map. Draws every animation frame from the live sim, independent of React renders.
  * Wheel or pinch to zoom, drag to pan, click an agent to inspect it, click the minimap to jump.
  */
-export function MapCanvas({ simRef, selectedId, viewFleet = null, onSelect, children }: Props) {
+export function MapCanvas({ simRef, selectedId, viewFleet = null, onSelect, drawEveryMs = 0, children }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sizeRef = useRef({ w: 800, h: 509 });
   const camRef = useRef<Camera>(fitCamera());
@@ -36,6 +38,8 @@ export function MapCanvas({ simRef, selectedId, viewFleet = null, onSelect, chil
   selRef.current = selectedId;
   const viewRef = useRef(viewFleet);
   viewRef.current = viewFleet;
+  const drawEveryRef = useRef(drawEveryMs);
+  drawEveryRef.current = drawEveryMs;
   const [follow, setFollow] = useState(false);
   const followRef = useRef(follow);
   followRef.current = follow;
@@ -78,6 +82,8 @@ export function MapCanvas({ simRef, selectedId, viewFleet = null, onSelect, chil
     ro.observe(canvas.parentElement!);
 
     let raf = 0;
+    /** What the map last showed, and when. */
+    let drawn: { at: number; cam: Camera | null; sel: number | null; view: number | null } = { at: -Infinity, cam: null, sel: null, view: null };
     const frame = () => {
       const s = simRef.current!;
       if (s !== lastSim) {
@@ -91,14 +97,22 @@ export function MapCanvas({ simRef, selectedId, viewFleet = null, onSelect, chil
         }
         resize();
       }
+      // At Max, the map redraws only every so often, unless the player pans, zooms, picks an agent or a view.
+      const now = performance.now();
+      const v = viewRef.current;
+      const moved = camRef.current !== drawn.cam || selRef.current !== drawn.sel || v !== drawn.view;
+      if (drawEveryRef.current > 0 && !moved && now - drawn.at < drawEveryRef.current) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       const { w, h } = sizeRef.current;
       const sel = selRef.current != null ? s.byId.get(selRef.current) : undefined;
       if (followRef.current && sel) {
         camRef.current = centerOn(camRef.current, sel.rx + 0.5, sel.ry + 0.5, w, h, s.grid);
       }
-      const v = viewRef.current;
       const vf = v != null && v >= 0 && v < s.fleets.length ? v : null;
       drawMap(ctx, s, toView(camRef.current, w, h, s.grid), selRef.current, palette, terrain, vf);
+      drawn = { at: now, cam: camRef.current, sel: selRef.current, view: v };
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
