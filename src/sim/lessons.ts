@@ -168,6 +168,17 @@ const RESULT: Measure = {
   tol: 0.05,
   show: (s) => (s.over === 'win' ? `won at ${clock(s.tick)}` : `lost with ${player(s).delivered} of ${s.quota} ore`),
 };
+/** Whether an open-ended run (Free Play, Sandbox) ended with every unit of ore home, before the storm. */
+export const allHome = (s: Sim) => s.over === 'done' && s.tick < s.limit;
+/** How soon the fleet brought every unit of ore home, on a run that goes on until it has (Free Play, Sandbox). */
+const ALL_HOME: Measure = {
+  name: 'time to bring all the ore home',
+  // A run the storm ended first counts as taking the whole run.
+  of: (s) => (allHome(s) ? s.tick : s.limit),
+  higher: false,
+  tol: 10 * TPS,
+  show: (s) => (allHome(s) ? `all the ore home at ${clock(s.tick)}` : `${player(s).delivered} ore home when the storm came`),
+};
 const at = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
 
 /**
@@ -379,8 +390,14 @@ export const LESSONS: Record<string, Lesson> = {
   'free-play': {
     concept: 'Emergence',
     idea:
-      'No agent has a plan or sees the whole map. What the fleet does, where it searches, which deposits it works, where traffic builds, comes from simple rules each agent follows on its own. That is emergence.',
-    claim: '',
+      'No agent has a plan or sees the whole map. What the fleet does, where it searches, which deposits it works, where traffic builds, comes from simple rules each agent follows on its own. That is emergence. A rule that only suits one map is luck; the test is whether it works on any map.',
+    claim: 'Sharing finds works on any map: a fleet that shares what it finds does better than haulers who each search alone.',
+    other: (c) =>
+      c.comm === 'silent'
+        ? { label: 'trails and two scouts', patch: { comm: 'trails', crew: { ...c.crew, scout: 2 } }, mineBetter: false }
+        : { label: 'haulers searching alone, silent, with no scouts', patch: { comm: 'silent', crew: { ...c.crew, scout: 0 } }, mineBetter: true },
+    measure: ALL_HOME,
+    caveat: 'On a map with ore close to base, haulers searching alone find it about as fast as any scout, and sharing has little to add.',
   },
   'boom-and-bust': {
     concept: 'Limits to growth',
@@ -414,8 +431,15 @@ export const LESSONS: Record<string, Lesson> = {
   sandbox: {
     concept: 'Emergence at scale',
     idea:
-      'With 52 agents, the patterns get bigger than any one agent: streams of haulers, crowds at a deposit, jams in the narrows. None of it is planned. It comes from each agent following its own rules.',
-    claim: '',
+      'With 52 agents, the patterns get bigger than any one agent: streams of haulers, crowds at a deposit, jams in the narrows. None of it is planned. It comes from each agent following its own rules. In a crowd, a rule that two agents use to get past each other is used thousands of times, so a small difference in it adds up.',
+    claim: 'At scale, Priority right of way brings all the ore home sooner than Shuffle.',
+    other: (c) =>
+      c.policy === 2
+        ? { label: 'Shuffle right of way', patch: { policy: 1 }, mineBetter: true }
+        : { label: 'Priority right of way', patch: { policy: 2 }, mineBetter: false },
+    measure: ALL_HOME,
+    caveat:
+      'Where the ground between base and the ore is wide, haulers seldom meet head-on in a narrow place, and either rule gets them past. The difference shows on maps with narrows that loaded and empty haulers have to share.',
   },
   'all-hands': {
     concept: 'Task switching',

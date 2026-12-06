@@ -3769,6 +3769,23 @@ function fleetObservations(s: Sim): string[] {
 }
 
 /** What a colony that evolves suggests trying next (Evolution), from how its make-up moved. */
+/** Free Play and Sandbox: a run that goes on until all the ore is home. Where the time went, and one change to try. */
+function openObservations(s: Sim): string[] {
+  const c = player(s).cfg;
+  const { waitFrac } = stats(s);
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const out: string[] = [];
+  if (s.peakStuck >= 6)
+    out.push(`At the worst moment ${s.peakStuck} agents were stuck at once. Look on the map for the narrows where loaded and empty haulers meet head-on.`);
+  if (waitFrac >= 0.1) out.push(`Agents spent ${pct(waitFrac)} of their time waiting on one another.`);
+  if (c.policy !== 2)
+    out.push('Try Priority right of way on the same map (Reset map keeps it): loaded haulers go first, so a crowd in the narrows drains toward base instead of locking.');
+  else out.push('Try Shuffle right of way on the same map (Reset map keeps it), and watch where the crowds form.');
+  if (c.comm === 'silent' && !(c.crew.scout ?? 0))
+    out.push('Every hauler searched alone. Try trails or radio with a couple of scouts, and see how much sooner the far deposits are found.');
+  return out;
+}
+
 function evolutionObservations(s: Sim): string[] {
   const e = player(s).cfg.evolve!;
   const tr = s.trace.growth;
@@ -3828,6 +3845,7 @@ function observations(s: Sim): string[] {
   if (s.level.growth && s.fleets.length === 1) return growthObservations(s);
   if (s.fleets.length > 1) return fleetObservations(s);
   if (s.level.switching) return switchObservations(s);
+  if (s.level.endsMinedOut) return openObservations(s);
   const c = player(s).cfg;
   const tr = s.trace;
   const diggers = c.crew.digger ?? 0;

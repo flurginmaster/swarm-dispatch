@@ -27,6 +27,8 @@ Each row is 40 pairs on new dice, starting from the mission's defaults; the last
 | Echo Canyon | With beacons to relay it, news of the far finds reaches the fleet, and it does better than without | How the run ended (5% of quota) | 38 | 1 | 1 | Shown (won at 2:13 vs lost with 57 of 64) |
 | Shifting Ground | By the end of the run, diggers have kept the short way open, where with no diggers it has closed | Share of the last third of the run open (5 points) | 38 | 1 | 1 | Shown (100% vs 0%) |
 | All Hands | When a rockfall closes the road, the crew turns to digging, each worker by its own threshold, and goes back to hauling once the road reopens | Observed in the run itself: at least half the crew digging after each closure, and digging down to a quarter of that once the road reopens | 29 | 0 | 11 | Could not tell (all 18 dug after each fall; the second closure reopened 23 s before the end) |
+| Free Play | Sharing finds works on any map: a fleet that shares what it finds does better than haulers who each search alone | Time to bring all the ore home (10 s) | 38 | 0 | 2 | Shown (all the ore home at 2:50 vs 3:52) |
+| Sandbox | At scale, Priority right of way brings all the ore home sooner than Shuffle | Time to bring all the ore home (10 s) | 22 | 0 | 18 | Shown (all the ore home at 5:51 on Shuffle vs 5:27 on Priority) |
 | Common Picture | One picture for the whole fleet, even one read only at base, does better than radio news passed between peers | How the run ended (5% of quota) | 30 | 1 | 9 | Even (lost with 101 of 118 vs lost with 101 of 118) |
 | Contested Ground | Between two otherwise equal fleets, the one whose guards knock loads loose takes the larger share of the field | Your share of the field (3 points) | 40 | 0 | 0 | Shown (31% against a hostile rival vs 45% against a passive one) |
 | Boom and Bust | A colony held to 40 agents brings home more ore than one that grows as big as its store allows | Ore home (30 ore) | 40 | 0 | 0 | Shown (1452 vs 1620 ore home) |
@@ -34,7 +36,24 @@ Each row is 40 pairs on new dice, starting from the mission's defaults; the last
 
 Boom and Bust runs 25 minutes with up to 150 agents, so the test checks it apart (`each growth claim holds`), on 8 pairs from each side and the mission's own seed, and asks that none go against it. Its row is from `studies/boom.study.ts`, which also comes out 40 shown, 0 against, 0 even from the other side (a colony held to 40 against one that may grow to 150). See [growth.md](growth.md).
 
-Free Play and Sandbox teach emergence on random maps. Their reports explain the idea but make no claim, since no single comparison stands for it.
+Free Play and Sandbox teach emergence on random maps, so their claims are about rules that hold on any map, and each row is 40 new maps. Their rows are from the test's own check (December 6), which gives the same counts from both sides.
+
+Both are experiments with no quota and no stars: a run goes on until every unit of ore is home, with a 15-minute limit as a backstop, and the claim is measured on how long that took (a run that hits the limit counts as the whole 15 minutes).
+
+- **Finish times.** Over the own seed and 40 new seeds, with a 25-minute limit so that no run was cut short:
+
+  | Mission and rules | All the ore home | Median | Slowest |
+  |---|---|---|---|
+  | Free Play, defaults (trails, two scouts, Shuffle) | 41 of 41 | 2:54 | 5:17 |
+  | Free Play, silent, no scouts | 41 of 41 | 3:52 | 8:53 |
+  | Free Play, Priority | 41 of 41 | 2:55 | 3:54 |
+  | Free Play, Stubborn | 1 of 41 | | |
+  | Sandbox, defaults (Shuffle) | 40 of 41 | 5:39 | 9:39 |
+  | Sandbox, Priority | 41 of 41 | 5:21 | 6:33 |
+
+  So 15 minutes leaves room for the slowest runs of every rule set but Stubborn, which jams and never finishes.
+- **Free Play** compares the defaults (trails and two scouts) with haulers that search alone, silent and with no scouts. Sharing finds holds on 38 maps of 40, and the other 2 are even: alone, haulers find the ore in the end, just later. A claim against Stubborn right of way would be easy to show, since Stubborn brought all the ore home on only 1 map of 41, but it jams on almost any map, so it teaches little that The Gap does not.
+- **Sandbox** compares Shuffle (the default) with Priority. Priority holds on 22 maps, and the other 18 are within 10 s. With all the ore to bring home, the fleet has to work the far deposits through whatever narrows the map has, and that is where jams build up and where the rule that gets two agents past each other is used thousands of times. The one default run that never finished (seed 40595) ended in a Shuffle jam that did not clear; Priority finished it.
 
 ## Shifting Ground: why the long view
 
