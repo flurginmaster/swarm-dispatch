@@ -124,8 +124,8 @@ dark blue (`--type-0` to `--type-3`, one blue ramp validated as an ordinal scale
 
 **The lesson** is checked on the run itself (`turnedLight` in `src/sim/lessons.ts`): shown when the colony's mean type
 reached at least 1.8 while the near ore lasted, and fell at least 0.75 from there by the last minute. It also says
-when light haulers first brought home more ore each than heavy ones, two minutes running. Over 40 new seeds: 40
-shown, 0 against, 0 even; the own seed shows it (2.4 by 2:59, light ahead from 7:00, 0.4 at the end). The debrief
+when light haulers first brought home more ore each than heavy ones, two minutes running. Over 40 new seeds: 39
+shown, 1 against, 0 even; the own seed shows it (2.6 by 4:04, light ahead from 11:00, 0.1 at the end). The debrief
 suggests what to try: no mutation, a later fade, or none.
 
 **Charts**, in the run report and live under the map (`TypeMix` and `TypeYield` in `src/components/Dynamics.tsx`):
