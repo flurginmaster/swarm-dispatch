@@ -136,7 +136,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
           if (grid.inBounds(x, y) && (x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) rock[grid.idx(x, y)] = 1;
     },
     clearBase() { g.carve(g.base.x - 2, g.base.y - 2, g.base.x + 2, g.base.y + 2); },
-    dep(x, y, r, amt) { specs.push({ x, y, r, amt }); },
+    dep(x, y, r, amt, opts) { specs.push({ x, y, r, amt, ...opts }); },
     buried(x, y, r, amt, units) { buried.push({ spec: { x, y, r, amt }, units }); },
     rubble(x0, y0, x1, y1, work) {
       fill(x0, y0, x1, y1, 2);
@@ -186,6 +186,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       born: 0,
       aged: 0,
       starved: 0,
+      recent: [],
+      oreBy: new Array(GENE.types).fill(0),
     },
   ];
   // Fleets besides the player's: their own base, rules and dice.
@@ -219,6 +221,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       born: 0,
       aged: 0,
       starved: 0,
+      recent: [],
+      oreBy: new Array(GENE.types).fill(0),
     });
   });
   const s: Sim = {
@@ -470,8 +474,8 @@ export function atDefaults(s: Sim): boolean {
     return keys.every((k) =>
       k === 'crew'
         ? ROLE_LIST.every((r) => (c.crew[r.role] ?? 0) === (d.crew[r.role] ?? 0) || r.role === FILLER)
-        : k === 'growth'
-          ? JSON.stringify(c.growth) === JSON.stringify(d.growth)
+        : k === 'growth' || k === 'evolve'
+          ? JSON.stringify(c[k]) === JSON.stringify(d[k])
           : c[k] === d[k],
     );
   });
@@ -517,7 +521,7 @@ function birthplace(s: Sim, f: Fleet, reach: number): number {
 }
 
 /** A new agent at base, or null when there is no free cell for it within `reach` of base. */
-function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h)): Agent | null {
+function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h), gene?: number): Agent | null {
   const at = birthplace(s, f, reach);
   if (at < 0) return null;
   const x = at % s.grid.w;
@@ -527,7 +531,7 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     heading: (f.rand() * 8) | 0, state: START_STATE[role],
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     onTrail: false,
-    lead: null, known: new Map(), pace: 1, cap: 1, limit: ROLES[role].capacity,
+    lead: null, known: new Map(), pace: 1, cap: 1, gene: null, limit: ROLES[role].capacity,
     worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, mind: newMind(s, role), synced: -1, stash: null,
     headway: { route: null, best: 0, at: 0, since: 0, seen: -1 }, detour: null, yielding: null, aside: -1, fleet: f.id, rivals: new Map(),
     born: s.tick, dies: Infinity,
@@ -537,6 +541,12 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
   if (VARY.capacity) a.cap = 1 + VARY.capacity * (2 * f.rand() - 1);
   // Drawn whatever the spread, so changing the spread changes how far apart thresholds lie, not the dice.
   if (a.worker) a.temper = 2 * f.rand() - 1;
+  // Where the colony evolves, every agent is born a type: the starting crew's dealt out in turn, a newborn's inherited
+  // (inherit). On a hauler it sets pace and capacity in place of the draws above (expressGene).
+  if (f.cfg.evolve && role !== 'beacon') {
+    a.gene = gene ?? (a.n - 1) % GENE.types;
+    expressGene(a);
+  }
   // A growing colony's agents age. The starting crew is of every age: each has some of its life still to run.
   const life = s.level.growth && role !== 'beacon' ? (f.cfg.growth?.life ?? 0) : 0;
   if (life > 0) a.dies = s.tick + Math.round(life * TPS * (0.75 + 0.5 * f.rand()) * (s.tick ? 1 : 0.2 + 0.8 * f.rand()));
@@ -2823,6 +2833,11 @@ export const VARY = { speed: 0.2, capacity: 0.2, per: 'agent' as 'agent' | 'act'
  */
 function loadLimit(s: Sim, a: Agent): number {
   const base = ROLES[a.role].capacity;
+  // An evolving hauler carries what its gene says (expressGene), rounded at random as below.
+  if (a.gene !== null && a.role === 'hauler') {
+    const n = Math.floor(a.cap);
+    return Math.max(1, n + (roll(s, a) < a.cap - n ? 1 : 0));
+  }
   if (!VARY.capacity || base < 2) return base;
   if (VARY.per === 'act') a.cap = 1 + VARY.capacity * (2 * roll(s, a) - 1);
   const c = base * a.cap;
@@ -3032,6 +3047,7 @@ function actHauler(s: Sim, a: Agent) {
     if (atBase(s, a)) {
       fleetOf(s, a).delivered += a.carry;
       if (s.level.growth) fleetOf(s, a).store += a.carry;
+      if (s.level.growth && a.gene !== null && fleetOf(s, a).cfg.evolve) credit(fleetOf(s, a), a.gene, a.carry);
       // The deposits' story in the report is the player's fleet's (A), as its sightings and news are.
       if (a.mem && !a.fleet) {
         const tr = s.trace.deposits[a.mem.id - 1];
@@ -3315,10 +3331,81 @@ function lifeAndDeath(s: Sim, f: Fleet) {
   }
   // One birth a tick at most, while the store pays for it and there is room: under the cap, and a free cell
   // at base to build it on (a crowd at base holds births back until it moves off).
-  if (f.store >= g.cost && living < g.cap && spawn(s, f, nextRole(s, f), REACH.base)) {
-    f.store -= g.cost;
-    f.born++;
+  if (f.store >= g.cost && living < g.cap) {
+    // Where the colony evolves, the newborn takes after a hauler whose ore came home lately.
+    const gene = f.cfg.evolve ? inherit(s, f) : undefined;
+    if (spawn(s, f, nextRole(s, f), REACH.base, gene)) {
+      f.store -= g.cost;
+      f.born++;
+    }
   }
+}
+
+// ---------------------------------------------------------------- a colony that evolves
+
+/**
+ * The types a colony that evolves is born as (docs/evolution.md): type 0 is fast and light, type `types - 1` slow and
+ * strong, and those between in proportion. `cap` is the units a hauler carries; `pace` its time per action as a
+ * multiple of a hauler's. Only haulers show their type: scouts carry one and pass it on unchanged. `recent` is how
+ * much of the latest ore home a newborn's parent is drawn from.
+ */
+export const GENE = { types: 4, light: { cap: 1, pace: 0.8 }, heavy: { cap: 4, pace: 1.4 }, recent: 40 };
+
+/** Sets a hauler's pace and capacity from its type (GENE). */
+function expressGene(a: Agent) {
+  if (a.gene === null || a.role !== 'hauler') return;
+  const t = a.gene / (GENE.types - 1);
+  a.cap = GENE.light.cap + t * (GENE.heavy.cap - GENE.light.cap);
+  a.pace = GENE.light.pace + t * (GENE.heavy.pace - GENE.light.pace);
+}
+
+/** Ore a hauler has brought home, on a colony that evolves: counted by its type, and kept as a possible parent. */
+function credit(f: Fleet, gene: number, amt: number) {
+  f.oreBy[gene] += amt;
+  f.recent.push({ gene, amt });
+  let total = f.recent.reduce((n, p) => n + p.amt, 0);
+  while (total - f.recent[0].amt >= GENE.recent) total -= f.recent.shift()!.amt;
+}
+
+/**
+ * A newborn's type: that of one of the haulers whose ore came home lately (`Fleet.recent`), drawn in proportion to
+ * how much each brought, so a type that brings more home is born more often. Nobody scores fitness. Before any ore
+ * is home, a living agent's type, drawn at random. Then, at the chance `Evolve.mutation`, one type lighter or
+ * heavier (from either end, the only type next to it).
+ */
+function inherit(s: Sim, f: Fleet): number {
+  let gene: number;
+  const total = f.recent.reduce((n, p) => n + p.amt, 0);
+  if (total > 0) {
+    let r = f.rand() * total;
+    gene = f.recent[f.recent.length - 1].gene;
+    for (const p of f.recent)
+      if ((r -= p.amt) < 0) {
+        gene = p.gene;
+        break;
+      }
+  } else {
+    const alive = s.agents.filter((a) => a.fleet === f.id && a.gene !== null);
+    gene = alive.length ? alive[(f.rand() * alive.length) | 0].gene! : 0;
+  }
+  if (f.rand() < (f.cfg.evolve?.mutation ?? 0)) {
+    const step = f.rand() < 0.5 ? -1 : 1;
+    gene = gene + step < 0 || gene + step >= GENE.types ? gene - step : gene + step;
+  }
+  return gene;
+}
+
+/**
+ * The share of its own regrowth (`DepositSpec.per`) a deposit that fades keeps now: all of it until the colony's
+ * schedule starts (`Evolve.fade`), then less and less over `fadeFor`, down to `OreSupply.fadeTo`.
+ */
+function fadeOf(s: Sim): number {
+  const e = player(s).cfg.evolve;
+  if (!e?.fade) return 1;
+  const t = s.tick / TPS - e.fade;
+  if (t <= 0) return 1;
+  const low = s.level.ore?.fadeTo ?? 0;
+  return 1 + (low - 1) * Math.min(1, t / Math.max(1, e.fadeFor));
 }
 
 /** The type a fleet's next agent is born as: whichever is furthest below its share of the crew mix. */
@@ -3383,10 +3470,13 @@ function supplyOre(s: Sim) {
     if (s.tick % TPS) return;
     const r = (player(s).cfg.growth?.regrow ?? 0) / 60;
     const seep = (player(s).cfg.growth?.seep ?? o.seep ?? 0) / 60;
-    if (r <= 0 && seep <= 0) return;
+    const flat = s.deposits.some((d) => d.per);
+    if (r <= 0 && seep <= 0 && !flat) return;
+    const fade = flat ? fadeOf(s) : 1;
     for (const d of s.deposits) {
-      if (d.dropped || d.amt >= d.amt0 || (d.amt <= 0 && !seep)) continue;
-      d.grow = (d.grow ?? 0) + r * d.amt * (1 - d.amt / d.amt0) + seep * d.amt0;
+      const per = ((d.per ?? 0) * (d.fades ? fade : 1)) / 60;
+      if (d.dropped || d.amt >= d.amt0 || (d.amt <= 0 && !seep && !per)) continue;
+      d.grow = (d.grow ?? 0) + r * d.amt * (1 - d.amt / d.amt0) + seep * d.amt0 + per;
       const n = Math.min(Math.floor(d.grow), d.amt0 - d.amt);
       if (n > 0) {
         d.amt += n;
@@ -3481,6 +3571,12 @@ function sampleGrowth(s: Sim, k: number) {
     pop, store: f.store, ground, buried: s.buried.reduce((n, b) => n + b.spec.amt, 0),
     regrown: s.regrown, surfaced: s.surfaced, born: f.born, aged: f.aged, starved: f.starved,
   };
+  if (f.cfg.evolve) {
+    const genes: number[] = new Array(GENE.types).fill(0);
+    for (const a of s.agents) if (!a.fleet && a.role === 'hauler' && a.gene !== null) genes[a.gene]++;
+    s.trace.growth[k].genes = genes;
+    s.trace.growth[k].oreBy = [...f.oreBy];
+  }
 }
 
 /** Living agents of the player's fleet, beacons apart: the colony's size. */
@@ -3565,7 +3661,7 @@ export function step(s: Sim) {
     if (!yieldStep(s, a) && !(a.worker && !decided && switchTask(s, a))) BEHAVIORS[a.role](s, a);
     s.view = null;
     if (VARY.speed && a.state !== 'planted') {
-      if (VARY.per === 'act') a.pace = 1 + VARY.speed * (2 * roll(s, a) - 1);
+      if (VARY.per === 'act' && a.gene === null) a.pace = 1 + VARY.speed * (2 * roll(s, a) - 1);
       a.cd = a.cd * a.pace + over;
     }
   }

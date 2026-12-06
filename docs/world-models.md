@@ -76,7 +76,7 @@ Recommendation: the second, since it is the mission about networks; keep the sur
 
 ## Agents born during a run
 
-On missions where the colony grows (docs/growth.md), an agent born mid-run gets its own map, including surveyed hard rock when the mission provides that prior, and its base. It does not get the starting crew's ore survey. If its fleet's board is enabled, it reads the board's current picture at birth; otherwise it starts without deposit knowledge and learns only what it sees and what reaches it by its fleet's signals. It inherits nothing from the agents already working. When an agent dies, everything it knew dies with it. No agent reads the store, the colony's size or another agent's age.
+On missions where the colony grows (docs/growth.md), an agent born mid-run gets its own map, including surveyed hard rock when the mission provides that prior, and its base. It does not get the starting crew's ore survey. If its fleet's board is enabled, it reads the board's current picture at birth; otherwise it starts without deposit knowledge and learns only what it sees and what reaches it by its fleet's signals. It inherits no knowledge from the agents already working. Where the colony evolves (docs/evolution.md), it inherits its parent's type: how it is built, never what its parent knew. When an agent dies, everything it knew dies with it. No agent reads the store, the colony's size or another agent's age.
 
 Diggers see ore lying under rubble, but only within their own vision (it glints through close up). That is their own eyes, not a map: it adds nothing to what they know of deposits.
 
