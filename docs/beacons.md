@@ -23,4 +23,4 @@ Probes on a scratch branch, 20 seeds each, the mission's own seed among them, co
 
 ## Echo Canyon
 
-The mission starts with four beacons and no relay hops. On the mission's own seed, it wins at 2:13; without beacons it loses with 57 of 64 ore. Over 40 new seeds, four beacons win 38 times versus 5 without them. The lesson check shows the beacon advantage in 38 pairs, goes against it once, and is even once. A beacon setup is still random, so four beacons help reliably here but do not guarantee a win.
+The mission starts with four beacons and no relay hops. On the mission's own seed, it wins at 2:23; without beacons it loses with 58 of 64 ore. Over 40 new seeds, four beacons win 38 times versus once without them. The lesson check shows the beacon advantage in 38 pairs, goes against it once, and is even once. A beacon setup is still random, so four beacons help reliably here but do not guarantee a win.

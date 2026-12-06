@@ -563,7 +563,7 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, gene: null, limit: ROLES[role].capacity,
-    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, movedAt: 0, mind: newMind(s, role), synced: -1, stash: null,
+    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, movedAt: 0, closest: Infinity, closestTo: null, closerAt: 0, putOff: null, putOffUntil: -1, mind: newMind(s, role), synced: -1, stash: null,
     headway: { route: null, best: 0, at: 0, since: 0, seen: -1 }, detour: null, yielding: null, aside: -1, fleet: f.id, rivals: new Map(),
     born: s.tick, dies: Infinity,
   };
@@ -2848,6 +2848,12 @@ export const HAUL = {
   pull: 4,
   /** A hauler on its way to a deposit switches to ore it can see on the way. */
   sight: true,
+  /**
+   * How long a hauler on its way to a deposit may come no nearer it, by its own route, before it gives up on it for
+   * whatever is in the way, if it knows of other ore it can reach; and how long it then leaves that deposit alone.
+   */
+  crowd: 30 * TPS,
+  putOff: 60 * TPS,
   /** How many times slower a hauler climbs over rubble than it walks. */
   clamber: 4,
   /** How long a hauler stands in one cell, stuck, before it climbs over rubble beside it to get on. */
@@ -2960,8 +2966,33 @@ function reachable(s: Sim, a: Agent): (d: Deposit) => boolean {
   return (d) => siteField(s, d).f[here] < UNREACHED;
 }
 
-function chooseTarget(s: Sim, a: Agent) {
+/** Whether a hauler is leaving this deposit alone for now, having given up on it for a crowd (crowded). */
+const putOff = (s: Sim, a: Agent, d: Deposit) => a.putOff === d && s.tick < a.putOffUntil;
+
+/**
+ * A hauler on its way to a deposit that has come no nearer it for a while, by its own route, gives up on it for
+ * whatever is in the way (a crowd, as a rule) and leaves it alone for a minute, if it knows of other ore it can reach.
+ * It judges by its own progress; nobody tells it. With nowhere else to go, it stays in the queue. Checked on every
+ * turn, even one spent backing off for another (yieldStep), since that is where a jam keeps it.
+ */
+function crowded(s: Sim, a: Agent): boolean {
+  const d = a.target!;
+  const left = siteField(s, d).f[s.grid.idx(a.x, a.y)];
+  if (a.closestTo !== d || left < a.closest) {
+    a.closestTo = d;
+    a.closest = left;
+    a.closerAt = s.tick;
+    return false;
+  }
+  if (s.tick - a.closerAt < HAUL.crowd) return false;
   const canReach = reachable(s, a);
+  for (const [e, rep] of a.known) if (e !== d && rep.has && !groundPile(s, e) && !shunned(s, a, e) && canReach(e)) return true;
+  return false;
+}
+
+function chooseTarget(s: Sim, a: Agent) {
+  const reach = reachable(s, a);
+  const canReach = (d: Deposit) => !putOff(s, a, d) && reach(d);
   if (cfgOf(s, a).comm === 'radio' || surveyed(s, a) || (fleetOf(s, a).picture && cfgOf(s, a).board !== 'none')) {
     // Only what this hauler has actually heard, seen or been told by the survey counts, ranked by
     // its own route home. Crowding is judged from destinations heard on the radio, so only with radio.
@@ -2995,7 +3026,7 @@ function chooseTarget(s: Sim, a: Agent) {
         if (groundPile(s, d)) continue;
         const v = home[s.grid.idx(d.x, d.y)];
         // Cut off from home by rubble, it ranks every deposit it can still reach as just as far.
-        if (!rep.has || (cut ? !canReach(d) : v >= UNREACHED)) continue;
+        if (!rep.has || (cut ? !canReach(d) : v >= UNREACHED || putOff(s, a, d))) continue;
         const w = (1 / Math.max(1, (v < UNREACHED ? v : 1) + (shunned(s, a, d) ? RIVAL.detour : 0))) ** HAUL.pull;
         opts.push([d, rep, w]);
         total += w;
@@ -3071,7 +3102,7 @@ function oreInSight(s: Sim, a: Agent) {
   let best: Deposit | null = null;
   let bd = Infinity;
   for (const d of s.deposits) {
-    if (d.amt <= 0 || shunned(s, a, d)) continue;
+    if (d.amt <= 0 || shunned(s, a, d) || putOff(s, a, d)) continue;
     const dd = Math.hypot(a.x - d.x, a.y - d.y) - d.r;
     if (dd > vr || dd >= bd) continue;
     if (d !== a.target && radio && claimsHeard(s, a, d) >= MAX_CLAIMS) continue;
@@ -3768,6 +3799,13 @@ export function step(s: Sim) {
     const decided = a.worker && !!a.yielding;
     if (decided) switchTask(s, a, true);
     // A hauler stuck behind rubble climbs over it, whether or not it is backing off for another (clamber).
+    if (a.role === 'hauler' && !a.carry && a.state === 'seek' && a.target && crowded(s, a)) {
+      // Given up on a deposit for the crowd: it stops backing off for it, and picks another on this turn.
+      a.putOff = a.target;
+      a.putOffUntil = s.tick + HAUL.putOff;
+      dropTarget(a);
+      a.yielding = null;
+    }
     if (a.role === 'hauler' && !a.worker && s.hasRubble && a.state !== 'mining' && clamber(s, a)) a.yielding = null;
     else if (!yieldStep(s, a) && !(a.worker && !decided && switchTask(s, a))) BEHAVIORS[a.role](s, a);
     s.view = null;

@@ -406,6 +406,13 @@ export interface Agent {
   heldAt: number;
   /** The tick it last stepped to another cell. */
   movedAt: number;
+  /** How near (steps by its own route) a hauler has come to its current target, which target that is, and when it last came nearer. */
+  closest: number;
+  closestTo: Deposit | null;
+  closerAt: number;
+  /** A deposit it gave up on because it could not get near for the crowd, and until when it leaves it alone (HAUL.putOff). */
+  putOff: Deposit | null;
+  putOffUntil: number;
   /** Its own map. Every route it plans, and every judgement of where it has looked, is made on this. */
   mind: Mind;
   /** Tick it last synced with the board (Common Picture), or -1. */
