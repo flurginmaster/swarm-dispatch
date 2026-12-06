@@ -344,6 +344,22 @@ export interface Replay extends Variant {
   mine: boolean;
   /** Ore delivered over the run, sampled as in the trace. */
   series: number[];
+  /** On a colony that evolves, its mean hauler type over the last minute (0 all light, GENE.types - 1 all heavy); NaN elsewhere. */
+  endType: number;
+}
+
+/** A colony's mean hauler type over the last minute of its run, from 0 (all light); NaN if it does not evolve. */
+export function endType(s: Sim): number {
+  const g = s.trace.growth;
+  const from = Math.max(0, g.length - (60 * TPS) / TRACE_EVERY);
+  let sum = 0, n = 0;
+  for (let k = from; k < g.length; k++) {
+    const t = g[k].genes;
+    if (!t) continue;
+    const c = t.reduce((a, b) => a + b, 0);
+    if (c) [sum, n] = [sum + t.reduce((a, x, i) => a + x * i, 0) / c, n + 1];
+  }
+  return n ? sum / n : NaN;
 }
 
 /** Rubble a fault zone must hold throughout a minute for that minute's clearing to count toward capacity. */
@@ -454,7 +470,19 @@ export function variantsFor(s: Sim): Variant[] {
     out.push(c.spread ? { label: 'All thresholds alike', patch: { spread: 0 } } : { label: 'Thresholds spread wide', patch: { spread: 0.8 } });
     out.push(c.gap ? { label: 'No gap before going back', patch: { gap: 0 } } : { label: 'A wide gap before going back', patch: { gap: 0.8 } });
   }
-  if (s.level.growth && c.growth) {
+  if (c.evolve) {
+    // A colony that evolves: how often a newborn differs, and when, or whether, the near ore fades. Growth is fixed there.
+    const e = c.evolve;
+    const evo = (label: string, patch: Partial<typeof e>) => out.push({ label, patch: { evolve: { ...e, ...patch } } });
+    const at = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    if (e.mutation) evo('No mutation', { mutation: 0 });
+    if (e.mutation * 2 <= 0.3) evo(`Mutation ${Math.round(e.mutation * 200) || 10}%`, { mutation: e.mutation * 2 || 0.1 });
+    if (e.fade) evo('Near ore never fades', { fade: 0 });
+    else evo('Near ore fades from 3:00', { fade: 180 });
+    if (e.fade && e.fade + 360 <= 900) evo(`Near ore fades from ${at(e.fade + 360)}`, { fade: e.fade + 360 });
+    if (e.fade && e.fadeFor >= 120) evo(`Fading takes ${at(Math.round(e.fadeFor / 2))}`, { fadeFor: Math.round(e.fadeFor / 2) });
+  }
+  if (s.level.growth && c.growth && fixed.growth === undefined) {
     // A few changes to how the colony grows, each one alone. Kept short: every row is rerun on five sets of dice.
     const g = c.growth;
     const grow = (label: string, patch: Partial<typeof g>) => out.push({ label, patch: { growth: { ...g, ...patch } } });
@@ -490,7 +518,7 @@ export function replay(s: Sim, v: Variant, seed = s.seed, mine = false): Replay 
   const level = s.level;
   const cfg = withDefaults(level, { ...player(s).startCfg, ...v.patch, crew: { ...player(s).startCfg.crew, ...v.patch.crew } });
   const r = runToEnd(createSim(level, [cfg, ...otherFleets(s)], seed));
-  return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), share: shareOf(r), mine, series: r.trace.delivered };
+  return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), share: shareOf(r), mine, series: r.trace.delivered, endType: endType(r) };
 }
 
 /** The player's fleet's share of all the ore delivered, by every fleet. */

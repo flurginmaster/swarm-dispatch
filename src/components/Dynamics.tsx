@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { ROLES, TPS, TRACE_EVERY, clock, faultFlows } from '../sim';
+import { GENE, ROLES, TPS, TRACE_EVERY, clock, faultFlows } from '../sim';
 import type { Role, Sim } from '../sim';
 import { pct } from '../game/format';
 
@@ -49,6 +49,29 @@ function niceTop(v: number) {
   const m = Math.max(1, v);
   const p = 10 ** Math.floor(Math.log10(m));
   return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map((f) => f * p).find((c) => c >= m)!;
+}
+
+
+/** Plain names for the settings a player can change mid-run, for the change markers. */
+const SETTING_NAMES: Record<string, string> = {
+  comm: 'communication', crew: 'the crew', policy: 'right of way', threshold: 'the digging threshold', spread: 'the threshold spread',
+  gap: 'the switch-back gap', evolve: 'mutation or the fade', growth: "the colony's growth", range: 'radio range', hops: 'relay hops',
+  memory: 'trail memory', curiosity: 'scout curiosity', drop: 'the drop rule', pileLimit: 'the pile limit', contest: 'how haulers meet the rival',
+};
+
+/** A small mark at the top of a chart wherever the player changed the rules mid-run; hover it to see what changed. */
+function ChangeMarks({ sim, x, h }: { sim: Sim; x: (t: number) => number; h: number }) {
+  return (
+    <>
+      {sim.changeLog.map((c, i) => (
+        <g key={i} className="change-mark">
+          <title>{`${clock(c.t)}: you changed ${c.keys.map((k) => SETTING_NAMES[k] ?? k).join(', ')}`}</title>
+          <line x1={x(c.t)} x2={x(c.t)} y1={PAD.t} y2={h - PAD.b} />
+          <path d={`M${x(c.t) - 4},${PAD.t - 6} h8 l-4,6 z`} />
+        </g>
+      ))}
+    </>
+  );
 }
 
 // ---------------------------------------------------------------- stock and flow
@@ -177,6 +200,7 @@ export function ActivityTimeline<K extends string>({
         {bands.map((pts, b) => (
           <polygon key={keys[b]} className={`band ${slot[keys[b]]}`} points={pts} />
         ))}
+        <ChangeMarks sim={sim} x={x} h={H} />
         {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
       </svg>
       <div className="chart-read" aria-live="polite">
@@ -247,6 +271,7 @@ export function RoleTimeline({ sim }: { sim: Sim }) {
             {f.closes && <text className="axis" x={x(f.t) + 3} y={PAD.t + 9}>road shut</text>}
           </g>
         ))}
+        <ChangeMarks sim={sim} x={x} h={H} />
         {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
       </svg>
       <ul className="legend-row">
@@ -415,6 +440,166 @@ export function PhasePlot({ sim }: { sim: Sim }) {
           </>
         ) : (
           <span>The run as a path: ore across, agents up. Hover a point to see when it was.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- a colony that evolves
+
+
+/** Sample indices to draw: every one, or, when `thin`, about 300 spread over the run so far (for the live strip). */
+function samples(n: number, thin?: boolean): number[] {
+  const step = thin ? Math.max(1, Math.ceil(n / 300)) : 1;
+  const out: number[] = [];
+  for (let k = 0; k < n; k += step) out.push(k);
+  if (out[out.length - 1] !== n - 1) out.push(n - 1);
+  return out;
+}
+
+/** The near ore's fade, as a shaded span from when it starts to when it has slowed to its least (Evolve.fade). */
+function FadeSpan({ sim, x, h }: { sim: Sim; x: (t: number) => number; h: number }) {
+  const e = sim.fleets[0].cfg.evolve;
+  if (!e?.fade || e.fade * TPS > sim.limit) return null;
+  const a = e.fade * TPS;
+  const b = Math.min(sim.limit, (e.fade + e.fadeFor) * TPS);
+  return (
+    <g>
+      <rect className="fade-span" x={x(a)} y={PAD.t} width={Math.max(1, x(b) - x(a))} height={h - PAD.t - PAD.b} />
+      <line className="phase-mark" x1={x(a)} x2={x(a)} y1={PAD.t} y2={h - PAD.b} />
+      <text className="axis" x={x(a) + 3} y={PAD.t + 9}>near ore fades</text>
+    </g>
+  );
+}
+
+/** A colony's make-up over time: its haulers by type, stacked, heavy at the bottom and light on top. */
+export function TypeMix({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const g = sim.trace.growth;
+  const n = g.length;
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2 || !g[n - 1].genes) return null;
+  const types = g[n - 1].genes!.length;
+  const ks = samples(n, compact);
+  const count = (k: number, i: number) => g[k].genes?.[i] ?? 0;
+  const below = (k: number, i: number) => {
+    let v = 0;
+    for (let j = types - 1; j > i; j--) v += count(k, j);
+    return v;
+  };
+  const top = niceTop(Math.max(...ks.map((k) => below(k, -1))));
+  const H = compact ? 110 : 150;
+  const y = (v: number) => H - PAD.b - (v / top) * (H - PAD.t - PAD.b);
+  const band = (i: number) => {
+    const hi = ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(below(k, i) + count(k, i)).toFixed(1)}`);
+    const lo = ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(below(k, i)).toFixed(1)}`).reverse();
+    return [...hi, ...lo].join(' ');
+  };
+  const mean = (k: number) => {
+    const t = below(k, -1);
+    return t ? g[k].genes!.reduce((a, c, i) => a + c * i, 0) / t : 0;
+  };
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label="The colony's haulers by type over the run, from light to heavy" onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, top]} y={y} />
+        {Array.from({ length: types }, (_, i) => (
+          <polygon key={i} className={`band t${i}`} points={band(i)} />
+        ))}
+        <FadeSpan sim={sim} x={x} h={H} />
+        <ChangeMarks sim={sim} x={x} h={H} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        {GENE.names.slice(0, types).map((l, i) => (
+          <li key={l}><i className={`t${i}`} /> {l}{i === 0 ? ' (carries 1, quick)' : i === types - 1 ? ' (carries 4, slow)' : ''}</li>
+        ))}
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null && g[hover]?.genes ? (
+          <>
+            <b>{clock(ht)}</b>
+            <span> · {GENE.names.slice(0, types).map((l, i) => `${count(hover, i)} ${l}`).join(' · ')} · mean type {mean(hover).toFixed(1)} of {types - 1}</span>
+          </>
+        ) : (
+          <span>{compact ? `Now: ${GENE.names.slice(0, types).map((l, i) => `${count(n - 1, i)} ${l}`).join(' · ')}. Hover to read back.` : 'The haulers alive at each moment, by type. A newborn takes after a hauler whose ore came home lately, so the type bringing home the most grows. Hover to read it.'}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Ore each hauler brought home a minute, for the light haulers (the lighter half of the types) and the heavy ones,
+ * over the minute up to each moment. Where the lines cross, the colony's make-up starts to turn.
+ */
+export function TypeYield({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const g = sim.trace.growth;
+  const n = g.length;
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  const W = 60 * PER_S;
+  if (n <= W || !g[n - 1].oreBy) return null;
+  const types = g[n - 1].genes!.length;
+  const half = types / 2;
+  const rate = (k: number, lo: number, hi: number) => {
+    if (k < W || !g[k].oreBy || !g[k - W].oreBy) return NaN;
+    let ore = 0, haulers = 0;
+    for (let i = lo; i < hi; i++) {
+      ore += g[k].oreBy![i] - g[k - W].oreBy![i];
+      haulers += ((g[k].genes![i] ?? 0) + (g[k - W].genes![i] ?? 0)) / 2;
+    }
+    return haulers >= 1 ? ore / haulers : NaN;
+  };
+  const ks = samples(n, compact).filter((k) => k >= W);
+  const series = [
+    { key: 'light', cls: 'yield-light', of: (k: number) => rate(k, 0, half) },
+    { key: 'heavy', cls: 'yield-heavy', of: (k: number) => rate(k, half, types) },
+  ];
+  const all = ks.flatMap((k) => series.map((s) => s.of(k))).filter((v) => !Number.isNaN(v));
+  const top = niceTop(Math.max(1, ...all));
+  const H = compact ? 100 : 140;
+  const y = (v: number) => H - PAD.b - (v / top) * (H - PAD.t - PAD.b);
+  const line = (of: (k: number) => number) =>
+    ks.filter((k) => !Number.isNaN(of(k))).map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(of(k)).toFixed(1)}`).join(' ');
+  const end = ks[ks.length - 1];
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  const read = (k: number) => series.map((s) => `${s.key} ${Number.isNaN(s.of(k)) ? '–' : s.of(k).toFixed(1)}`).join(' · ');
+  // Direct labels at the ends of the lines, kept apart.
+  const labels = series.map((s) => ({ s, v: s.of(end) })).filter((l) => !Number.isNaN(l.v));
+  labels.sort((a, b) => b.v - a.v);
+  let last = -Infinity;
+  const placed = labels.map((l) => {
+    const py = Math.max(y(l.v) + 4, last + 11);
+    last = py;
+    return { ...l, py };
+  });
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label="Ore each light and each heavy hauler brought home a minute, over the run" onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, top]} y={y} />
+        <FadeSpan sim={sim} x={x} h={H} />
+        {series.map((s) => (
+          <polyline key={s.key} className={`series ${s.cls}`} points={line(s.of)} />
+        ))}
+        {placed.map((l) => (
+          <text key={l.s.key} className="axis end-label" x={Math.min(x(tickOf(sim, end)) + 4, CW - 40)} y={l.py}>{l.s.key}</text>
+        ))}
+        <ChangeMarks sim={sim} x={x} h={H} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        <li><i className="t0" /> light haulers (light and lean): ore each a minute</li>
+        <li><i className="t3" /> heavy haulers (sturdy and heavy)</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null && hover >= W ? (
+          <>
+            <b>{clock(ht)}</b>
+            <span> · {read(hover)} ore each a minute</span>
+          </>
+        ) : (
+          <span>{compact ? `Last minute: ${read(end)} ore each.` : 'Ore each hauler brought home a minute, over the minute before. When the light line climbs above the heavy one, light haulers are born more often.'} Hover to read it.</span>
         )}
       </div>
     </div>

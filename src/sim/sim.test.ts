@@ -569,6 +569,19 @@ describe('run report', () => {
     const other = runToEnd(createSim(LEVELS[n], withDefaults(LEVELS[n], { comm: 'radio' }), levelSeed(n)));
     expect(variantsFor(other).some((v) => v.patch.crew?.beacon)).toBe(false);
   });
+
+  it('offers only what-if rows that change the rules a replay runs on, on every mission', () => {
+    // A row that changes a setting the mission fixes would replay the run unchanged (Evolution's growth rows once did).
+    for (const level of LEVELS) {
+      const s = createSim(level, withDefaults(level), levelSeed(LEVELS.indexOf(level)));
+      const start = player(s).startCfg;
+      const base = JSON.stringify(withDefaults(level, start));
+      for (const v of variantsFor(s)) {
+        const cfg = withDefaults(level, { ...start, ...v.patch, crew: { ...start.crew, ...v.patch.crew } });
+        expect(JSON.stringify(cfg), `${level.id}: ${v.label}`).not.toBe(base);
+      }
+    }
+  });
 });
 
 describe('Stigmergy', () => {
@@ -808,14 +821,14 @@ describe('Stigmergy', () => {
     expect(on(kept) * 10).toBeLessThan(on(ignored));
   }, 60_000);
 
-  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Two Fleets, Contested Ground and Boom and Bust are experiments', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Two Fleets, Contested Ground, Boom and Bust and Evolution are experiments', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
       expect(s.hasRubble).toBe(level.id === 'all-hands');
       // Two Fleets has no quota until competition missions score by share (see docs/competing-fleets-plan.md).
       // All Hands has no quota: the ore home only stands for how quickly the crew turns to digging and back.
-      // Boom and Bust has no quota: the colony lives on what it brings home, and the run ends at the storm.
-      if (!['two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust'].includes(level.id)) expect(level.experiment).toBeUndefined();
+      // Boom and Bust and Evolution have no quota: the colony lives on what it brings home, and the run ends at the storm.
+      if (!['two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution'].includes(level.id)) expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
@@ -1085,7 +1098,7 @@ describe('lessons', () => {
     }
   }, 300_000);
 
-  // A claim about the run itself (All Hands) is held to the same bar on new dice, and the first run players see never
+  // A claim about the run itself (All Hands, Evolution) is held to the same bar on new dice, and the first run players see never
   // goes against it: it shows it, or could not tell (a road that reopened too late for the turn back).
   it("each observed claim holds over many dice and on the mission's own seed", () => {
     const seeds = Array.from({ length: 40 }, (_, k) => 1000 + k * 7919);
@@ -1099,7 +1112,7 @@ describe('lessons', () => {
       expect(shown, level.id).toBeGreaterThanOrEqual(seeds.length * 0.4);
       expect(shown, level.id).toBeGreaterThan(v.filter((x) => x === 'against').length * 2);
     }
-  }, 300_000);
+  }, 600_000);
 
   it('says plainly when a run goes against the lesson', () => {
     const li = at('shifting-ground');

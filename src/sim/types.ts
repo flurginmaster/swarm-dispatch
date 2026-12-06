@@ -804,6 +804,8 @@ export interface Sim {
   fleets: Fleet[];
   /** How many times the rules were changed mid-run. */
   changes: number;
+  /** Each mid-run change to the player's rules: when, and which settings, for the charts' markers. */
+  changeLog: { t: number; keys: string[] }[];
   trace: Trace;
   grid: Grid;
   rand: () => number;

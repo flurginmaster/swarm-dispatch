@@ -112,10 +112,33 @@ statistics. Mostly from abstracts and reviews; check the originals before quotin
 - **No fitness function**: in embodied evolution (Bredeche et al. 2012, mEDEA) the environment alone decides who
   passes on. Adopted.
 
-## Still to do (phase 6)
+## The mission (phase 6)
 
-- The mission: its map, the brief, the player's settings (mutation, when the near ore fades) and the lesson check on
-  the mission's own seed and over new dice.
-- The charts: the colony's make-up by type over time, and ore per hauler-minute by type, in the report and live under
-  the map.
-- Colours for the four types on the map, and a fast-forward that skips drawing.
+**Evolution** (`src/sim/levels.ts`; rank 4 like Boom and Bust, as rank 5 is for agents that switch task or meet a
+rival) is the study's map: two near deposits that fade, six thin far ones, 40 haulers of the four types and 2 scouts
+on radio, 25 minutes. The player sets the mutation rate and when, and how fast, the near ore fades (or never), in the
+colony panel, which also shows how many haulers of each type are alive. The growth rules are fixed.
+
+**On the map**, each hauler is drawn in its type's color and size: light ones small and pale, heavy ones large and
+dark blue (`--type-0` to `--type-3`, one blue ramp validated as an ordinal scale on the panel and the map ground).
+
+**The lesson** is checked on the run itself (`turnedLight` in `src/sim/lessons.ts`): shown when the colony's mean type
+reached at least 1.8 while the near ore lasted, and fell at least 0.75 from there by the last minute. It also says
+when light haulers first brought home more ore each than heavy ones, two minutes running. Over 40 new seeds: 40
+shown, 0 against, 0 even; the own seed shows it (2.4 by 2:59, light ahead from 7:00, 0.4 at the end). The debrief
+suggests what to try: no mutation, a later fade, or none.
+
+**Charts**, in the run report and live under the map (`TypeMix` and `TypeYield` in `src/components/Dynamics.tsx`):
+the colony's make-up by type over time, and ore each light and each heavy hauler brought home a minute, with the
+fade shaded. The live strip (`src/components/LiveStrip.tsx`) shows them as the run goes, thinned to about 300
+points, and can be hidden; on All Hands it shows hauling against digging. Every timeline marks where the player
+changed the rules mid-run (`Sim.changeLog`).
+
+**What-if replays** change Evolution's own settings (no mutation, double the mutation, near ore that never fades, a
+later fade, a quicker one) and measure the colony's mean type over the last minute (`endType` in
+`src/sim/report.ts`), with ore home alongside. On the own seed: your rules 0.42; no mutation 1.00; mutation 20% 0.51;
+never fades 2.86; fades from 9:00 1.27; fading takes 3:00 0.38. Growth rows appear only where the mission lets the
+player change growth: on Evolution they once replayed the run unchanged, because the fixed rules are laid back on top
+of every replay. A test now checks every what-if row, on every mission, changes the rules a replay runs on.
+
+**Still to do:** a fast-forward that skips drawing; live charts for the other missions.

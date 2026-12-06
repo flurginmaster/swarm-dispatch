@@ -230,6 +230,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     seed,
     fleets,
     changes: 0,
+    changeLog: [],
     trace: {
       delivered: [0], moments: [], deposits: [], activity: { search: 0, lead: 0, ore: 0, wait: 0 },
       moved: 0, fresh: 0, cleared: 0, newPiles: 0, digging: { search: 0, dig: 0, carry: 0, wait: 0 },
@@ -492,7 +493,10 @@ export function applyConfig(s: Sim, patch: Partial<Config>, fleet = 0) {
   for (const g of rivals) g.cfg = { ...follow(s.level, s.level.fleets![g.id - 1], f.cfg), decay: f.cfg.decay };
   syncFleet(s);
   if (s.tick === 0) for (const g of [f, ...rivals]) g.startCfg = settingsOf(g.cfg);
-  else s.changes++;
+  else {
+    s.changes++;
+    if (fleet === 0) s.changeLog.push({ t: s.tick, keys: Object.keys(patch) });
+  }
 }
 
 const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'planted', digger: 'forage', guard: 'seek' };
@@ -3349,7 +3353,7 @@ function lifeAndDeath(s: Sim, f: Fleet) {
  * multiple of a hauler's. Only haulers show their type: scouts carry one and pass it on unchanged. `recent` is how
  * much of the latest ore home a newborn's parent is drawn from.
  */
-export const GENE = { types: 4, light: { cap: 1, pace: 0.8 }, heavy: { cap: 4, pace: 1.4 }, recent: 40 };
+export const GENE = { types: 4, light: { cap: 1, pace: 0.8 }, heavy: { cap: 4, pace: 1.4 }, recent: 40, names: ['light', 'lean', 'sturdy', 'heavy'] };
 
 /** Sets a hauler's pace and capacity from its type (GENE). */
 function expressGene(a: Agent) {
@@ -3737,6 +3741,30 @@ function fleetObservations(s: Sim): string[] {
   return out;
 }
 
+/** What a colony that evolves suggests trying next (Evolution), from how its make-up moved. */
+function evolutionObservations(s: Sim): string[] {
+  const e = player(s).cfg.evolve!;
+  const tr = s.trace.growth;
+  const out: string[] = [];
+  const clockAt = (k: number) => {
+    const v = Math.round((k * TRACE_EVERY) / TPS);
+    return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
+  };
+  // When a type was first gone from the colony's haulers, if it was.
+  const gone = (i: number) => tr.findIndex((g) => g.genes && g.genes.reduce((a, b) => a + b, 0) > 0 && !g.genes[i]);
+  if (!e.fade) out.push("The near ore never faded, so heavy haulers kept their edge all run. Set it to fade and watch the colony's make-up turn.");
+  else if (s.tick < (e.fade + e.fadeFor + 300) * TPS)
+    out.push('The near ore had only begun to fade when the run ended. Start the fade earlier, or make it quicker, to give the colony time to turn.');
+  const light = gone(0);
+  if (light >= 0 && !e.mutation)
+    out.push(`With no mutation, the light type was gone by ${clockAt(light)} and could never come back. Try a little mutation, and see whether the colony can turn once the near ore runs short.`);
+  else if (light >= 0)
+    out.push(`The light type was gone for a while from ${clockAt(light)}, and mutation brought it back. With less mutation, how long does the colony take to turn?`);
+  if (e.fade && e.mutation) out.push('Try no mutation, or a later fade. Does the colony still turn, and how quickly?');
+  out.push("Watch the two charts together: the colony's make-up turns after the light and heavy lines cross, not before. Nobody decides it: newborns simply take after whoever brought ore home lately.");
+  return out;
+}
+
 /** What a growing colony's run suggests trying next (Boom and Bust), from the shape it took. */
 function growthObservations(s: Sim): string[] {
   const g = player(s).cfg.growth;
@@ -3769,6 +3797,7 @@ function growthObservations(s: Sim): string[] {
 
 /** What an experiment run suggests trying next. Not hints toward a win: there is none. */
 function observations(s: Sim): string[] {
+  if (player(s).cfg.evolve && s.fleets.length === 1) return evolutionObservations(s);
   if (s.level.growth && s.fleets.length === 1) return growthObservations(s);
   if (s.fleets.length > 1) return fleetObservations(s);
   if (s.level.switching) return switchObservations(s);
