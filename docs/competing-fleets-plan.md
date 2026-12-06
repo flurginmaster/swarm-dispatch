@@ -1,6 +1,11 @@
 # Plan: competing fleets, then an evolving swarm
 
-**Status:** phases 1 to 3 are built: fleets as objects, with every mission playing out exactly as before (the fingerprint test); a first two-fleet mission with per-fleet settings and a shared view; and Contested Ground's rival rebuilt as a fleet of its own. On 30 November the plan was trimmed: the tournament study and the competition missions (section 3) are dropped, growth (section 4) becomes the first part of Evolution, and eavesdropping (section 2.5) waits until Evolution wants deception. See the phase table (section 6) and the decisions (section 8). On 5 December Evolution's design was settled (see [evolution.md](evolution.md)), and genomes and inheritance (phase 5 below) were built. It covers four requests:
+**Status:** phases 1 to 6 are built, and phase 7, Co-evolution, is next (see [next-phases.md](next-phases.md)).
+- **Phases 1 to 3:** fleets as objects, with every mission playing out exactly as before (the fingerprint test); a first two-fleet mission with per-fleet settings and a shared view; and Contested Ground's rival rebuilt as a fleet of its own.
+- **Trimmed on 30 November:** the tournament study and the competition missions (section 3) are dropped, growth (section 4) becomes the first part of Evolution, and eavesdropping (section 2.5) waits until Evolution wants deception.
+- **Since:** growth (phase 4) and Boom and Bust (4b), then hauler types and inheritance (5) and the Evolution mission (6), whose design is in [evolution.md](evolution.md).
+
+See the phase table (section 6), what each phase did (the sections at the end) and the decisions (section 8). The plan covers four requests:
 
 - a view of the map that lifts as *any* fleet discovers ground;
 - options that are set per fleet;
@@ -149,6 +154,15 @@ This is the bridge to evolution: once agents are born, they can inherit.
 
 ## 5. The final mission type: an evolving swarm
 
+> **Settled on 5 December** ([evolution.md](evolution.md)). This section is the design as first sketched, kept for its ideas.
+> What was built differs:
+> - **The trait:** one trait, a speed-against-capacity trade-off, in four hauler types. Not a genome of many dispositions.
+> - **The pressure:** near ore whose regrowth fades.
+> - **No rival:** one fleet only.
+> - **The player sets** mutation and the fade, not the starting population.
+>
+> A rival as the pressure is phase 7, Co-evolution ([next-phases.md](next-phases.md)).
+
 Built on fleets with growth. Each **agent carries a genome**: the dispositions that today are set per fleet or drawn once per agent (`VARY`). For example:
 
 - the chance a newborn becomes a scout;
@@ -179,12 +193,14 @@ Built on fleets with growth. Each **agent carries a genome**: the dispositions t
 | 1. Fleets, no behaviour change (done) | `Fleet`, `cfg(s)`, per-fleet trails/radio/board/dice, fingerprint test | Every mission's fingerprint matches exactly; tests and lesson checks unchanged |
 | 2. Shared view and fleet UI (done) | Union view and view control, fleet colours, fleet tabs, per-fleet saved settings with migration, two-fleet HUD | A two-fleet test map is playable with different comm per fleet; old saved settings load as Fleet A |
 | 3. Contested Ground on fleets (done) | Rival as a fleet; `prior`, `aggression`, raider role; `actRival` retired | Its study and lesson check rerun and the doc updated; the claim still holds |
-| 4. Growth | `Level.growth` (births from ore, a working life per agent, a cap), resurfacing ore on a growth test map, population chart and HUD counter; tests | Tests cover births, deaths and the cap; every existing fingerprint matches exactly with growth off; a study shows a population that neither explodes nor dies out over many seeds |
-| 5. Genomes and inheritance | Dispositions moved onto each agent, filled from the fleet's settings; a newborn inherits from an agent whose ore paid for it, with mutation at a rate the player sets; ontology and world-models rows (inheritance: a third channel, parent to offspring) | Every existing fingerprint matches exactly; tests cover inheritance and mutation |
-| 6. Evolution | Trait charts, fast-forward that skips drawing, the Evolution mission with a pressure that can come and go | A study shows a trait shifting under a pressure and back without it, over many seeds and on the mission's own seed |
+| 4. Growth (done, PR 27) | `Level.growth` (births from ore, a working life per agent, a cap), ore that regrows, surfaces or comes up buried, colony charts and HUD tile; agents as machines, one per cell | Tests cover births, deaths and the cap; a study shows a population that neither explodes nor dies out over many seeds |
+| 4b. Boom and Bust (done, PR 28) | The limits-to-growth mission: a colony panel, booms and busts measured (`cycles.ts`), a colony story in the report | A colony held to 40 beats one that may grow to 150, 40/0/0 over 40 seeds and on its own seed; every other fingerprint unchanged |
+| 5. Hauler types and inheritance (done, PR 36) | Four hauler types trading speed against capacity; a newborn takes the type of a hauler whose ore came home lately, with mutation; near ore whose regrowth fades; ontology and world-models rows (inheritance: a third channel, parent to offspring) | Every existing fingerprint matches exactly; tests cover types, inheritance, mutation and the fade; a study shows the colony turning heavy, then light |
+| 6. Evolution (done, PRs 37 to 39) | The Evolution mission, type colours on the map, type charts, live charts under the map on every mission, 64× and Max speeds | The colony turns heavy, then light, on 40 of 40 new seeds and on its own seed; with no fade it stays heavy |
+| 7. Co-evolution (next) | A mission where the rival's guards are the pressure and the rival evolves too; see [next-phases.md](next-phases.md), phases G and H | To be agreed with the user |
 | Dropped | Tournament study, Head to Head, Two Niches; eavesdropping (section 2.5) parked until Evolution wants deception | – |
 
-Each phase ships as its own PR through the automated pipeline. Phases 1, 2 and 4 are the bulk of the engineering. Phases 5 and 6 are mostly design and balance, driven by studies.
+Each phase ships as its own PR, merged once CI passes and the user says so. Phases 1, 2 and 4 were the bulk of the engineering; phases 4b, 5 and 6 were mostly design and balance, driven by studies, and phase 7 will be too.
 
 ## 7. Risks
 
@@ -234,3 +250,53 @@ Each phase ships as its own PR through the automated pipeline. Phases 1, 2 and 4
 - **Between any two fleets.** Shoving, jostling, raiding, warnings of rivals and keeping clear act between agents of different fleets, by each one's own `aggression` and `contest`. Raiders hunt any other fleet's loaded haulers.
 - **Checks.** Fingerprints: all 28 of Contested Ground's changed, as meant; so did Two Fleets' 4 runs with keep clear on, because keeping clear now works there too. The other 304 match exactly. Tests (85) and the build pass. `studies/rivals.study.ts` and the lesson check were rerun: the claim holds, 20 shown, 2 against, 18 even, and shown on the mission's own seed. Two studies read the player's ore as `s.delivered`, which had not existed since phase 1; they read `player(s).delivered` now.
 - **Still counted for the player's fleet only**, as before: the report's first sightings, news delay, activity shares, waiting and the debrief's `unheard`. Raids, ore lost to them and shoves are counted for the whole run (`Sim.spilled`, `raids`, `shoves`), not per fleet; with one aggressor that is the same thing. Phase 5 may want them on `Fleet`.
+
+## Phase 4: what was done
+
+PR 27, 2 December. Design and studies in [growth.md](growth.md).
+
+- **Growth** (`Level.growth`), off unless a mission sets it:
+  - births from the store, with deaths of age and of hunger, upkeep and a cap;
+  - a newborn is the type furthest below its share of the crew mix, and knows only its base and the survey.
+- **Ore that lasts:**
+  - it regrows in place, slower to work when thin, with optional seepage;
+  - or it surfaces on open ground;
+  - or it comes up buried under rubble for diggers to uncover.
+- **Agents as machines:** two agents never share a cell, on the base and deposits too.
+  - Priority keeps one exception: a loaded hauler gets past an empty agent.
+  - A test checks every mission tick by tick.
+- **Checks:** every mission was rechecked over 40 seeds and its own seed, and the fingerprint was rewritten on purpose, since play changed.
+
+## Phase 4b: what was done
+
+PR 28, 3 December. Boom and Bust, a mission on the limits to growth. Design in [growth.md](growth.md).
+
+- **The player sets** how the colony grows, not how it shares news: most agents, birth cost, upkeep, working life and regrowth.
+- **Booms and busts are measured** (`src/sim/cycles.ts`): extinct, collapse, cycles or steady. The run report tells the colony's story.
+- **The lesson holds** on the mission's own seed and 40/0/0 over 40 seeds: a colony held to 40 agents brings home more than one that may grow to 150, 1609 ore to 1363.
+- **Checks:** every other fingerprint was unchanged.
+
+## Phase 5: what was done
+
+PR 36, 6 December. Design, study and research notes in [evolution.md](evolution.md).
+
+- **Types:** on a growing colony whose fleet sets `evolve`, each agent is one of four types. On a hauler the type sets capacity and pace, from light (1 unit, 0.8×) to heavy (4 units, 1.4×).
+- **Inheritance:** ore home is credited to the type that brought it. A newborn takes the type of a hauler behind the latest 40 units, chosen in proportion, or one type either side at the mutation rate. Nobody scores fitness.
+- **The pressure:** a deposit can regrow a fixed amount a minute and fade on the colony's schedule.
+- **Ontology:** inheritance is a third channel, parent to offspring. A newborn inherits its parent's type, never what its parent knew.
+- **Checks:**
+  - every existing fingerprint matched exactly;
+  - 8 new tests;
+  - the study shows every seed turning heavy, then light, and staying heavy with no fade.
+
+## Phase 6: what was done
+
+PRs 37 to 39, 6 December.
+
+- **The Evolution mission** (rank 4, natural selection), PR 37. The player sets mutation and the fade.
+  - Haulers are drawn in their type's colour and size.
+  - The report charts the colony's make-up and the ore each light and heavy hauler brings home.
+  - The what-if rows are Evolution's own.
+- **The lesson holds** on 40 of 40 new seeds and on its own seed. A test checks that every what-if row, on every mission, changes the rules it replays.
+- **Live charts under the map on every mission**, PR 38. Each mission shows the report chart that carries its lesson, as the run goes. Contested Ground and Two Fleets get a new chart: each fleet's ore over time.
+- **64× and Max speeds**, PR 39. A frame budget replaces the 12-step limit, and Max redraws the map about ten times a second. A run comes out the same at any speed.
