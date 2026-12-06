@@ -804,7 +804,9 @@ function sendMap(s: Sim, a: Agent) {
       cells = whole;
     }
     let learned = false;
-    for (const i of cells) if (setCell(s, b.mind, i, m.knownRock[i], m.knownAt[i], hopOf(a, i))) learned = true;
+    const heard = b.mind.knownAt;
+    // News is never their own eyes, so it changes nothing where the listener already has word as new (setCell).
+    for (const i of cells) if (m.knownAt[i] > heard[i] && setCell(s, b.mind, i, m.knownRock[i], m.knownAt[i], hopOf(a, i))) learned = true;
     if (learned) reached++;
   }
   m.met = near;
@@ -821,7 +823,8 @@ function tellMind(s: Sim, a: Agent, cells: Iterable<number>) {
   for (const b of s.agents) {
     if (b === a || b.fleet !== a.fleet || !b.mind || (b.x - a.x) ** 2 + (b.y - a.y) ** 2 > r2) continue;
     let learned = false;
-    for (const i of updates) if (setCell(s, b.mind, i, m.knownRock[i], m.knownAt[i], hopOf(a, i))) learned = true;
+    const heard = b.mind.knownAt;
+    for (const i of updates) if (m.knownAt[i] > heard[i] && setCell(s, b.mind, i, m.knownRock[i], m.knownAt[i], hopOf(a, i))) learned = true;
     if (learned) reached++;
   }
   if (reached) fleetOf(s, a).pings.push({ x: a.x, y: a.y, t: s.tick, r: reach(s, a) });
