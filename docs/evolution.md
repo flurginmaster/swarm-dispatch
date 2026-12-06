@@ -141,4 +141,6 @@ never fades 2.86; fades from 9:00 1.27; fading takes 3:00 0.38. Growth rows appe
 player change growth: on Evolution they once replayed the run unchanged, because the fixed rules are laid back on top
 of every replay. A test now checks every what-if row, on every mission, changes the rules a replay runs on.
 
-**Still to do:** a fast-forward that skips drawing; live charts for the other missions.
+**Still to do:** a fast-forward that skips drawing.
+
+Every mission now has a live strip under the map, showing the run report chart that carries its lesson: the colony's make-up (Evolution), hauling and digging (All Hands), the canyon's rubble (Shifting Ground), the colony and its ore (Boom and Bust), each fleet's ore (Contested Ground, Two Fleets), and otherwise where the haulers' time goes.

@@ -5,11 +5,10 @@ import {
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
   changedSettings, cycles, fleetLetter, judge, lessonFor, observeText, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
-import type { Activity, DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
+import type { DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
-import { ActivityTimeline, FlowChart, GrowthChart, PhasePlot, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, HAULER_KEYS, PhasePlot, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
 
-const HAULER_KEYS: Activity[] = ['search', 'lead', 'ore', 'wait'];
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
 
 interface Props {
@@ -542,7 +541,6 @@ function RoadStrip({ sim, x }: { sim: Sim; x: (t: number) => number }) {
 
 // ---------------------------------------------------------------- hauler time
 
-const ACTIVITY_SLOT: Record<Activity, string> = { search: 's1', lead: 's2', ore: 's3', wait: 's4' };
 const DIG_SLOT: Record<DigActivity, string> = { search: 's1', dig: 's2', carry: 's3', wait: 's4' };
 
 function ActivityBar({ sim }: { sim: Sim }) {
