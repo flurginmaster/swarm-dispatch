@@ -317,7 +317,7 @@ export const LEVELS: Level[] = [
       },
     },
     goal: 'An experiment, with no quota. Rockfalls close the only road to the ore twice. Every worker hauls ore and can also dig: watch how the crew turns to digging, and back.',
-    brief: 'Nobody assigns jobs, and digging is a last resort. A worker that finds itself cut off grows an urge to dig, the longer the stronger; once it passes that worker\'s own threshold it digs, and once a way opens it hauls again. Each knows only what it has seen, or heard on the radio from those near it. A big rockfall closes the road inside the first minute, and another about five minutes in. Smaller falls come down between, each leaving a way through. Where and when they fall is different every run.',
+    brief: 'Nobody assigns jobs, and digging is a last resort. A worker that finds itself cut off grows an urge to dig, the longer the stronger; once it passes that worker\'s own threshold it digs, and once a way opens it hauls again. Each knows only what it has seen, or heard on the radio from those near it. A big rockfall closes the road inside the first minute, and another about five minutes in. Smaller falls come down between, each leaving a way through. Where and when they fall changes only when you ask for new rockfalls; Reset map and Try again keep them, so you can compare.',
     // No quota: how much ore comes home only stands for how quickly the crew turns to digging and back.
     quota: 0,
     experiment: {

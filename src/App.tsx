@@ -125,9 +125,14 @@ export default function App() {
                 Run report
               </button>
             )}
-            <button type="button" className="btn" onClick={g.reset}>
+            <button type="button" className="btn" onClick={g.reset} title="Start this run again from the beginning, on the same map and dice">
               Reset map
             </button>
+            {g.newMapLabel && (
+              <button type="button" className="btn" onClick={g.newMap} title="Start again with new dice: Reset map and Try again keep the ones you have">
+                {g.newMapLabel}
+              </button>
+            )}
             <button
               type="button" className="btn" onClick={g.resetSettings} disabled={atDefaults(sim)}
               title="Put every rule back to this mission's defaults. Otherwise your rules carry over between runs."

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LEVELS, applyConfig, createSim, fleetDefaults, levelSeed, runToEnd, settingsOf, starsFor, step, withDefaults } from '../sim';
+import { LEVELS, applyConfig, createSim, fleetDefaults, runToEnd, settingsOf, starsFor, step, withDefaults } from '../sim';
 import type { Config, Level, Settings, Sim } from '../sim';
 import { runFrame } from './frame';
 import type { Speed } from './frame';
+import { freshSeed, newSeedLabel, seedForNext } from './seeds';
 import { loadFleetSettings, loadSettings, loadStars, saveFleetSettings, saveSettings, saveStars } from './storage';
 
 export type { Speed } from './frame';
@@ -32,18 +33,12 @@ function buildSim(levelIndex: number, seed: number, saved: Saved): Sim {
   return createSim(level, configsFor(level, saved), seed);
 }
 
-/** Random maps, and maps where the ground falls in, are different every run; the rest keep their own seed. */
-const everyRunNew = (levelIndex: number) => {
-  const l = LEVELS[levelIndex];
-  return !!(l.random || l.faults || l.rockfalls);
-};
-const seedFor = (levelIndex: number) => (everyRunNew(levelIndex) ? (Math.random() * 1e9) | 0 : levelSeed(levelIndex));
 
 export function useGame() {
   const settingsRef = useRef<Saved | null>(null);
   settingsRef.current ??= { a: loadSettings(), others: loadFleetSettings() };
   const simRef = useRef<Sim | null>(null);
-  if (simRef.current === null) simRef.current = buildSim(0, seedFor(0), settingsRef.current);
+  if (simRef.current === null) simRef.current = buildSim(0, freshSeed(0), settingsRef.current);
 
   const [levelIndex, setLevelIndex] = useState(0);
   const [running, setRunning] = useState(false);
@@ -121,9 +116,13 @@ export function useGame() {
     };
   }, [finish, refresh]);
 
-  const loadLevel = useCallback(
-    (i: number, freshSeed = true) => {
-      const seed = freshSeed || everyRunNew(i) ? seedFor(i) : levelSeed(i);
+  /**
+   * Builds a fresh run of mission i. Opening a mission, or asking for a new map, deals afresh; everything else
+   * (Reset map, Try again, starting again after a run) keeps the seed, so the map and its falls stay the same.
+   */
+  const startRun = useCallback(
+    (i: number, how: 'open' | 'new' | 'again') => {
+      const seed = seedForNext(how, i, simRef.current!.seed);
       simRef.current = buildSim(i, seed, settingsRef.current!);
       setLevelIndex(i);
       setRunning(false);
@@ -136,21 +135,24 @@ export function useGame() {
     [refresh],
   );
 
-  const reset = useCallback(() => loadLevel(levelIndex, false), [loadLevel, levelIndex]);
+  const loadLevel = useCallback((i: number) => startRun(i, 'open'), [startRun]);
+  const reset = useCallback(() => startRun(levelIndex, 'again'), [startRun, levelIndex]);
+  /** A new map, or new falls, on the missions that deal them. */
+  const newMap = useCallback(() => startRun(levelIndex, 'new'), [startRun, levelIndex]);
 
   const toggleRun = useCallback(() => {
     if (simRef.current!.over) {
-      loadLevel(levelIndex, false);
+      startRun(levelIndex, 'again');
       setRunning(true);
       return;
     }
     setRunning((r) => !r);
-  }, [levelIndex, loadLevel]);
+  }, [levelIndex, startRun]);
 
   const retry = useCallback(() => {
-    loadLevel(levelIndex, false);
+    startRun(levelIndex, 'again');
     setRunning(true);
-  }, [levelIndex, loadLevel]);
+  }, [levelIndex, startRun]);
 
   // Every change is remembered for this mission, fleet by fleet, so Try again and mission switches keep it.
   const remember = useCallback((s: Sim, reset = false) => {
@@ -213,6 +215,8 @@ export function useGame() {
     debriefOpen,
     stars,
     loadLevel,
+    newMap,
+    newMapLabel: newSeedLabel(levelIndex),
     reset,
     toggleRun,
     retry,
