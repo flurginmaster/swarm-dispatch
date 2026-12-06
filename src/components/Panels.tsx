@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { DIG, FILLER, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision, cfgOf, rivalFleet } from '../sim';
-import type { Agent, Board, Comm, Config, Contest, DropRule, Growth, Level, Policy, Report, RivalStance, Role, Settings, Sim } from '../sim';
+import { DIG, FILLER, GENE, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision, cfgOf, rivalFleet } from '../sim';
+import type { Agent, Board, Comm, Config, Contest, DropRule, Evolve, Growth, Level, Policy, Report, RivalStance, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
 const DROP_NOTE: Record<DropRule, string> = {
@@ -689,6 +689,44 @@ const GROWTH_KNOBS: GrowthKnob[] = [
   },
 ];
 
+/** What the player sets on a colony that evolves: how often a newborn differs from its parent, and when the near ore fades. */
+const EVOLVE_KNOBS: { key: keyof Evolve; label: string; min: number; max: number; step: number; show: (v: number) => string; note: (e: Evolve) => string }[] = [
+  {
+    key: 'mutation', label: 'Mutation', min: 0, max: 0.3, step: 0.01, show: (v) => `${Math.round(v * 100)}%`,
+    note: (e) => `The chance a newborn is one type lighter or heavier than the hauler it takes after.${e.mutation === 0 ? ' At 0, a type that dies out never comes back.' : ''}`,
+  },
+  {
+    key: 'fade', label: 'Near ore fades from', min: 0, max: 900, step: 30, show: (v) => (v ? clockOf(v) : 'never'),
+    note: (e) => (e.fade ? `A setting of the world. From ${clockOf(e.fade)} the ore near base grows back more and more slowly.` : 'A setting of the world. The ore near base keeps growing back as fast as ever.'),
+  },
+  {
+    key: 'fadeFor', label: 'Fading takes', min: 60, max: 900, step: 30, show: (v) => clockOf(v),
+    note: () => 'How long the near ore takes, once it starts, to slow to a fortieth of what it was.',
+  },
+];
+/** How many haulers of each type the colony has now, as a bar from light to heavy with counts. */
+function EvolveCounts({ sim, fleet }: { sim: Sim; fleet: number }) {
+  const n = new Array(GENE.types).fill(0);
+  for (const a of sim.agents) if (a.fleet === fleet && a.role === 'hauler' && a.gene !== null) n[a.gene]++;
+  const total = n.reduce((a, b) => a + b, 0) || 1;
+  return (
+    <div className="type-counts" aria-label="Haulers by type">
+      <div className="type-bar" aria-hidden="true">
+        {n.map((k, i) => (k ? <i key={i} className={`t${i}`} style={{ flexGrow: k / total }} /> : null))}
+      </div>
+      <ul className="legend-row">
+        {n.map((k, i) => (
+          <li key={i}>
+            <i className={`t${i}`} /> {GENE.names[i]} {k}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const clockOf = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+
 /** The colony's birth and death rules, and how fast ore comes back, on missions where the colony grows. */
 export function GrowthPanel({ sim, fleet = 0, configure }: ConfigProps) {
   const c = sim.fleets[fleet].cfg;
@@ -706,7 +744,22 @@ export function GrowthPanel({ sim, fleet = 0, configure }: ConfigProps) {
         {alive} agents, {Math.floor(sim.fleets[fleet].store)} ore in store. {plan.scout ?? 0} in every {crew} built are scouts, the rest
         haulers. No agent knows any of this: births, upkeep and wear are flows of the world, not anything an agent decides.
       </div>
-      {GROWTH_KNOBS.map((k) => (
+      {c.evolve && <EvolveCounts sim={sim} fleet={fleet} />}
+      {c.evolve
+        ? EVOLVE_KNOBS.map((k) => (
+            <div className="ctl" key={k.key}>
+              <div className="row">
+                <label htmlFor={`evolve-${k.key}`}>{k.label}</label>
+                <b>{k.show(c.evolve![k.key])}</b>
+              </div>
+              <input
+                type="range" id={`evolve-${k.key}`} min={k.min} max={k.max} step={k.step} value={c.evolve![k.key]}
+                onChange={(e) => configure({ evolve: { ...c.evolve!, [k.key]: Number(e.target.value) } })}
+              />
+              <div className="note">{k.note(c.evolve!)}</div>
+            </div>
+          ))
+        : GROWTH_KNOBS.map((k) => (
         <div className="ctl" key={k.key}>
           <div className="row">
             <label htmlFor={`growth-${k.key}`}>{k.label}</label>

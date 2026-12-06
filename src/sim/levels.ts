@@ -545,6 +545,56 @@ export const LEVELS: Level[] = [
       for (const [x, y] of [[16, 20], [28, 8], [30, 32], [42, 26], [52, 14], [60, 30]]) g.dep(x, y, 1, 60);
     },
   },
+  {
+    id: 'evolution',
+    name: 'Evolution',
+    concept: 'Natural selection',
+    complexity: {
+      rank: 4,
+      profile: {
+        environment: { level: 3, note: 'The ore near base grows back more and more slowly; thin ore far away grows back steadily.' },
+        agents: { level: 3, note: 'Four types of hauler, from light and quick to heavy and slow. Each newborn takes after a hauler whose ore came home lately.' },
+        purpose: { level: 3, note: 'No quota: the colony lives on what it brings home.' },
+        connectivity: { level: 2, note: 'Radio between neighbours. No agent knows its own type, or how its type is doing.' },
+        time: { level: 3, note: 'Twenty-five minutes: a generation is about a minute and a half.' },
+      },
+    },
+    goal: 'An experiment, with no quota. Haulers come in four types, from light and quick to heavy and slow, and each newborn takes after a hauler whose ore came home lately. Run it until the storm and watch what the colony becomes.',
+    brief: 'Ore near base grows back fast; more lies far away, in thin deposits. A heavy hauler carries four times what a light one does, but moves slower. Whenever a hauler wears out, a new one is built, the type of a hauler whose ore came home lately, and now and then one type lighter or heavier. A few minutes in, the near ore starts to grow back more and more slowly. No agent knows its own type, or which type is doing well: each one only hauls.',
+    quota: 0,
+    time: 1500,
+    budget: 42,
+    size: 'medium',
+    roles: ['scout', 'hauler'],
+    growth: true,
+    growthOnly: true,
+    // The near ore keeps this share of its regrowth once it has faded: 6 a minute of 250.
+    ore: { rule: 'regrow', fadeTo: 0.024 },
+    experiment: {
+      question: 'What happens to a colony\'s make-up when the ore it was built for runs short?',
+      look: [
+        'The haulers on the map: heavy ones are large and dark blue, light ones small and pale. Which way does the colony turn, and when?',
+        'Ore per hauler-minute by type, in the run report: when do light haulers start to bring home more than heavy ones, and what does the colony do after that?',
+        'Set the near ore never to fade, or set no mutation. Does the colony still change?',
+      ],
+    },
+    fixed: {
+      comm: 'radio', crew: { scout: 2 }, range: 10, hops: 1, memory: 60, curiosity: 0.1, policy: 1,
+      growth: { cost: 1, upkeep: 0, life: 90, cap: 42, start: 0, regrow: 0 },
+    },
+    defaults: {
+      comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 10, hops: 1, spacing: 10, pileLimit: 40,
+      collapse: 0, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive',
+      contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread',
+      growth: { cost: 1, upkeep: 0, life: 90, cap: 42, start: 0, regrow: 0 },
+      evolve: { mutation: 0.1, fade: 180, fadeFor: 360 },
+    },
+    build(g) {
+      g.setBase(5, 21);
+      for (const [x, y] of [[13, 16], [13, 26]]) g.dep(x, y, 1, 200, { per: 250, fades: true });
+      for (const [x, y] of [[50, 6], [56, 14], [60, 21], [56, 28], [50, 36], [62, 34]]) g.dep(x, y, 0, 12, { per: 4 });
+    },
+  },
 ];
 
 /**

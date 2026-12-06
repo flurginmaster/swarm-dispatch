@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
+  GENE,
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
   changedSettings, cycles, fleetLetter, judge, lessonFor, observeText, replay, routeOpen, runWith, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
 import type { Activity, DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, starString } from '../game/format';
-import { ActivityTimeline, FlowChart, GrowthChart, PhasePlot, RoleTimeline } from './Dynamics';
+import { ActivityTimeline, FlowChart, GrowthChart, PhasePlot, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
 
 const HAULER_KEYS: Activity[] = ['search', 'lead', 'ore', 'wait'];
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
@@ -112,6 +113,19 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
         </section>
 
         <Lesson sim={sim} />
+
+        {sim.fleets[0].cfg.evolve && (
+          <>
+            <section>
+              <h3>The colony's make-up, over time</h3>
+              <TypeMix sim={sim} />
+            </section>
+            <section>
+              <h3>Ore each hauler brought home, light against heavy</h3>
+              <TypeYield sim={sim} />
+            </section>
+          </>
+        )}
 
         {sim.level.growth && (
           <>
@@ -664,14 +678,20 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   const exp = multi || !!sim.level.experiment;
   // A growing colony's experiment has no road: there the measure is ore home, as a share of the most any replay brought.
   const byOre = !multi && !!sim.level.experiment && !sim.level.route;
+  // A colony that evolves: the measure is its make-up at the end, its mean hauler type from light to heavy.
+  const byType = !!sim.fleets[0].cfg.evolve;
+  const heaviest = GENE.types - 1;
+  const typeWord = (v: number) => (v < 0.75 ? 'mostly light' : v < 1.5 ? 'mixed, lighter' : v < 2.25 ? 'mixed, heavier' : 'mostly heavy');
   const oreTop = Math.max(1, ...rows.flatMap((r) => [r.here?.delivered ?? 0, ...r.more.map((m) => m.delivered)]));
-  const measure = (r: Replay) => (multi ? r.share : byOre ? r.delivered / oreTop : r.open);
+  const measure = (r: Replay) => (multi ? r.share : byType ? (r.endType || 0) / heaviest : byOre ? r.delivered / oreTop : r.open);
   const rank = exp ? (r: Row) => (r.here ? measure(r.here) : -1) : score;
   // Rows keep their place while replays come in, then sort best first once every bar is known.
-  const sorted = rows.every((r) => r.here) ? [rows[0], ...rows.slice(1).sort((a, b) => rank(b) - rank(a))] : rows;
+  const sorted = rows.every((r) => r.here) && !byType ? [rows[0], ...rows.slice(1).sort((a, b) => rank(b) - rank(a))] : rows;
   const random = sim.level.random;
   const avg = (rs: Replay[]) =>
-    byOre ? `${Math.round(rs.reduce((n, r) => n + r.delivered, 0) / (rs.length || 1))} ore` : pct(rs.reduce((n, r) => n + measure(r), 0) / (rs.length || 1));
+    byType
+      ? `mean type ${(rs.reduce((n, r) => n + (r.endType || 0), 0) / (rs.length || 1)).toFixed(1)}`
+      : byOre ? `${Math.round(rs.reduce((n, r) => n + r.delivered, 0) / (rs.length || 1))} ore` : pct(rs.reduce((n, r) => n + measure(r), 0) / (rs.length || 1));
   const word = multi ? 'of all ore' : 'open';
   return (
     <div className="whatif">
@@ -687,9 +707,9 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
       <div className="wi-rows" role="table" aria-label="What-if replays">
         <div className="wi-row wi-headrow" role="row">
           <span role="columnheader">Change</span>
-          <span role="columnheader">{multi ? 'Share of all ore, this map and dice' : exp && !byOre ? 'Short way open, this map and dice' : 'Ore home, this map and dice'}</span>
+          <span role="columnheader">{byType ? `Mean type at the end (0 light, ${heaviest} heavy), this map and dice` : multi ? 'Share of all ore, this map and dice' : exp && !byOre ? 'Short way open, this map and dice' : 'Ore home, this map and dice'}</span>
           <span role="columnheader">Result</span>
-          <span role="columnheader">{multi ? `Share, ${seeds.length} more runs` : byOre ? `Ore home, ${seeds.length} more runs` : exp ? `Open, ${seeds.length} more runs` : `Wins, ${seeds.length} more runs`}</span>
+          <span role="columnheader">{byType ? `Mean type, ${seeds.length} more runs` : multi ? `Share, ${seeds.length} more runs` : byOre ? `Ore home, ${seeds.length} more runs` : exp ? `Open, ${seeds.length} more runs` : `Wins, ${seeds.length} more runs`}</span>
         </div>
         {sorted.map((row) => (
           <div key={row.v.label} className={`wi-row${row.mine ? ' mine' : ''}`} role="row">
@@ -708,7 +728,9 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
             <span role="cell">
               {!row.here
                 ? '…'
-                : byOre
+                : byType
+                  ? `${(row.here.endType || 0).toFixed(1)}, ${typeWord(row.here.endType || 0)}; ${row.here.delivered} ore`
+                  : byOre
                   ? `${row.here.delivered} ore`
                   : exp
                   ? `${pct(measure(row.here))} ${word}, ${row.here.delivered} ore`

@@ -24,6 +24,8 @@ export interface Palette {
   bg: string;
   /** Fleets after the first (B, C...): the outline on their agents, their base, trails and radio rings. */
   fleetB: string;
+  /** A colony that evolves: its hauler types, light to heavy. */
+  types: string[];
 }
 
 /** Read the canvas palette from the CSS custom properties, so the page and the map share one set of tokens. */
@@ -34,6 +36,7 @@ export function readPalette(el: Element): Palette {
     ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), guard: v('--danger'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'), fleetB: v('--fleet-b'),
+    types: [0, 1, 2, 3].map((k) => v(`--type-${k}`)),
   };
 }
 
@@ -105,8 +108,9 @@ function rgb(hex: string): [number, number, number] {
   return out;
 }
 
-const agentColor = (a: Agent, P: Palette) =>
-  a.carry ? P.ore : a.role !== 'hauler' ? P[a.role] : a.lead ? P.lead : P.hauler;
+/** A hauler's own color: its type's, on a colony that evolves, else the hauler color (or the lead color, heading out on news). */
+const haulerColor = (a: Agent, P: Palette) => (a.gene !== null ? P.types[a.gene] : a.lead && !a.carry ? P.lead : P.hauler);
+const agentColor = (a: Agent, P: Palette) => (a.carry ? P.ore : a.role !== 'hauler' ? P[a.role] : haulerColor(a, P));
 
 /**
  * Draw one frame. Also eases each agent's render position toward its cell. `viewFleet` shows the map
@@ -390,9 +394,10 @@ export function drawMap(
         cx.fillRect(px - k / 4, py - k / 4, k / 2, k / 2);
       }
     } else {
-      cx.fillStyle = a.lead && !a.carry ? P.lead : P[a.role];
+      // A colony that evolves draws each hauler its type's color and size: light ones small, heavy ones large.
+      cx.fillStyle = a.role === 'hauler' ? haulerColor(a, P) : P[a.role];
       cx.beginPath();
-      cx.arc(px, py, c * 0.34, 0, TAU);
+      cx.arc(px, py, c * (a.role === 'hauler' && a.gene !== null ? 0.26 + 0.05 * a.gene : 0.34), 0, TAU);
       cx.fill();
       if (a.carry) {
         cx.fillStyle = P.ore;

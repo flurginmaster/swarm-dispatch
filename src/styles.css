@@ -21,6 +21,11 @@
   --s2: #d95926;
   --s3: #199e70;
   --s4: #c98500;
+  /* A colony that evolves: its four hauler types, light to heavy, one blue ramp (ordinal, validated on --panel and --ground). */
+  --type-0: #b6d5f8;
+  --type-1: #6aabf1;
+  --type-2: #257de0;
+  --type-3: #1757ac;
   --ore: #e5803c;
   --trail: #2fd6b8;
   --danger: #ff6464;
@@ -223,6 +228,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .s2 { background: var(--s2); }
 .s3 { background: var(--s3); }
 .s4 { background: var(--s4); }
+.t0 { background: var(--type-0); }
+.t1 { background: var(--type-1); }
+.t2 { background: var(--type-2); }
+.t3 { background: var(--type-3); }
+.chart .band.t0 { fill: var(--type-0); }
+.chart .band.t1 { fill: var(--type-1); }
+.chart .band.t2 { fill: var(--type-2); }
+.chart .band.t3 { fill: var(--type-3); }
+.type-counts { margin: 6px 0 10px; }
+.type-bar { display: flex; gap: 2px; height: 10px; border-radius: 4px; overflow: hidden; background: var(--line); }
+.type-bar i { display: block; min-width: 2px; }
 /* Dynamics: same-rules replays behind the ore line, the canyon as a stock and flows, activity over time. */
 .chart .ghost { fill: none; stroke: var(--mute); stroke-width: 1.5; opacity: 0.55; stroke-linejoin: round; }
 .ghost-key { background: var(--mute); opacity: 0.7; height: 2px !important; vertical-align: 3px !important; }
@@ -245,6 +261,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .road-closed { fill: var(--line); }
 .road-key { background: var(--line); }
 .chart .shut-span { fill: var(--ink); opacity: 0.22; pointer-events: none; }
+.chart .fade-span { fill: var(--ore); opacity: 0.08; pointer-events: none; }
+.chart .series.yield-light { stroke: var(--type-0); }
+.chart .series.yield-heavy { stroke: var(--type-3); }
+.chart .end-label { fill: var(--ink); }
+.chart .change-mark line { stroke: var(--scout); stroke-width: 1; opacity: 0.6; }
+.chart .change-mark path { fill: var(--scout); }
+.live-strip { margin: 10px 0; }
+.live-strip h3 { font: 600 12px/1.4 var(--font-display); color: var(--mute); margin: 8px 0 2px; text-transform: uppercase; letter-spacing: 1px; }
+.live-strip .live-toggle { font-size: 12px; }
 .shut-key { background: var(--ink); opacity: 0.35; }
 .fall-key { width: 0 !important; border-left: 1px dashed var(--mute); }
 .road .legend-row { margin-top: 4px; }

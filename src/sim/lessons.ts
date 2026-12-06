@@ -216,6 +216,64 @@ function switchedAndBack(s: Sim): Observed {
   return { verdict: against ? 'against' : shut ? 'even' : 'shown', text };
 }
 
+/** A colony's mean hauler type at trace sample k, from 0 (all light) to GENE.types - 1 (all heavy); NaN with no haulers. */
+function meanType(s: Sim, k: number): number {
+  const g = s.trace.growth[k]?.genes;
+  const n = g ? g.reduce((a, b) => a + b, 0) : 0;
+  return n ? g!.reduce((a, c, i) => a + c * i, 0) / n : NaN;
+}
+
+/**
+ * Evolution: while the near ore was plentiful (until it had finished fading), did the colony turn heavy (a mean
+ * type of at least HEAVY), and by the end (the last minute), had it turned light (TURN lower than its peak, or more)?
+ * Less than half that turn goes against it; between, and a run that ends too soon after the fade, cannot tell.
+ * Also says when light haulers first brought home more ore each than heavy ones.
+ */
+const HEAVY = 1.8;
+const TURN = 0.75;
+function turnedLight(s: Sim): Observed {
+  const e = player(s).cfg.evolve;
+  const tr = s.trace.growth;
+  if (!e?.fade) return { verdict: 'even', text: ['The near ore never faded in this run, so nothing pressed the colony to change.'] };
+  const K = (sec: number) => Math.round((sec * TPS) / TRACE_EVERY);
+  const last = tr.length - 1;
+  const done = K(e.fade + e.fadeFor);
+  let peak = -Infinity, peakK = 0;
+  for (let k = 0; k <= Math.min(done, last); k++) if (meanType(s, k) > peak) [peak, peakK] = [meanType(s, k), k];
+  const tail = [];
+  for (let k = Math.max(0, last - K(60)); k <= last; k++) tail.push(meanType(s, k));
+  const end = tail.reduce((a, b) => a + b, 0) / tail.length;
+  // When light haulers (the lighter half of the types) first brought home more ore each than heavy ones, in the
+  // minute ending at sample k, and again the minute after: one minute alone is often chance.
+  const lighter = (k: number) => {
+    const a = tr[k - K(60)], b = tr[k];
+    if (!a?.oreBy || !b?.oreBy || !b.genes) return false;
+    const half = b.genes.length / 2;
+    const rate = (lo: number, hi: number) => {
+      let ore = 0, n = 0;
+      for (let i = lo; i < hi; i++) [ore, n] = [ore + b.oreBy![i] - a.oreBy![i], n + b.genes![i]];
+      return n ? ore / n : 0;
+    };
+    return rate(0, half) > rate(half, b.genes.length);
+  };
+  let cross = -1;
+  for (let k = Math.max(K(e.fade), K(60)); k + K(60) <= last && cross < 0; k += K(60)) if (lighter(k) && lighter(k + K(60))) cross = k;
+  const f = (v: number) => v.toFixed(1);
+  const text = [`While the near ore was plentiful, the colony's mean type rose to ${f(peak)} by ${at(peakK * TRACE_EVERY)} (0 is all light, 3 all heavy).`];
+  text.push(`The near ore began to fade at ${at(e.fade * TPS)}${cross >= 0 ? `, and from ${at(cross * TRACE_EVERY)} light haulers brought home more ore each than heavy ones` : ''}.`);
+  if (s.tick < (e.fade + e.fadeFor + 300) * TPS) {
+    text.push(`The run ended too soon after the fade for the colony to turn: its mean type was ${f(end)} at the end.`);
+    return { verdict: 'even', text };
+  }
+  if (peak < HEAVY) {
+    text.push(`The colony never turned mostly heavy, so there was no turn back to see; its mean type was ${f(end)} at the end.`);
+    return { verdict: e.fade < 120 ? 'even' : 'against', text };
+  }
+  const drop = peak - end;
+  text.push(`By the end its mean type was ${f(end)}${drop >= TURN ? ': the colony had turned light.' : drop < TURN / 2 ? ': it had hardly turned.' : ': it had turned only partway.'}`);
+  return { verdict: drop >= TURN ? 'shown' : drop < TURN / 2 ? 'against' : 'even', text };
+}
+
 /** What an observed check found, in sentences: this run first, then the new dice. */
 export function observeText(lesson: Lesson, here: Observed, more: Observed[]): string[] {
   const out = [
@@ -336,6 +394,15 @@ export const LESSONS: Record<string, Lesson> = {
     measure: { ...ORE, tol: 30 },
     caveat:
       'How big a colony the ore can feed depends on how fast it grows back and on what each agent costs to build and to feed, so with other settings 40 can be too many or too few. A limit a little above what the ore can feed does worse than none: the colony holds there, keeping the deposits thin, and never has the windfall of a boom.',
+  },
+  evolution: {
+    concept: 'Natural selection',
+    idea:
+      'Nobody designs the colony. Each newborn takes after a hauler whose ore came home lately, so a type that brings home more is born more often. While ore is plentiful near base, heavy haulers bring home the most, and the colony turns heavy. When the near ore runs short, a heavy hauler leaves with a partial load, and only its slowness is left: light haulers, quicker to the scraps near home and to the thin ore far away, bring home more, and the colony turns light. No agent knows its own type is better or worse.',
+    claim: 'While the ore near base is plentiful the colony turns heavy, and once it runs short the colony turns light.',
+    observe: { name: 'the colony\'s mean type, from 0 (all light) to 3 (all heavy), while the near ore lasted and at the end', of: turnedLight },
+    caveat:
+      'Once ore is scarce, few haulers are born a minute, so the turn is slow, and chance moves a small colony too. A colony with no mutation can lose its light haulers before it needs them.',
   },
   'two-fleets': {
     concept: 'Competing approaches',
