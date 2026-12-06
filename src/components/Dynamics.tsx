@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { GENE, ROLES, TPS, TRACE_EVERY, clock, faultFlows } from '../sim';
-import type { Role, Sim } from '../sim';
+import { GENE, ROLES, TPS, TRACE_EVERY, clock, faultFlows, fleetLetter } from '../sim';
+import type { Activity, Fleet, Role, Sim } from '../sim';
 import { pct } from '../game/format';
 
 // Charts of how the run moved over time, rather than what it added up to. They share the ore chart's
@@ -10,6 +10,10 @@ const CW = 640;
 const PAD = { l: 34, r: 12, t: 10, b: 22 };
 /** Samples per second of run time. */
 const PER_S = TPS / TRACE_EVERY;
+
+/** What a hauler can be doing, in the order the activity charts stack it, and each one's colour slot. */
+export const HAULER_KEYS: Activity[] = ['search', 'lead', 'ore', 'wait'];
+export const ACTIVITY_SLOT: Record<Activity, string> = { search: 's1', lead: 's2', ore: 's3', wait: 's4' };
 
 const tickOf = (sim: Sim, k: number) => Math.min(k * TRACE_EVERY, sim.tick);
 
@@ -80,7 +84,7 @@ function ChangeMarks({ sim, x, h }: { sim: Sim; x: (t: number) => number; h: num
  * The fault zone as a stock with an inflow and an outflow: rubble lying in it, how fast it falls in,
  * and how fast diggers carry it out. Where the outflow runs below the inflow, rubble builds up.
  */
-export function FlowChart({ sim }: { sim: Sim }) {
+export function FlowChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
   const stock = sim.trace.faultStock;
   const n = stock.length;
   const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
@@ -88,18 +92,20 @@ export function FlowChart({ sim }: { sim: Sim }) {
   const { inflow, outflow, fellAll, outAll, meanIn, capacity, ratio, peakK, emptyShare } = faultFlows(sim);
   const last = n - 1;
 
-  const H1 = 120;
-  const H2 = 120;
+  const ks = samples(n, compact);
+  const H1 = compact ? 90 : 120;
+  const H2 = compact ? 90 : 120;
   const sTop = niceTop(Math.max(...stock));
   const fTop = niceTop(Math.max(...inflow, ...outflow));
   const y1 = (v: number) => H1 - PAD.b - (v / sTop) * (H1 - PAD.t - PAD.b);
   const y2 = (v: number) => H2 - PAD.b - (v / fTop) * (H2 - PAD.t - PAD.b);
-  const line = (vals: number[], y: (v: number) => number) => vals.map((v, k) => `${x(tickOf(sim, k)).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const line = (vals: number[], y: (v: number) => number) => ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(vals[k]).toFixed(1)}`).join(' ');
   const area = `${x(0)},${y1(0)} ${line(stock, y1)} ${x(tickOf(sim, n - 1))},${y1(0)}`;
 
   const ht = hover != null ? tickOf(sim, hover) : 0;
   return (
     <div className="chart flow">
+      {!compact && (<>
       <div className="tiles">
         <div className="tile">
           <span>Falling in, on average</span>
@@ -131,6 +137,7 @@ export function FlowChart({ sim }: { sim: Sim }) {
                     : ': well under the average collapse, so rubble builds up and the road closes for longer and longer'
               }. Across many runs, crews at 1.0 or more held the road open nine-tenths of the end of the run or better. The canyon was empty ${pct(emptyShare)} of the time; then diggers can only carry out what falls in, which is keeping up, not a limit.`}
       </p>
+      </>)}
       <svg viewBox={`0 0 ${CW} ${H1}`} role="img" aria-label={`Rubble in the canyon over time, ending at ${stock[last]} units`} onPointerMove={onMove} onPointerLeave={onLeave}>
         <Axis h={H1} x={x} minutes={minutes} yTicks={[0, sTop / 2, sTop]} y={y1} />
         <polygon className="stock-area" points={area} />
@@ -154,7 +161,7 @@ export function FlowChart({ sim }: { sim: Sim }) {
             <b>{clock(ht)}</b> · {stock[hover]} units in the canyon · falling in {Math.round(inflow[hover])}/min · carried out {Math.round(outflow[hover])}/min
           </>
         ) : (
-          <span>Hover either chart to read it. Where the green line runs below the orange one, rubble is building up.</span>
+          <span>{compact ? `Now: ${stock[last]} units in the canyon. ` : ''}Hover either chart to read it. Where the green line runs below the orange one, rubble is building up.</span>
         )}
       </div>
     </div>
@@ -168,8 +175,8 @@ export function FlowChart({ sim }: { sim: Sim }) {
  * jams that come and go, a fleet that runs out of leads.
  */
 export function ActivityTimeline<K extends string>({
-  sim, series, keys, slot, label, who, total,
-}: { sim: Sim; series: Record<K, number>[]; keys: K[]; slot: Record<K, string>; label: Record<K, string>; who: string; total?: number }) {
+  sim, series, keys, slot, label, who, total, compact,
+}: { sim: Sim; series: Record<K, number>[]; keys: K[]; slot: Record<K, string>; label: Record<K, string>; who: string; total?: number; compact?: boolean }) {
   const n = series.length;
   const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
   if (n < 2) return null;
@@ -184,12 +191,13 @@ export function ActivityTimeline<K extends string>({
     for (let j = Math.max(0, k - half); j <= Math.min(n - 1, k + half); j++, m++) sum += series[j][key];
     return sum / m;
   };
-  const vals = series.map((_, k) => keys.map((key) => smooth(k, key)));
-  const H = 140;
+  const ks = samples(n, compact);
+  const vals = ks.map((k) => keys.map((key) => smooth(k, key)));
+  const H = compact ? 110 : 140;
   const y = (v: number) => H - PAD.b - (v / count) * (H - PAD.t - PAD.b);
   const bands = keys.map((_, b) => {
-    const top = vals.map((v, k) => `${x(tickOf(sim, k)).toFixed(1)},${y(v.slice(0, b + 1).reduce((a, c) => a + c, 0)).toFixed(1)}`);
-    const bottom = vals.map((v, k) => `${x(tickOf(sim, k)).toFixed(1)},${y(v.slice(0, b).reduce((a, c) => a + c, 0)).toFixed(1)}`).reverse();
+    const top = vals.map((v, i) => `${x(tickOf(sim, ks[i])).toFixed(1)},${y(v.slice(0, b + 1).reduce((a, c) => a + c, 0)).toFixed(1)}`);
+    const bottom = vals.map((v, i) => `${x(tickOf(sim, ks[i])).toFixed(1)},${y(v.slice(0, b).reduce((a, c) => a + c, 0)).toFixed(1)}`).reverse();
     return [...top, ...bottom].join(' ');
   });
   const ht = hover != null ? tickOf(sim, hover) : 0;
@@ -203,6 +211,14 @@ export function ActivityTimeline<K extends string>({
         <ChangeMarks sim={sim} x={x} h={H} />
         {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
       </svg>
+      {/* In the report the bar below carries the legend; on its own, the chart needs one. */}
+      {compact && (
+        <ul className="legend-row">
+          {keys.map((k) => (
+            <li key={k}><i className={slot[k]} /> {label[k]}</li>
+          ))}
+        </ul>
+      )}
       <div className="chart-read" aria-live="polite">
         {hover != null ? (
           <>
@@ -211,6 +227,8 @@ export function ActivityTimeline<K extends string>({
               <span key={k}> · {series[hover][k]} {label[k]}</span>
             ))}
           </>
+        ) : compact ? (
+          <span>Now: {keys.map((k) => `${series[n - 1][k]} ${label[k]}`).join(' · ')}. Hover to read back.</span>
         ) : (
           <span>How many of the {count} {who} were doing each thing, moment by moment. Hover to read it; the bar below adds it up.</span>
         )}
@@ -224,7 +242,7 @@ export function ActivityTimeline<K extends string>({
  * each was doing within its task. Shaded where the road was shut, over the bands; a dashed line at each rockfall, marked where
  * it closed the road.
  */
-export function RoleTimeline({ sim }: { sim: Sim }) {
+export function RoleTimeline({ sim, compact }: { sim: Sim; compact?: boolean }) {
   const haul = sim.trace.haulerSeries;
   const dig = sim.trace.diggerSeries;
   const n = Math.min(haul.length, dig.length);
@@ -233,11 +251,12 @@ export function RoleTimeline({ sim }: { sim: Sim }) {
   const sum = (r: Record<string, number> | undefined) => (r ? Object.values(r).reduce((a, b) => a + b, 0) : 0);
   const rows = Array.from({ length: n }, (_, k) => ({ dig: sum(dig[k]), haul: sum(haul[k]) }));
   const count = Math.max(1, ...rows.map((r) => r.dig + r.haul));
-  const H = 150;
+  const ks = samples(n, compact);
+  const H = compact ? 110 : 150;
   const y = (v: number) => H - PAD.b - (v / count) * (H - PAD.t - PAD.b);
   const pts = (lo: (k: number) => number, hi: (k: number) => number) => {
-    const top = rows.map((_, k) => `${x(tickOf(sim, k)).toFixed(1)},${y(hi(k)).toFixed(1)}`);
-    const bottom = rows.map((_, k) => `${x(tickOf(sim, k)).toFixed(1)},${y(lo(k)).toFixed(1)}`).reverse();
+    const top = ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(hi(k)).toFixed(1)}`);
+    const bottom = ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(lo(k)).toFixed(1)}`).reverse();
     return [...top, ...bottom].join(' ');
   };
   // Stretches with the road shut, from the route samples.
@@ -286,6 +305,8 @@ export function RoleTimeline({ sim }: { sim: Sim }) {
             <b>{clock(ht)}</b>
             <span> · {rows[hover].haul} hauling · {rows[hover].dig} digging{shutAt(ht) ? ' · road shut' : ''}</span>
           </>
+        ) : compact ? (
+          <span>Now: {rows[n - 1].haul} hauling · {rows[n - 1].dig} digging{(sim.trace.route[sim.trace.route.length - 1] ?? 0) > open ? ' · road shut' : ''}. Hover to read back.</span>
         ) : (
           <span>Every worker is either hauling or digging, whatever it is doing within that task. Watch the digging rise after each fall that shuts the road, and fall away once it opens. Hover to read it.</span>
         )}
@@ -308,26 +329,27 @@ const POP_BANDS: { role: Role; cls: string }[] = [
  * A colony that grows and dies (Level.growth): how many agents of each type were alive, over the run, and
  * below it the ore that fed them, in the ground and in store. Where the colony outgrows the ore, it overshoots.
  */
-export function GrowthChart({ sim }: { sim: Sim }) {
+export function GrowthChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
   const g = sim.trace.growth;
   const n = g.length;
   const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
   if (n < 2) return null;
   const bands = POP_BANDS.filter((b) => g.some((s) => (s.pop[b.role] ?? 0) > 0));
   const total = (k: number) => bands.reduce((a, b) => a + (g[k].pop[b.role] ?? 0), 0);
-  const H1 = 150;
-  const H2 = 120;
+  const ks = samples(n, compact);
+  const H1 = compact ? 110 : 150;
+  const H2 = compact ? 90 : 120;
   const pTop = niceTop(Math.max(...g.map((_, k) => total(k))));
   const oTop = niceTop(Math.max(...g.map((s) => Math.max(s.ground + s.buried, s.store))));
   const y1 = (v: number) => H1 - PAD.b - (v / pTop) * (H1 - PAD.t - PAD.b);
   const y2 = (v: number) => H2 - PAD.b - (v / oTop) * (H2 - PAD.t - PAD.b);
   const below = (k: number, j: number) => bands.slice(0, j).reduce((a, b) => a + (g[k].pop[b.role] ?? 0), 0);
   const band = (j: number) => {
-    const top = g.map((_, k) => `${x(tickOf(sim, k)).toFixed(1)},${y1(below(k, j + 1)).toFixed(1)}`);
-    const bottom = g.map((_, k) => `${x(tickOf(sim, k)).toFixed(1)},${y1(below(k, j)).toFixed(1)}`).reverse();
+    const top = ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y1(below(k, j + 1)).toFixed(1)}`);
+    const bottom = ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y1(below(k, j)).toFixed(1)}`).reverse();
     return [...top, ...bottom].join(' ');
   };
-  const line = (v: (k: number) => number) => g.map((_, k) => `${x(tickOf(sim, k)).toFixed(1)},${y2(v(k)).toFixed(1)}`).join(' ');
+  const line = (v: (k: number) => number) => ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y2(v(k)).toFixed(1)}`).join(' ');
   const hasBuried = g.some((s) => s.buried > 0);
   const ht = hover != null ? tickOf(sim, hover) : 0;
   const h = hover != null ? g[hover] : null;
@@ -367,6 +389,11 @@ export function GrowthChart({ sim }: { sim: Sim }) {
               {hasBuried ? ` · ${h.buried} buried` : ''} · {Math.floor(h.store)} in store · {h.born} born, {h.aged + h.starved} died so far
             </span>
           </>
+        ) : compact ? (
+          <span>
+            Now: {bands.map((b) => `${last.pop[b.role] ?? 0} ${ROLES[b.role].name}s`).join(' · ')} · {Math.round(last.ground)} ore in the ground ·{' '}
+            {Math.floor(last.store)} in store. Hover to read back.
+          </span>
         ) : (
           <span>
             {last.born} born, {last.aged} died of age, {last.starved} of hunger. The colony peaked at {peak}. Ore home pays for
@@ -600,6 +627,75 @@ export function TypeYield({ sim, compact }: { sim: Sim; compact?: boolean }) {
           </>
         ) : (
           <span>{compact ? `Last minute: ${read(end)} ore each.` : 'Ore each hauler brought home a minute, over the minute before. When the light line climbs above the heavy one, light haulers are born more often.'} Hover to read it.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- fleets side by side
+
+/**
+ * Each fleet's ore home over the run, on one scale (Contested Ground, Two Fleets). Where one line pulls away
+ * from the other, that fleet is taking the larger share of what is left.
+ */
+export function FleetOre({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const n = Math.min(...sim.fleets.map((f) => f.series.length));
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const ks = samples(n, compact);
+  const name = (f: Fleet) => (f.opponent ? 'the rival' : fleetLetter(f.id));
+  const cls = (f: Fleet) => (f.id === 0 ? 'series' : f.opponent ? 'rival-series' : 'fleet-series');
+  const top = niceTop(Math.max(10, ...sim.fleets.map((f) => f.series[n - 1])));
+  const H = compact ? 110 : 140;
+  const y = (v: number) => H - PAD.b - (v / top) * (H - PAD.t - PAD.b);
+  const line = (f: Fleet) => ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(f.series[k]).toFixed(1)}`).join(' ');
+  const share = (k: number) => {
+    const all = sim.fleets.reduce((a, f) => a + f.series[k], 0);
+    return all > 0 ? sim.fleets[0].series[k] / all : null;
+  };
+  const read = (k: number) => {
+    const s = share(k);
+    return `${sim.fleets.map((f) => `${name(f)} ${f.series[k]}`).join(' · ')}${s === null ? '' : ` · ${fleetLetter(0)}'s share ${pct(s)}`}`;
+  };
+  // Direct labels at the ends of the lines, kept apart.
+  let last = -Infinity;
+  const labels = [...sim.fleets]
+    .sort((a, b) => b.series[n - 1] - a.series[n - 1])
+    .map((f) => {
+      const py = Math.max(y(f.series[n - 1]) + 4, last + 11);
+      last = py;
+      return { f, py };
+    });
+  const end = x(tickOf(sim, n - 1));
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Each fleet's ore home over the run: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, top]} y={y} />
+        {sim.fleets.slice(1).map((f) => (
+          <polyline key={f.id} className={cls(f)} points={line(f)} />
+        ))}
+        <polyline className="series" points={line(sim.fleets[0])} />
+        {labels.map(({ f, py }) => (
+          <text key={f.id} className="axis end-label" x={Math.min(end + 4, CW - 40)} y={py}>{name(f)}</text>
+        ))}
+        <ChangeMarks sim={sim} x={x} h={H} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        {sim.fleets.map((f) => (
+          <li key={f.id}><i className={f.id === 0 ? 's1' : f.opponent ? 'rival-key' : 'fleet-key'} /> {f.opponent ? "the rival fleet's ore" : `${fleetLetter(f.id)}: ${f.name}`}</li>
+        ))}
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? (
+          <>
+            <b>{clock(ht)}</b>
+            <span> · {read(hover)}</span>
+          </>
+        ) : (
+          <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Each fleet's ore home, on one scale. Hover to read it.</span>
         )}
       </div>
     </div>

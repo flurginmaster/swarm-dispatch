@@ -1,34 +1,70 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
+import { ACTIVITY_LABEL } from '../sim';
 import type { Sim } from '../sim';
-import { RoleTimeline, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FleetOre, FlowChart, GrowthChart, HAULER_KEYS, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
+
+/** The charts that carry a mission's lesson, as the run goes, each under its heading. */
+function chartsFor(sim: Sim): ReactNode {
+  const level = sim.level;
+  if (sim.fleets[0].cfg.evolve)
+    return (
+      <>
+        <h3>The colony's make-up</h3>
+        <TypeMix sim={sim} compact />
+        <h3>Ore each hauler brings home</h3>
+        <TypeYield sim={sim} compact />
+      </>
+    );
+  if (level.switching)
+    return (
+      <>
+        <h3>Hauling and digging</h3>
+        <RoleTimeline sim={sim} compact />
+      </>
+    );
+  if (level.faults?.length)
+    return (
+      <>
+        <h3>The canyon: rubble in, rubble out</h3>
+        <FlowChart sim={sim} compact />
+      </>
+    );
+  if (level.growth)
+    return (
+      <>
+        <h3>The colony and its ore</h3>
+        <GrowthChart sim={sim} compact />
+      </>
+    );
+  if (sim.fleets.length > 1)
+    return (
+      <>
+        <h3>Each fleet's ore home</h3>
+        <FleetOre sim={sim} compact />
+      </>
+    );
+  return (
+    <>
+      <h3>Where the haulers' time goes</h3>
+      <ActivityTimeline sim={sim} series={sim.trace.haulerSeries} keys={HAULER_KEYS} slot={ACTIVITY_SLOT} label={ACTIVITY_LABEL} who="haulers" compact />
+    </>
+  );
+}
 
 /**
  * Charts drawn as the run goes, under the map: the one or two that carry this mission's lesson, so the player sees
- * the switch happen rather than reading about it afterwards. Missions without one show nothing. They are the run
- * report's charts, on the same time axis, filling in from the left.
+ * it happen rather than reading about it afterwards. They are the run report's charts, on the same time axis,
+ * filling in from the left.
  */
 export function LiveStrip({ sim }: { sim: Sim }) {
   const [open, setOpen] = useState(true);
-  const charts = sim.fleets[0].cfg.evolve ? (
-    <>
-      <h3>The colony's make-up</h3>
-      <TypeMix sim={sim} compact />
-      <h3>Ore each hauler brings home</h3>
-      <TypeYield sim={sim} compact />
-    </>
-  ) : sim.level.switching ? (
-    <>
-      <h3>Hauling and digging</h3>
-      <RoleTimeline sim={sim} />
-    </>
-  ) : null;
-  if (!charts) return null;
   return (
     <section className="live-strip" aria-label="Live charts">
       <button type="button" className="btn live-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         {open ? 'Hide live charts' : 'Show live charts'}
       </button>
-      {open && (sim.trace.growth.length > 1 || sim.trace.haulerSeries.length > 1 ? charts : <p className="note">The charts fill in as the run goes.</p>)}
+      {open && (sim.trace.delivered.length > 1 ? chartsFor(sim) : <p className="note">The charts fill in as the run goes.</p>)}
     </section>
   );
 }
