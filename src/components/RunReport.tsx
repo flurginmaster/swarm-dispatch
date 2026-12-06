@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   GENE,
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
-  changedSettings, cycles, fleetLetter, judgeScores, lessonFor, observeText, routeOpen, runBaseOf, scoreOf, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
+  allHome, changedSettings, cycles, fleetLetter, judgeScores, lessonFor, observeText, routeOpen, runBaseOf, scoreOf, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
 import type { Job } from '../sim/jobs';
 import { runJobs } from '../game/replayPool';
@@ -75,6 +75,13 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
             <Tile label="Colony at its peak" value={String(colony!.peak)} />
             <Tile label="Booms" value={String(colony!.booms)} />
             <Tile label="Ore left in the deposits" value={String(Math.round(sim.trace.growth[sim.trace.growth.length - 1]?.ground ?? 0))} />
+          </div>
+        ) : exp && sim.level.endsMinedOut ? (
+          <div className="tiles">
+            <Tile label="All the ore home" value={allHome(sim) ? `at ${clock(sim.tick)}` : 'not by the storm'} />
+            <Tile label="Ore home" value={String(player(sim).delivered)} />
+            <Tile label="Most agents stuck at once" value={String(sim.peakStuck)} />
+            <Tile label="Agent time waiting" value={pct(waitFrac)} />
           </div>
         ) : exp ? (
           <div className="tiles">
@@ -657,20 +664,28 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   const multi = sim.fleets.length > 1;
   const exp = multi || !!sim.level.experiment;
   // A growing colony's experiment has no road: there the measure is ore home, as a share of the most any replay brought.
-  const byOre = !multi && !!sim.level.experiment && !sim.level.route;
+  // An open-ended run that ends once the field is mined out (Free Play, Sandbox): the measure is how soon all the
+  // ore was home. A replay the storm ended first counts as taking the whole run.
+  const byTime = !multi && !!sim.level.experiment && !!sim.level.endsMinedOut;
+  const doneAt = (r: Replay) => (r.over === 'done' && r.tick < sim.limit ? r.tick : sim.limit);
+  const byOre = !multi && !!sim.level.experiment && !sim.level.route && !byTime;
   // A colony that evolves: the measure is its make-up at the end, its mean hauler type from light to heavy.
   const byType = !!sim.fleets[0].cfg.evolve;
   const heaviest = GENE.types - 1;
   const typeWord = (v: number) => (v < 0.75 ? 'mostly light' : v < 1.5 ? 'mixed, lighter' : v < 2.25 ? 'mixed, heavier' : 'mostly heavy');
   const oreTop = Math.max(1, ...rows.flatMap((r) => [r.here?.delivered ?? 0, ...r.more.map((m) => m.delivered)]));
-  const measure = (r: Replay) => (multi ? r.share : byType ? (r.endType || 0) / heaviest : byOre ? r.delivered / oreTop : r.open);
-  const rank = exp ? (r: Row) => (r.here ? measure(r.here) : -1) : score;
+  // For byTime the bar is the time taken, out of the whole run, and the rank puts the soonest first.
+  const measure = (r: Replay) =>
+    multi ? r.share : byType ? (r.endType || 0) / heaviest : byTime ? doneAt(r) / sim.limit : byOre ? r.delivered / oreTop : r.open;
+  const rank = byTime ? (r: Row) => (r.here ? -doneAt(r.here) : -Infinity) : exp ? (r: Row) => (r.here ? measure(r.here) : -1) : score;
   // Rows keep their place while replays come in, then sort best first once every bar is known.
   const sorted = rows.every((r) => r.here) && !byType ? [rows[0], ...rows.slice(1).sort((a, b) => rank(b) - rank(a))] : rows;
   const random = sim.level.random;
   const avg = (rs: Replay[]) =>
     byType
       ? `mean type ${(rs.reduce((n, r) => n + (r.endType || 0), 0) / (rs.length || 1)).toFixed(1)}`
+      : byTime
+      ? `all home in ${rs.filter((r) => doneAt(r) < sim.limit).length} of ${rs.length}; ${clock(rs.reduce((n, r) => n + doneAt(r), 0) / (rs.length || 1))}`
       : byOre ? `${Math.round(rs.reduce((n, r) => n + r.delivered, 0) / (rs.length || 1))} ore` : pct(rs.reduce((n, r) => n + measure(r), 0) / (rs.length || 1));
   const word = multi ? 'of all ore' : 'open';
   return (
@@ -687,9 +702,9 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
       <div className="wi-rows" role="table" aria-label="What-if replays">
         <div className="wi-row wi-headrow" role="row">
           <span role="columnheader">Change</span>
-          <span role="columnheader">{byType ? `Mean type at the end (0 light, ${heaviest} heavy), this map and dice` : multi ? 'Share of all ore, this map and dice' : exp && !byOre ? 'Short way open, this map and dice' : 'Ore home, this map and dice'}</span>
+          <span role="columnheader">{byType ? `Mean type at the end (0 light, ${heaviest} heavy), this map and dice` : byTime ? 'Time to bring all the ore home, this map and dice' : multi ? 'Share of all ore, this map and dice' : exp && !byOre ? 'Short way open, this map and dice' : 'Ore home, this map and dice'}</span>
           <span role="columnheader">Result</span>
-          <span role="columnheader">{byType ? `Mean type, ${seeds.length} more runs` : multi ? `Share, ${seeds.length} more runs` : byOre ? `Ore home, ${seeds.length} more runs` : exp ? `Open, ${seeds.length} more runs` : `Wins, ${seeds.length} more runs`}</span>
+          <span role="columnheader">{byType ? `Mean type, ${seeds.length} more runs` : byTime ? `All home, ${seeds.length} more runs` : multi ? `Share, ${seeds.length} more runs` : byOre ? `Ore home, ${seeds.length} more runs` : exp ? `Open, ${seeds.length} more runs` : `Wins, ${seeds.length} more runs`}</span>
         </div>
         {sorted.map((row) => (
           <div key={row.v.label} className={`wi-row${row.mine ? ' mine' : ''}`} role="row">
@@ -710,6 +725,10 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
                 ? '…'
                 : byType
                   ? `${(row.here.endType || 0).toFixed(1)}, ${typeWord(row.here.endType || 0)}; ${row.here.delivered} ore`
+                  : byTime
+                  ? doneAt(row.here) < sim.limit
+                    ? `all home at ${clock(row.here.tick)}`
+                    : `${row.here.delivered} ore by the storm`
                   : byOre
                   ? `${row.here.delivered} ore`
                   : exp

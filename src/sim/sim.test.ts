@@ -7,7 +7,7 @@ import {
 } from './sim';
 import type { Config, Sim } from './types';
 import { fallResponses, replay, replayMine, story, variantsFor } from './report';
-import { changedSettings, LESSONS, checkText, judge, lessonFor, runWith } from './lessons';
+import { allHome, changedSettings, LESSONS, checkText, judge, lessonFor, runWith } from './lessons';
 
 const at = (id: string) => LEVELS.findIndex((l) => l.id === id);
 
@@ -137,7 +137,8 @@ describe('mission lessons', () => {
       const level = LEVELS[at('free-play')];
       const s = createSim(level, { ...level.defaults, decay: decayOf(60) }, seed);
       expect(s.deposits.length).toBeGreaterThanOrEqual(3);
-      expect(s.quota).toBeGreaterThan(0);
+      // An experiment: no quota, the run goes on until every unit of ore is home.
+      expect(s.quota).toBe(0);
       for (const d of s.deposits) expect(s.distBase[s.grid.idx(d.x, d.y)]).toBeLessThan(9999);
     }
   });
@@ -214,10 +215,10 @@ describe('scale', () => {
     }
   });
 
-  it('Sandbox is winnable with its default rules', () => {
-    let wins = 0;
-    for (let seed = 1; seed <= 5; seed++) if (play(sandbox, {}, seed).over === 'win') wins++;
-    expect(wins).toBeGreaterThanOrEqual(4);
+  it('Sandbox brings all the ore home in time with its default rules', () => {
+    let home = 0;
+    for (let seed = 1; seed <= 5; seed++) if (allHome(play(sandbox, {}, seed))) home++;
+    expect(home).toBeGreaterThanOrEqual(4);
   });
 
   it('the fleet plan always fields at least one hauler and never exceeds the budget', () => {
@@ -821,14 +822,15 @@ describe('Stigmergy', () => {
     expect(on(kept) * 10).toBeLessThan(on(ignored));
   }, 60_000);
 
-  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Two Fleets, Contested Ground, Boom and Bust and Evolution are experiments', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Free Play, Sandbox, Two Fleets, Contested Ground, Boom and Bust and Evolution are experiments', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
       expect(s.hasRubble).toBe(level.id === 'all-hands');
       // Two Fleets has no quota until competition missions score by share (see docs/competing-fleets-plan.md).
       // All Hands has no quota: the ore home only stands for how quickly the crew turns to digging and back.
       // Boom and Bust and Evolution have no quota: the colony lives on what it brings home, and the run ends at the storm.
-      if (!['two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution'].includes(level.id)) expect(level.experiment).toBeUndefined();
+      // Free Play and Sandbox have no quota: the run goes on until every unit of ore is home.
+      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution'].includes(level.id)) expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
@@ -1076,7 +1078,7 @@ describe('lessons', () => {
         expect(shown, level.id).toBeGreaterThan(against * 2);
       }
     }
-  }, 400_000); // it took 165 s on a GitHub runner with ten missions
+  }, 900_000); // it took 165 s on a GitHub runner with ten missions; Sandbox, run to the last unit of ore, adds about 160 s locally
 
   // Growth missions run 25 minutes with up to 150 agents, so the check here is 8 pairs from each side, and the
   // mission's own seed, which must show the lesson. studies/boom.study.ts runs the full 40 pairs (docs/growth.md).
@@ -1130,10 +1132,15 @@ describe('lessons', () => {
     expect(text).toMatch(/With new dice, it held in 1 of 2/);
   });
 
+  // Two Fleets makes no claim until its map is redesigned (docs/next-phases.md). Free Play and Sandbox claim a rule
+  // that holds on any map; the 40-pair check above is what shows it does.
   it('makes no claim it cannot check on the open-ended maps', () => {
-    for (const id of ['free-play', 'sandbox', 'two-fleets']) {
-      expect(LESSONS[id].other).toBeUndefined();
-      expect(LESSONS[id].observe).toBeUndefined();
+    expect(LESSONS['two-fleets'].other).toBeUndefined();
+    expect(LESSONS['two-fleets'].observe).toBeUndefined();
+    for (const id of ['free-play', 'sandbox']) {
+      expect(LESSONS[id].claim.length, id).toBeGreaterThan(20);
+      expect(LESSONS[id].other, id).toBeDefined();
+      expect(LESSONS[id].measure, id).toBeDefined();
     }
   });
 });
