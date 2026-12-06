@@ -54,6 +54,33 @@ export const agentLabel = (a: Agent) => (a.fleet ? `${fleetLetter(a.fleet)}·` :
 export const fleetLetter = (k: number) => String.fromCharCode(65 + k);
 /** The other fleets' opening rules in a run, so a replay that changes the player's rules keeps theirs. */
 export const otherFleets = (s: Sim): Config[] => s.fleets.slice(1).map((f) => withDefaults(s.level, f.startCfg));
+
+/**
+ * What a replay needs of a run, as plain data: the mission, each fleet's opening rules and the seed. A replay
+ * built from it plays exactly as one built from the run, and it can be posted to a worker, which looks the
+ * mission up by its id (a Level holds functions, so it cannot be posted itself).
+ */
+export interface RunBase {
+  levelId: string;
+  /** The player's fleet's opening rules. */
+  start: Settings;
+  /** Every other fleet's, as otherFleets gives them. */
+  others: Config[];
+  seed: number;
+}
+export const runBaseOf = (s: Sim): RunBase => ({ levelId: s.level.id, start: player(s).startCfg, others: otherFleets(s), seed: s.seed });
+/** The mission a RunBase names. */
+export function levelOf(b: RunBase): Level {
+  const level = LEVELS.find((l) => l.id === b.levelId);
+  if (!level) throw new Error(`No mission "${b.levelId}"`);
+  return level;
+}
+/** A run from a RunBase, on the player's opening rules with `patch` laid over them, played to the end. */
+export function runFrom(b: RunBase, patch: Partial<Settings>, seed = b.seed): Sim {
+  const level = levelOf(b);
+  const c = b.start;
+  return runToEnd(createSim(level, [withDefaults(level, { ...c, ...patch, crew: { ...c.crew, ...patch.crew } }), ...b.others], seed));
+}
 /** The settings fleet k of a mission starts on: the mission's defaults, laid over by that fleet's own. */
 export function fleetDefaults(level: Level, k: number): Settings {
   const d = level.defaults;
