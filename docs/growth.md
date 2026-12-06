@@ -186,4 +186,4 @@ the own seed, since a run takes about 4 s.
 The report says how the colony went (`colonyStory` in `src/sim/report.ts`): how many booms, how big, how far it fell,
 and how long a cycle took; then births and deaths, and the ore left in the deposits. Its tiles are ore home, the colony at
 its peak, booms, and ore left. The colony chart and the phase plot show the colony against its ore, and **Same map, one
-change** compares ore home under six changes to the colony's growth. A 16× speed runs the 25 minutes in about 95 s.
+change** compares ore home under six changes to the colony's growth. A 16× speed runs the 25 minutes in about 95 s, 64× in about 23 s, and Max as fast as the computer allows.

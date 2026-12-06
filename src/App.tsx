@@ -14,7 +14,9 @@ import { introSeen, markIntroSeen } from './game/storage';
 import { BriefPanel, CommsPanel, DigPanel, FleetPanel, GrowthPanel, Inspector, PolicyPanel, RivalPanel, WorkPanel } from './components/Panels';
 import { Segmented } from './components/Segmented';
 
-const SPEEDS: Speed[] = [1, 2, 4, 8, 16];
+const SPEEDS: Speed[] = [1, 2, 4, 8, 16, 64, 'max'];
+/** At Max the map redraws this often, so the frame's time goes to the sim. */
+const MAX_DRAW_MS = 100;
 
 export default function App() {
   const g = useGame();
@@ -93,7 +95,7 @@ export default function App() {
               />
             </div>
           )}
-          <MapCanvas simRef={g.simRef} selectedId={g.selectedId} viewFleet={g.viewFleet} onSelect={g.select}>
+          <MapCanvas simRef={g.simRef} selectedId={g.selectedId} viewFleet={g.viewFleet} onSelect={g.select} drawEveryMs={g.running && g.speed === 'max' ? MAX_DRAW_MS : 0}>
             {g.debriefOpen && sim.over && (
               <RunReport
                 sim={sim}
@@ -110,8 +112,11 @@ export default function App() {
             </button>
             <div className="speed" role="group" aria-label="Speed">
               {SPEEDS.map((v) => (
-                <button key={v} type="button" className="btn" aria-pressed={g.speed === v} onClick={() => g.setSpeed(v)}>
-                  {v}×
+                <button
+                  key={v} type="button" className="btn" aria-pressed={g.speed === v} onClick={() => g.setSpeed(v)}
+                  title={v === 'max' ? 'As fast as this computer can run it; the map redraws a few times a second' : undefined}
+                >
+                  {v === 'max' ? 'Max' : `${v}×`}
                 </button>
               ))}
             </div>

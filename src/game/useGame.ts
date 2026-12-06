@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LEVELS, TPS, applyConfig, createSim, fleetDefaults, levelSeed, runToEnd, settingsOf, starsFor, step, withDefaults } from '../sim';
+import { LEVELS, applyConfig, createSim, fleetDefaults, levelSeed, runToEnd, settingsOf, starsFor, step, withDefaults } from '../sim';
 import type { Config, Level, Settings, Sim } from '../sim';
+import { runFrame } from './frame';
+import type { Speed } from './frame';
 import { loadFleetSettings, loadSettings, loadStars, saveFleetSettings, saveSettings, saveStars } from './storage';
 
-export type Speed = 1 | 2 | 4 | 8 | 16;
-/** Max sim steps per animation frame, so a slow frame cannot snowball. */
-const MAX_STEPS_PER_FRAME = 12;
+export type { Speed } from './frame';
 /** How often the panels re-render while the sim runs. */
 const UI_REFRESH_MS = 120;
 
@@ -82,17 +82,8 @@ export function useGame() {
     const frame = (now: number) => {
       const s = simRef.current!;
       if (runningRef.current && !s.over) {
-        acc += (Math.min(100, now - last) / 1000) * TPS * speedRef.current;
-        let n = 0;
-        while (acc >= 1 && n < MAX_STEPS_PER_FRAME && !s.over) {
-          step(s);
-          acc--;
-          n++;
-        }
-        if (s.over) {
-          acc = 0;
-          finish(s);
-        }
+        acc = runFrame(s, speedRef.current, acc, now - last).acc;
+        if (s.over) finish(s);
       }
       last = now;
       raf = requestAnimationFrame(frame);
