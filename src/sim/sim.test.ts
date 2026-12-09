@@ -195,7 +195,8 @@ describe('debrief', () => {
       const s = play(last, {}, seed);
       if (s.over === 'win') expect(debrief(s).join(' ')).not.toContain('next mission');
     }
-  }, 60_000);
+    // The last mission is Co-evolution: five 25-minute runs of two colonies took 86 s on CI.
+  }, 300_000);
 });
 
 describe('scale', () => {
