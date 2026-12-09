@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   GENE,
@@ -8,8 +8,8 @@ import {
 import type { Job } from '../sim/jobs';
 import { runJobs } from '../game/replayPool';
 import type { DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
-import { pct, starString } from '../game/format';
-import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, HAULER_KEYS, PhasePlot, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
+import { pct, pct1, starString } from '../game/format';
+import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, PhasePlot, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
 
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
 
@@ -64,7 +64,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
               <Tile
                 key={f.id}
                 label={f.opponent ? 'The rival' : `${fleetLetter(f.id)}: ${f.name}`}
-                value={`${f.delivered} ore, ${pct(f.delivered / (sim.fleets.reduce((n, g) => n + g.delivered, 0) || 1))}`}
+                value={`${f.delivered} ore, ${pct1(f.delivered / (sim.fleets.reduce((n, g) => n + g.delivered, 0) || 1))}`}
               />
             ))}
             <Tile label="Mapped, by both" value={pct(explored)} />
@@ -122,16 +122,36 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
 
         <Lesson sim={sim} />
 
+        {sim.fleets[0].cfg.breed && (
+          <section>
+            <h3>Each colony's guards, over time</h3>
+            <GuardRace sim={sim} />
+          </section>
+        )}
+
         {sim.fleets[0].cfg.evolve && (
           <>
             <section>
-              <h3>The colony's make-up, over time</h3>
+              <h3>{sim.fleets[0].cfg.breed ? "Your colony's make-up, over time" : "The colony's make-up, over time"}</h3>
               <TypeMix sim={sim} />
             </section>
             <section>
-              <h3>Ore each hauler brought home, light against heavy</h3>
+              <h3>{sim.fleets[0].cfg.breed ? 'Ore each of your haulers brought home, light against heavy' : 'Ore each hauler brought home, light against heavy'}</h3>
               <TypeYield sim={sim} />
             </section>
+            {sim.fleets[0].cfg.breed &&
+              sim.fleets.slice(1).map((fl) => (
+                <Fragment key={fl.id}>
+                  <section>
+                    <h3>The rival colony's make-up, over time</h3>
+                    <TypeMix sim={sim} fleet={fl.id} />
+                  </section>
+                  <section>
+                    <h3>Ore each of the rival's haulers brought home, light against heavy</h3>
+                    <TypeYield sim={sim} fleet={fl.id} />
+                  </section>
+                </Fragment>
+              ))}
           </>
         )}
 
@@ -341,6 +361,10 @@ function Lesson({ sim }: { sim: Sim }) {
 const MOMENT_SHOWN: Moment['kind'][] = [
   'found', 'known', 'first-ore', 'emptied', 'surfaced', 'deadlock', 'planted', 'dug', 'opened', 'closed', 'cave-in', 'knock',
 ];
+/** Past this many moments of one kind, the moment lane leaves that kind out. */
+const MOST_OF_A_KIND = 20;
+/** How a kind of moment left off the lane is named in the chart's note. */
+const MOMENT_NAME: Partial<Record<Moment['kind'], string>> = { knock: 'knocks', emptied: 'deposits running empty', found: 'finds', known: 'deposits first heard of' };
 const CW = 640;
 const CH = 210;
 const PAD = { l: 34, r: 12, t: 12, b: 34 };
@@ -348,7 +372,12 @@ const PAD = { l: 34, r: 12, t: 12, b: 34 };
 /** Ore delivered against the clock, with the quota as a reference line and key moments on a lane below. */
 function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
   const series = sim.trace.delivered;
-  const moments = sim.trace.moments.filter((m) => MOMENT_SHOWN.includes(m.kind));
+  // Some moments come by the hundred (knocks where guards breed, a deposit that grows back running empty again):
+  // past a few they would fill the lane, so a kind that common is counted instead.
+  const count = new Map<Moment['kind'], number>();
+  for (const m of sim.trace.moments) count.set(m.kind, (count.get(m.kind) ?? 0) + 1);
+  const crowded = MOMENT_SHOWN.filter((k) => (count.get(k) ?? 0) > MOST_OF_A_KIND);
+  const moments = sim.trace.moments.filter((m) => MOMENT_SHOWN.includes(m.kind) && !crowded.includes(m.kind));
   const quota = sim.quota > 0;
   const otherMax = Math.max(0, ...others.map((r) => r.delivered));
   const rival = rivalFleet(sim)?.series ?? null;
@@ -372,7 +401,9 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
   };
   const ht = hover != null ? Math.min(hover * TRACE_EVERY, sim.tick) : 0;
   const near = hover != null ? moments.filter((m) => Math.abs(m.t - ht) <= 25) : [];
-  const minutes = Array.from({ length: Math.floor(sim.limit / 600) + 1 }, (_, k) => k * 600);
+  // A label every 1, 2, 5 or 10 minutes, whichever keeps to 8 or fewer, so they never run together.
+  const step = 600 * ([1, 2, 5, 10].find((m) => sim.limit / (600 * m) <= 8) ?? 10);
+  const minutes = Array.from({ length: Math.floor(sim.limit / step) + 1 }, (_, k) => k * step);
   const top = quota ? sim.quota : Math.max(10, Math.ceil(Math.max(player(sim).delivered, otherMax) / 10) * 10);
   const spread = others.length ? others.map((r) => r.delivered).concat(player(sim).delivered) : [];
   const lo = Math.min(...spread);
@@ -478,7 +509,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
             ))}
           </>
         ) : (
-          <span>Hover the chart to read it. Ticks under the time axis mark key moments{phases.length ? '; dashed lines mark each rich deposit running out' : ''}.</span>
+          <span>Hover the chart to read it. Ticks under the time axis mark key moments{phases.length ? '; dashed lines mark each rich deposit running out' : ''}{crowded.length ? `. Too many to mark, so left off: ${crowded.map((k) => `${count.get(k)} ${MOMENT_NAME[k] ?? k}`).join(', ')}` : ''}.</span>
         )}
       </div>
       <details>
@@ -608,6 +639,12 @@ function DepositTable({ sim }: { sim: Sim }) {
 
 // ---------------------------------------------------------------- what if
 
+/**
+ * Finished replays for each run, kept while the run is on screen: closing the report and opening it again shows
+ * them at once, not after running them all again. Keyed by the run, so a new run starts empty.
+ */
+const kept = new WeakMap<Sim, { rows: Row[]; mine: Replay[] }>();
+
 interface Row {
   v: Variant;
   mine: boolean;
@@ -625,8 +662,17 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   const [rows, setRows] = useState<Row[]>(() => variants.map((v, i) => ({ v, mine: i === 0, more: [] })));
   const total = variants.length * (1 + seeds.length);
   const [done, setDone] = useState(0);
+  // Bumped by "Run the replays again": the effect below drops what it kept and runs them afresh.
+  const [again, setAgain] = useState(0);
 
   useEffect(() => {
+    const saved = kept.get(sim);
+    if (saved) {
+      setRows(saved.rows);
+      setDone(total);
+      onMine(saved.mine);
+      return;
+    }
     // Start clean whenever the replays (re)start, so results never stack up.
     setRows(variants.map((v, i) => ({ v, mine: i === 0, more: [] })));
     setDone(0);
@@ -639,6 +685,7 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
     const jobs: Job[] = where.map(([i, seed]) => ({ kind: 'replay', variant: variants[i], seed, mine: i === 0 }));
     const mineMore: (Replay | undefined)[] = seeds.map(() => undefined);
     let count = 0;
+    let local: Row[] = variants.map((v, i) => ({ v, mine: i === 0, more: [] }));
     const started = performance.now();
     return runJobs(runBaseOf(sim), jobs, (k, res) => {
       if (res.kind !== 'replay') return;
@@ -648,20 +695,26 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
         mineMore[seeds.indexOf(seed)] = r;
         onMine(mineMore.filter((m): m is Replay => !!m));
       }
-      setRows((prev) =>
-        prev.map((row, j) => (j !== i ? row : seed === sim.seed ? { ...row, here: r } : { ...row, more: [...row.more, r] })),
-      );
+      const put = (prev: Row[]) =>
+        prev.map((row, j) => (j !== i ? row : seed === sim.seed ? { ...row, here: r } : { ...row, more: [...row.more, r] }));
+      local = put(local);
+      setRows(put);
       setDone(++count);
+      if (count === jobs.length) kept.set(sim, { rows: local, mine: mineMore.filter((m): m is Replay => !!m) });
       if (import.meta.env.DEV && count === jobs.length)
         console.info(`What-if replays: ${jobs.length} in ${((performance.now() - started) / 1000).toFixed(1)} s`);
     });
-  }, [sim, variants, seeds, onMine]);
+    // total follows from variants and seeds; again only restarts the effect.
+  }, [sim, variants, seeds, onMine, again]);
 
   const max =Math.max(sim.quota, ...rows.map((r) => r.here?.delivered ?? 0)) || 1;
   // What the table measures: with several fleets, the player's share of all ore; on other experiments,
   // how long the short way stayed open; otherwise, wins.
   // With a rival too, the measure is the player's share of all the ore.
-  const multi = sim.fleets.length > 1;
+  // Colonies that breed guards share their rules (the rival follows yours), so most rows change both alike and the
+  // share stays near half: there the measure is the ore your colony brought home, which shows what guards cost.
+  const breeds = !!sim.fleets[0].cfg.breed;
+  const multi = sim.fleets.length > 1 && !breeds;
   const exp = multi || !!sim.level.experiment;
   // A growing colony's experiment has no road: there the measure is ore home, as a share of the most any replay brought.
   // An open-ended run that ends once the field is mined out (Free Play, Sandbox): the measure is how soon all the
@@ -670,7 +723,7 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   const doneAt = (r: Replay) => (r.over === 'done' && r.tick < sim.limit ? r.tick : sim.limit);
   const byOre = !multi && !!sim.level.experiment && !sim.level.route && !byTime;
   // A colony that evolves: the measure is its make-up at the end, its mean hauler type from light to heavy.
-  const byType = !!sim.fleets[0].cfg.evolve;
+  const byType = !!sim.fleets[0].cfg.evolve && !breeds;
   const heaviest = GENE.types - 1;
   const typeWord = (v: number) => (v < 0.75 ? 'mostly light' : v < 1.5 ? 'mixed, lighter' : v < 2.25 ? 'mixed, heavier' : 'mostly heavy');
   const oreTop = Math.max(1, ...rows.flatMap((r) => [r.here?.delivered ?? 0, ...r.more.map((m) => m.delivered)]));
@@ -697,6 +750,7 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
         {multi && (rivalFleet(sim)
           ? ' The measure is your share of all the ore both fleets brought home.'
           : ' Each change is to your fleet (A); the other fleets keep the rules they started with. The measure is your share of all the ore every fleet brought home.')}
+        {breeds && ' The rival breeds by the same rules as your colony, so each change applies to both colonies (a passive rival apart). The measure is the ore your colony brought home.'}
         {sim.changes > 0 && ' You changed rules mid-run, so "Your rules" replays your opening rules and may not match what you watched.'}
       </p>
       <div className="wi-rows" role="table" aria-label="What-if replays">
@@ -747,10 +801,17 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
           </div>
         ))}
       </div>
-      {done < total && (
+      {done < total ? (
         <p className="note">
           Running replays: {done} of {total}
         </p>
+      ) : (
+        <button
+          type="button" className="btn" onClick={() => { kept.delete(sim); setAgain((n) => n + 1); }}
+          title="Run every what-if replay again. They use the same dice, so they come out the same unless the game has changed."
+        >
+          Run the replays again
+        </button>
       )}
     </div>
   );

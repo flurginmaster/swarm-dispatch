@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { DIG, FILLER, GENE, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision, cfgOf, rivalFleet } from '../sim';
-import type { Agent, Board, Comm, Config, Contest, DropRule, Evolve, Growth, Level, Policy, Report, RivalStance, Role, Settings, Sim } from '../sim';
+import type { Agent, Board, Breed, Comm, Config, Contest, DropRule, Evolve, Growth, Level, Policy, Report, RivalStance, Role, Settings, Sim } from '../sim';
 import { Segmented } from './Segmented';
 
 const DROP_NOTE: Record<DropRule, string> = {
@@ -704,13 +704,29 @@ const EVOLVE_KNOBS: { key: keyof Evolve; label: string; min: number; max: number
     note: () => 'How long the near ore takes, once it starts, to slow to a fortieth of what it was.',
   },
 ];
+/** How readily a colony takes alarm and breeds guards (Config.breed), on missions where colonies breed guards. A rival follows them. */
+const BREED_KNOBS: { key: 'threshold' | 'halfLife' | 'inhibit'; label: string; min: number; max: number; step: number; show: (v: number) => string; note: (b: Breed) => string }[] = [
+  {
+    key: 'threshold', label: 'Alarm stirs at', min: 0.02, max: 0.3, step: 0.01, show: (v) => `1 knock per ${Math.round(1 / v)} haulers`,
+    note: (b) => `How much recent hurt it takes to stir a colony; the rival follows your settings. At this much, a newborn is a guard about ${Math.round((b.base + b.most / 2) * 100)}% of the time; with none, ${Math.round(b.base * 100)}%. Fewer haulers per knock means slower to alarm.`,
+  },
+  {
+    key: 'halfLife', label: 'Alarm fades by half in', min: 10, max: 120, step: 5, show: (v) => `${v} s`,
+    note: () => 'How long a colony remembers a hurt. The longer, the longer it goes on breeding guards after the knocking stops.',
+  },
+  {
+    key: 'inhibit', label: 'Guards at most', min: 0.1, max: 0.8, step: 0.05, show: (v) => `${Math.round(v * 100)}% of a colony`,
+    note: () => 'Once guards make up this share of a colony, it breeds no more of them, however alarmed it is.',
+  },
+];
+
 /** How many haulers of each type the colony has now, as a bar from light to heavy with counts. */
 function EvolveCounts({ sim, fleet }: { sim: Sim; fleet: number }) {
   const n = new Array(GENE.types).fill(0);
   for (const a of sim.agents) if (a.fleet === fleet && a.role === 'hauler' && a.gene !== null) n[a.gene]++;
   const total = n.reduce((a, b) => a + b, 0) || 1;
   return (
-    <div className="type-counts" aria-label="Haulers by type">
+    <div className={`type-counts${sim.fleets[fleet].opponent ? ' rival' : ''}`} aria-label="Haulers by type">
       <div className="type-bar" aria-hidden="true">
         {n.map((k, i) => (k ? <i key={i} className={`t${i}`} style={{ flexGrow: k / total }} /> : null))}
       </div>
@@ -724,6 +740,8 @@ function EvolveCounts({ sim, fleet }: { sim: Sim; fleet: number }) {
     </div>
   );
 }
+
+const guardsOf = (sim: Sim, fleet: number) => sim.agents.filter((a) => a.fleet === fleet && a.role === 'guard').length;
 
 const clockOf = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
@@ -741,12 +759,32 @@ export function GrowthPanel({ sim, fleet = 0, configure }: ConfigProps) {
         <em>A</em>The colony
       </h3>
       <div className="note">
-        {alive} agents, {Math.floor(sim.fleets[fleet].store)} ore in store. {plan.scout ?? 0} in every {crew} built are scouts, the rest
-        haulers. No agent knows any of this: births, upkeep and wear are flows of the world, not anything an agent decides.
+        {c.breed ? (
+          <>
+            {alive} agents, {guardsOf(sim, fleet)} of them guards, {Math.floor(sim.fleets[fleet].store)} ore in store. A newborn is a guard
+            more often the more alarm its colony's hurt haulers have brought home. No agent knows any of this: births, upkeep and wear
+            are flows of the world, not anything an agent decides.
+          </>
+        ) : (
+          <>
+            {alive} agents, {Math.floor(sim.fleets[fleet].store)} ore in store. {plan.scout ?? 0} in every {crew} built are scouts, the rest
+            haulers. No agent knows any of this: births, upkeep and wear are flows of the world, not anything an agent decides.
+          </>
+        )}
       </div>
+      {c.evolve && c.breed && <h4 className="type-head">Your haulers</h4>}
       {c.evolve && <EvolveCounts sim={sim} fleet={fleet} />}
+      {c.evolve && c.breed &&
+        sim.fleets
+          .filter((f) => f.opponent)
+          .map((f) => (
+            <div key={f.id}>
+              <h4 className="type-head">The rival's haulers: {sim.agents.filter((a) => a.fleet === f.id && a.role !== 'beacon').length} agents, {guardsOf(sim, f.id)} of them guards</h4>
+              <EvolveCounts sim={sim} fleet={f.id} />
+            </div>
+          ))}
       {c.evolve
-        ? EVOLVE_KNOBS.map((k) => (
+        ? EVOLVE_KNOBS.filter((k) => !c.breed || k.key === 'mutation').map((k) => (
             <div className="ctl" key={k.key}>
               <div className="row">
                 <label htmlFor={`evolve-${k.key}`}>{k.label}</label>
@@ -759,7 +797,22 @@ export function GrowthPanel({ sim, fleet = 0, configure }: ConfigProps) {
               <div className="note">{k.note(c.evolve!)}</div>
             </div>
           ))
-        : GROWTH_KNOBS.map((k) => (
+        : null}
+      {c.breed &&
+        BREED_KNOBS.map((k) => (
+          <div className="ctl" key={k.key}>
+            <div className="row">
+              <label htmlFor={`breed-${k.key}`}>{k.label}</label>
+              <b>{k.show(c.breed![k.key])}</b>
+            </div>
+            <input
+              type="range" id={`breed-${k.key}`} min={k.min} max={k.max} step={k.step} value={c.breed![k.key]}
+              onChange={(e) => configure({ breed: { ...c.breed!, [k.key]: Number(e.target.value) } })}
+            />
+            <div className="note">{k.note(c.breed!)}</div>
+          </div>
+        ))}
+      {!c.evolve && GROWTH_KNOBS.map((k) => (
         <div className="ctl" key={k.key}>
           <div className="row">
             <label htmlFor={`growth-${k.key}`}>{k.label}</label>

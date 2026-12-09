@@ -16,6 +16,8 @@
   --beacon: #f78fb3;
   /* Diggers: they move rubble from pile to pile. */
   --digger: #b9a28a;
+  /* Your guards (Co-evolution): white shields, so they never read as the rival's red. */
+  --guard: #ffffff;
   /* Report charts: four categorical slots, validated together on --panel. */
   --s1: #3987e5;
   --s2: #d95926;
@@ -26,6 +28,11 @@
   --type-1: #6aabf1;
   --type-2: #257de0;
   --type-3: #1757ac;
+  /* The rival's hauler types: the same light-to-dark steps, in red. */
+  --rival-type-0: #f6b8ad;
+  --rival-type-1: #ec7462;
+  --rival-type-2: #cc3a28;
+  --rival-type-3: #962216;
   --ore: #e5803c;
   --trail: #2fd6b8;
   --danger: #ff6464;
@@ -232,11 +239,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .t1 { background: var(--type-1); }
 .t2 { background: var(--type-2); }
 .t3 { background: var(--type-3); }
+.type-counts.rival .t0 { background: var(--rival-type-0); }
+.type-counts.rival .t1 { background: var(--rival-type-1); }
+.type-counts.rival .t2 { background: var(--rival-type-2); }
+.type-counts.rival .t3 { background: var(--rival-type-3); }
 .chart .band.t0 { fill: var(--type-0); }
 .chart .band.t1 { fill: var(--type-1); }
 .chart .band.t2 { fill: var(--type-2); }
 .chart .band.t3 { fill: var(--type-3); }
 .type-counts { margin: 6px 0 10px; }
+.type-head { margin: 10px 0 0; font-size: 12px; font-weight: 500; color: var(--mute); }
 .type-bar { display: flex; gap: 2px; height: 10px; border-radius: 4px; overflow: hidden; background: var(--line); }
 .type-bar i { display: block; min-width: 2px; }
 /* Dynamics: same-rules replays behind the ore line, the canyon as a stock and flows, activity over time. */
@@ -264,6 +276,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chart .fade-span { fill: var(--ore); opacity: 0.08; pointer-events: none; }
 .chart .series.yield-light { stroke: var(--type-0); }
 .chart .series.yield-heavy { stroke: var(--type-3); }
+/* The rival colony's type charts: the same steps, in its red ramp. */
+.chart.rival .t0 { background: var(--rival-type-0); }
+.chart.rival .t1 { background: var(--rival-type-1); }
+.chart.rival .t2 { background: var(--rival-type-2); }
+.chart.rival .t3 { background: var(--rival-type-3); }
+.chart.rival .band.t0 { fill: var(--rival-type-0); }
+.chart.rival .band.t1 { fill: var(--rival-type-1); }
+.chart.rival .band.t2 { fill: var(--rival-type-2); }
+.chart.rival .band.t3 { fill: var(--rival-type-3); }
+.chart.rival .series.yield-light { stroke: var(--rival-type-0); }
+.chart.rival .series.yield-heavy { stroke: var(--rival-type-3); }
 .chart .end-label { fill: var(--ink); }
 .chart .change-mark line { stroke: var(--scout); stroke-width: 1; opacity: 0.6; }
 .chart .change-mark path { fill: var(--scout); }

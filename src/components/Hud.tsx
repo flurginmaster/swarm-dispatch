@@ -24,7 +24,7 @@ export function Hud({ sim }: { sim: Sim }) {
           <div key={f.id} className={`stat fleet-stat${f.id ? ' fleet-b' : ''}`}>
             <span className="stat-label">{fleetLetter(f.id)}: {f.name}</span>
             <output>
-              {f.delivered} <small>{total ? Math.round((f.delivered / total) * 100) : 0}% of all ore</small>
+              {f.delivered} <small>{(total ? (f.delivered / total) * 100 : 0).toFixed(1)}% of all ore</small>
             </output>
             <div className="bar" aria-hidden="true">
               <i style={{ width: `${total ? (f.delivered / total) * 100 : 0}%` }} />
@@ -86,7 +86,7 @@ export function Hud({ sim }: { sim: Sim }) {
           <output>
             {rival.delivered}{' '}
             <small>
-              {field ? Math.round((rival.delivered / field) * 100) : 0}% of all ore
+              {(field ? (rival.delivered / field) * 100 : 0).toFixed(1)}% of all ore
               {sim.spilled > 0 && `, ${sim.spilled} of yours lost`}
             </small>
           </output>

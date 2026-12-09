@@ -1,12 +1,32 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ACTIVITY_LABEL } from '../sim';
 import type { Sim } from '../sim';
-import { ACTIVITY_SLOT, ActivityTimeline, FleetOre, FlowChart, GrowthChart, HAULER_KEYS, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FleetOre, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
 
 /** The charts that carry a mission's lesson, as the run goes, each under its heading. */
 function chartsFor(sim: Sim): ReactNode {
   const level = sim.level;
+  if (sim.fleets[0].cfg.breed)
+    return (
+      <>
+        <h3>Each colony's guards</h3>
+        <GuardRace sim={sim} compact />
+        {/* Two colonies here, so the evolution charts say whose they are: they trace yours. */}
+        <h3>Your colony's make-up</h3>
+        <TypeMix sim={sim} compact />
+        <h3>Ore each of your haulers brings home</h3>
+        <TypeYield sim={sim} compact />
+        {sim.fleets.slice(1).map((f) => (
+          <Fragment key={f.id}>
+            <h3>The rival colony's make-up</h3>
+            <TypeMix sim={sim} compact fleet={f.id} />
+            <h3>Ore each of the rival's haulers brings home</h3>
+            <TypeYield sim={sim} compact fleet={f.id} />
+          </Fragment>
+        ))}
+      </>
+    );
   if (sim.fleets[0].cfg.evolve)
     return (
       <>

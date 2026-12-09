@@ -822,15 +822,15 @@ describe('Stigmergy', () => {
     expect(on(kept) * 10).toBeLessThan(on(ignored));
   }, 60_000);
 
-  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Free Play, Sandbox, Two Fleets, Contested Ground, Boom and Bust and Evolution are experiments', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Free Play, Sandbox, Two Fleets, Contested Ground, Boom and Bust, Evolution and Co-evolution are experiments', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
       expect(s.hasRubble).toBe(level.id === 'all-hands');
       // Two Fleets has no quota until competition missions score by share (see docs/competing-fleets-plan.md).
       // All Hands has no quota: the ore home only stands for how quickly the crew turns to digging and back.
-      // Boom and Bust and Evolution have no quota: the colony lives on what it brings home, and the run ends at the storm.
+      // Boom and Bust, Evolution and Co-evolution have no quota: the colony lives on what it brings home, and the run ends at the storm.
       // Free Play and Sandbox have no quota: the run goes on until every unit of ore is home.
-      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution'].includes(level.id)) expect(level.experiment).toBeUndefined();
+      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution', 'co-evolution'].includes(level.id)) expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
@@ -1100,7 +1100,7 @@ describe('lessons', () => {
     }
   }, 300_000);
 
-  // A claim about the run itself (All Hands, Evolution) is held to the same bar on new dice, and the first run players see never
+  // A claim about the run itself (All Hands, Evolution, Co-evolution) is held to the same bar on new dice, and the first run players see never
   // goes against it: it shows it, or could not tell (a road that reopened too late for the turn back).
   it("each observed claim holds over many dice and on the mission's own seed", () => {
     const seeds = Array.from({ length: 40 }, (_, k) => 1000 + k * 7919);
@@ -1114,7 +1114,7 @@ describe('lessons', () => {
       expect(shown, level.id).toBeGreaterThanOrEqual(seeds.length * 0.4);
       expect(shown, level.id).toBeGreaterThan(v.filter((x) => x === 'against').length * 2);
     }
-  }, 600_000);
+  }, 1_200_000); // with Co-evolution (41 runs of 25 minutes, two colonies) it took 583 s locally
 
   it('says plainly when a run goes against the lesson', () => {
     const li = at('shifting-ground');
