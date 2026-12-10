@@ -147,3 +147,11 @@ The tests assert each mission's lesson over many seeds (for example, Stubborn de
 ## Stack
 
 Vite, React, TypeScript and Vitest. Fonts are self-hosted through Fontsource.
+
+## License
+
+Copyright 2026 Paul A. Avery. Released under the [Apache License 2.0](LICENSE): use it, fork it, change it and build new features on it. If you distribute a copy or a fork, keep the credits in [NOTICE](NOTICE) and say which files you changed.
+
+If you build something with it, a visible link back to [the original](https://github.com/flurginmaster/swarm-dispatch) is appreciated, though the license doesn't require one.
+
+The fonts come from Fontsource under the SIL Open Font License, and the other dependencies keep their own licenses.
