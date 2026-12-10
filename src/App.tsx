@@ -122,7 +122,7 @@ export default function App() {
             </div>
             {sim.over && !g.debriefOpen && (
               <button type="button" className="btn" onClick={g.openDebrief}>
-                Run report
+                View report
               </button>
             )}
             <button type="button" className="btn" onClick={g.reset} title="Start this run again from the beginning, on the same map and dice">
@@ -168,7 +168,8 @@ export default function App() {
               <PolicyPanel sim={sim} fleet={fleet} configure={configure} />
             </>
           )}
-          {rival && <RivalPanel sim={sim} configure={g.configure} />}
+          {/* Where colonies breed guards, the rival's stance comes from its alarm, not a setting: the colony panel shows it. */}
+          {rival && !sim.fleets[0].cfg.breed && <RivalPanel sim={sim} configure={g.configure} />}
           {sim.level.switching && <WorkPanel sim={sim} fleet={fleet} configure={configure} />}
           {sim.hasRubble && <DigPanel sim={sim} fleet={fleet} configure={configure} />}
           <Inspector sim={sim} selectedId={g.selectedId} />

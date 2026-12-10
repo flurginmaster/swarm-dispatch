@@ -60,6 +60,8 @@ export function AgentLegend({ sim }: { sim: Sim }) {
         label: 'Digger carrying rubble',
       },
     );
+  if (has('guard'))
+    yours.push({ icon: <Icon><polygon points="3,3 13,3 13,9 8,14 3,9" fill="var(--guard)" /></Icon>, label: 'Guard: knocks ore out of rival haulers' });
   yours.push({
     icon: (
       <Icon>

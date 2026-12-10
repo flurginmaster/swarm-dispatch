@@ -1,6 +1,7 @@
 import { TPS } from './grid';
 import { TRACE_EVERY, routeOpen, runBaseOf, runFrom, stats, player, withDefaults } from './sim';
 import type { Growth, Level, Role, Settings, Sim } from './types';
+import { RACE, guardRace } from './cycles';
 
 /**
  * What each mission teaches, and how to check a run against it.
@@ -64,7 +65,7 @@ export interface Observed {
   text: string[];
 }
 
-const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth' | 'evolve'>, string> = {
+const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth' | 'evolve' | 'breed'>, string> = {
   comm: 'communication',
   curiosity: 'scout curiosity',
   policy: 'right-of-way rule',
@@ -285,6 +286,35 @@ function turnedLight(s: Sim): Observed {
   return { verdict: drop >= TURN ? 'shown' : drop < TURN / 2 ? 'against' : 'even', text };
 }
 
+/**
+ * Co-evolution: did both colonies' guard shares rise and fall, and in step? Read from the run with `guardRace`
+ * (src/sim/cycles.ts, docs/coevolution.md): shown when each share swung both ways by RACE.swing at least twice and
+ * the two moved together (correlated above RACE.r at a lag of up to RACE.lag seconds); against when either share
+ * hardly moved (fewer than two swings of RACE.least) or they did not move together; too close to call otherwise.
+ */
+function racedInStep(s: Sim): Observed {
+  const r = guardRace(s);
+  if (!r) return { verdict: 'even', text: ['Only one colony bred guards in this run, so there was no race to see.'] };
+  const times = (n: number) => (n === 0 ? 'never' : n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
+  const text = [
+    `Your colony's guards peaked at ${pct(r.peak[0])} of it, the rival's at ${pct(r.peak[1])}.`,
+    `Your guard share rose or fell by ${Math.round(RACE.swing * 100)} points or more ${times(r.swings[0])}, the rival's ${times(r.swings[1])}.`,
+  ];
+  const together = !Number.isNaN(r.r) && r.r > RACE.r;
+  const sec = Math.abs(r.lag);
+  const lag = sec < 30 ? 'at the same time' : `about ${Math.round(sec / 10) * 10} s ${r.lag > 0 ? 'behind yours' : 'ahead of yours'}`;
+  text.push(together
+    ? `The two shares moved together, the rival's ${lag} (correlation ${r.r.toFixed(2)}).`
+    : `The two shares did not move together (correlation ${Number.isNaN(r.r) ? 'none' : r.r.toFixed(2)}).`);
+  if (r.swings[0] >= 2 && r.swings[1] >= 2 && together) return { verdict: 'shown', text };
+  if (r.small[0] < 2 || r.small[1] < 2 || !together) {
+    text.push(r.small[0] < 2 || r.small[1] < 2 ? "One colony's guards hardly rose and fell at all." : "Each colony's guards rose and fell, but not in answer to the other's.");
+    return { verdict: 'against', text };
+  }
+  text.push('Both shares moved together, but too little to call it a race.');
+  return { verdict: 'even', text };
+}
+
 /** What an observed check found, in sentences: this run first, then the new dice. */
 export function observeText(lesson: Lesson, here: Observed, more: Observed[]): string[] {
   const out = [
@@ -420,6 +450,15 @@ export const LESSONS: Record<string, Lesson> = {
     observe: { name: 'the colony\'s mean type, from 0 (all light) to 3 (all heavy), while the near ore lasted and at the end', of: turnedLight },
     caveat:
       'Once ore is scarce, few haulers are born a minute, so the turn is slow, and chance moves a small colony too. A colony with no mutation can lose its light haulers before it needs them.',
+  },
+  'co-evolution': {
+    concept: 'Arms races',
+    idea:
+      "Each colony breeds guards when its haulers come home hurt. Guards on one side hurt the other side's haulers, which raises the alarm there, so that colony breeds guards too, and its guards hurt the first colony's haulers in turn. A guard carries no ore, so a colony heavy with guards brings home less and breeds fewer, its guard numbers fall, and then the other side's fall too. Nobody plans the race: each colony only answers the alarm its own haulers bring home, a minute or two late, so the two guard counts chase each other up and down.",
+    claim: 'When each colony breeds guards in answer to its hurt haulers, both colonies\' guard numbers rise and fall, and in step.',
+    observe: { name: 'each colony\'s guards as a share of it, how often each rose and fell, and how closely the two moved together', of: racedInStep },
+    caveat:
+      'A race needs blows to start it: when the colonies seldom meet in the lanes, neither is hurt often enough to breed many guards. A colony that breeds guards by a fixed chance, not by its alarm, has guard numbers that wander by chance and seldom in step with the rival\'s.',
   },
   'two-fleets': {
     concept: 'Competing approaches',

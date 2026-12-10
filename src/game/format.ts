@@ -7,5 +7,7 @@ export function formatTicks(ticks: number): string {
 }
 
 export const pct = (v: number) => `${Math.round(v * 100)}%`;
+/** A share to one decimal place, for fleets close enough that whole percents hide who is ahead. */
+export const pct1 = (v: number) => `${(v * 100).toFixed(1)}%`;
 
 export const starString = (n: number) => '★'.repeat(n) + '☆'.repeat(3 - n);

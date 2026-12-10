@@ -424,7 +424,8 @@ export function variantsFor(s: Sim): Variant[] {
   if (hasRival(s.level)) {
     const STANCE = { passive: 'A passive rival', pushy: 'A pushy rival', hostile: 'A hostile rival' } as const;
     out.push({ label: c.contest === 'share' ? 'Haulers that keep clear of the rival' : 'Haulers that work alongside the rival', patch: { contest: c.contest === 'share' ? 'avoid' : 'share' } });
-    for (const rival of ['passive', 'pushy', 'hostile'] as const) if (rival !== c.rival) out.push({ label: STANCE[rival], patch: { rival } });
+    for (const rival of ['passive', 'pushy', 'hostile'] as const)
+      if (rival !== c.rival && !(c.breed && rival === 'pushy')) out.push({ label: STANCE[rival], patch: { rival } });
   }
   if (s.level.board) {
     const BOARD_NAME = { none: 'No board', base: 'A board read at base', live: 'A live link to the board' } as const;
@@ -471,7 +472,21 @@ export function variantsFor(s: Sim): Variant[] {
     out.push(c.spread ? { label: 'All thresholds alike', patch: { spread: 0 } } : { label: 'Thresholds spread wide', patch: { spread: 0.8 } });
     out.push(c.gap ? { label: 'No gap before going back', patch: { gap: 0 } } : { label: 'A wide gap before going back', patch: { gap: 0.8 } });
   }
-  if (c.evolve) {
+  if (c.breed) {
+    // Colonies that breed guards: how a colony answers its alarm, each change alone. The rival follows your rules, so
+    // each row changes both colonies alike.
+    // The fixed chance is about the share of guards an alarmed colony keeps over a run (docs/coevolution.md).
+    const b = c.breed;
+    const brd = (label: string, patch: Partial<typeof b>) => out.push({ label, patch: { breed: { ...b, ...patch } } });
+    if (b.chance === undefined) brd('Guards born at a fixed 12%, whatever the alarm', { chance: 0.12 });
+    brd('No guards born', { chance: 0 });
+    brd(`Slower to alarm: 1 knock per ${Math.round(1 / (b.threshold * 4))} haulers`, { threshold: b.threshold * 4 });
+    brd(`Quicker to alarm: 1 knock per ${Math.round(2 / b.threshold)} haulers`, { threshold: b.threshold / 2 });
+    brd(`Alarm fades by half in ${Math.round(b.halfLife / 2)} s`, { halfLife: Math.round(b.halfLife / 2) });
+    brd(`Alarm fades by half in ${b.halfLife * 2} s`, { halfLife: b.halfLife * 2 });
+    if (b.inhibit > 0.25) brd('Guards at most 25% of the colony', { inhibit: 0.25 });
+  }
+  if (c.evolve && !c.breed) {
     // A colony that evolves: how often a newborn differs, and when, or whether, the near ore fades. Growth is fixed there.
     const e = c.evolve;
     const evo = (label: string, patch: Partial<typeof e>) => out.push({ label, patch: { evolve: { ...e, ...patch } } });
@@ -488,7 +503,8 @@ export function variantsFor(s: Sim): Variant[] {
     const g = c.growth;
     const grow = (label: string, patch: Partial<typeof g>) => out.push({ label, patch: { growth: { ...g, ...patch } } });
     grow(`Most agents ${g.cap > 40 ? 40 : 150}`, { cap: g.cap > 40 ? 40 : 150 });
-    if (g.cap > 20) grow(`Most agents ${Math.round(g.cap / 2)}`, { cap: Math.round(g.cap / 2) });
+    // Half the cap can be the row above (a cap of 80): one row, not two with the same name.
+    if (g.cap > 20 && Math.round(g.cap / 2) !== (g.cap > 40 ? 40 : 150)) grow(`Most agents ${Math.round(g.cap / 2)}`, { cap: Math.round(g.cap / 2) });
     grow(`Birth cost ${g.cost + 3}`, { cost: g.cost + 3 });
     if (g.life >= 120) grow(`Working life ${Math.round(g.life / 2)} s`, { life: Math.round(g.life / 2) });
     grow(`Regrowth ${g.regrow + 2}`, { regrow: g.regrow + 2 });

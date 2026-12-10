@@ -615,6 +615,61 @@ export const LEVELS: Level[] = [
       for (const [x, y] of [[50, 6], [56, 14], [60, 21], [56, 28], [50, 36], [62, 34]]) g.dep(x, y, 0, 12, { per: 4 });
     },
   },
+  {
+    id: 'co-evolution',
+    name: 'Co-evolution',
+    concept: 'Arms races',
+    complexity: {
+      rank: 5,
+      profile: {
+        environment: { level: 3, note: 'Rich ore in three lanes between the bases, thin ore near each.' },
+        agents: { level: 3, note: 'Two colonies, each breeding haulers and guards.' },
+        purpose: { level: 3, note: 'No quota: each colony lives on what it brings home.' },
+        connectivity: { level: 3, note: 'Radio between neighbours, and two signals nobody sends on purpose: the blows between colonies, and the alarm a hurt hauler carries home.' },
+        time: { level: 3, note: 'Twenty-five minutes: each colony answers the other\'s guards a minute or two late, so the guard counts chase each other.' },
+      },
+    },
+    goal: 'An experiment, with no quota. Two colonies share three lanes of rich ore, and each breeds guards when its haulers come home hurt. Run it until the storm and watch the two guard counts.',
+    brief: "Two colonies, alike in every way, build agents from the ore in their stores. Each newborn is a hauler or a guard, and haulers come in four types, from light and quick to heavy and slow, as in Evolution. A guard stands by the rich ore and knocks a unit loose from any rival hauler it catches. The hauler carries the hurt home and raises its colony's alarm: the more alarm, the more often a newborn is a guard, until guards make up half the colony. Alarm fades by half every 30 s. You set how readily the colonies take alarm; the rival plays by the same rules as yours.",
+    quota: 0,
+    time: 1500,
+    budget: 12,
+    size: 'medium',
+    roles: ['hauler', 'guard'],
+    growth: true,
+    growthOnly: true,
+    ore: { rule: 'regrow', recheck: 60 },
+    fleets: [{
+      name: 'Rival', base: [60, 21], opponent: true, roles: ['hauler', 'guard'], budget: 12,
+      defaults: { crew: { guard: 0, scout: 0 }, contest: 'share' },
+    }],
+    experiment: {
+      question: 'When each colony breeds guards in answer to the other\'s, do their guard numbers rise and fall together?',
+      look: [
+        "The guard chart: when one colony's guards multiply, do the other's follow, and how long after?",
+        'The lanes: haulers knocked loose, and guards standing by the dropped ore. Which lanes are fought over?',
+        'Make your colony slower to take alarm, or hold its guards to fewer. Does the race still start, and who brings home more?',
+      ],
+    },
+    fixed: {
+      comm: 'radio', crew: { scout: 0, guard: 0 }, range: 10, hops: 1, memory: 60, curiosity: 0.1, policy: 1,
+      growth: { cost: 2, upkeep: 0.5, life: 90, cap: 80, start: 20, regrow: 0 },
+    },
+    defaults: {
+      comm: 'radio', crew: { scout: 0, guard: 0 }, curiosity: 0.1, memory: 60, policy: 1, range: 10, hops: 1, spacing: 10, pileLimit: 40,
+      collapse: 0, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'hostile',
+      contest: 'share', prior: 'none', aggression: 'hostile', pick: 'spread',
+      growth: { cost: 2, upkeep: 0.5, life: 90, cap: 80, start: 20, regrow: 0 },
+      evolve: { mutation: 0.1, fade: 0, fadeFor: 0 },
+      breed: { halfLife: 30, threshold: 0.05, base: 0.03, most: 0.6, inhibit: 0.5, window: 60, force: 1, pace: [0.6, 1.4] },
+    },
+    build(g) {
+      g.setBase(5, 21);
+      g.rect(26, 0, 40, 6); g.rect(26, 10, 40, 17); g.rect(26, 25, 40, 32); g.rect(26, 36, 40, 41);
+      for (const [x, y] of [[33, 8], [33, 21], [33, 34]]) g.dep(x, y, 1, 40, { per: 28 });
+      for (const [x, y] of [[14, 12], [14, 30], [52, 12], [52, 30]]) g.dep(x, y, 0, 10, { per: 8 });
+    },
+  },
 ];
 
 /**

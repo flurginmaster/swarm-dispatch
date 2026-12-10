@@ -33,7 +33,7 @@ export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (n: string) => css.getPropertyValue(n).trim();
   return {
-    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), guard: v('--danger'),
+    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), guard: v('--guard'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'), fleetB: v('--fleet-b'),
     types: [0, 1, 2, 3].map((k) => v(`--type-${k}`)),
@@ -41,12 +41,12 @@ export function readPalette(el: Element): Palette {
 }
 
 /** How each agent type is drawn. New agent types add a shape here. */
-const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square'> = {
+const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square' | 'shield'> = {
   scout: 'triangle',
   hauler: 'circle',
   beacon: 'diamond',
   digger: 'square',
-  guard: 'square',
+  guard: 'shield',
 };
 
 const TAU = Math.PI * 2;
@@ -290,8 +290,12 @@ export function drawMap(
   }
 
   // Radio broadcasts that reached someone new: a ring out to how far the sender's radio carries, fading.
-  for (const f of s.fleets)
-    for (const p of viewFleet != null && f.id !== viewFleet ? [] : f.pings) {
+  // A crowd talks all at once: one ring stands for every broadcast within half its reach, so a crowd's chatter reads as one ring rather than a tangle.
+  for (const f of s.fleets) {
+    const drawn: { x: number; y: number }[] = [];
+    for (const p of viewFleet != null && f.id !== viewFleet ? [] : [...f.pings].reverse()) {
+    if (drawn.some((q) => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 < (p.r / 2) ** 2)) continue;
+    drawn.push(p);
     const age = (s.tick - p.t) / PING_TICKS;
     cx.strokeStyle = hue(f.id, P.radio);
     cx.globalAlpha = 0.55 * (1 - age);
@@ -299,6 +303,7 @@ export function drawMap(
     cx.beginPath();
     cx.arc((p.x + 0.5) * c, (p.y + 0.5) * c, p.r * c * (0.35 + 0.65 * age), 0, TAU);
     cx.stroke();
+    }
   }
   cx.globalAlpha = 1;
 
@@ -384,6 +389,18 @@ export function drawMap(
         cx.arc(px, py, c * 0.7, 0, TAU);
         cx.stroke();
       }
+    } else if (SHAPES[a.role] === 'shield') {
+      // Your guard: a filled shield in its own color, the rival's shape but never its red.
+      const k = c * 0.46;
+      cx.fillStyle = P.guard;
+      cx.beginPath();
+      cx.moveTo(px - k, py - k);
+      cx.lineTo(px + k, py - k);
+      cx.lineTo(px + k, py + k * 0.15);
+      cx.lineTo(px, py + k * 1.1);
+      cx.lineTo(px - k, py + k * 0.15);
+      cx.closePath();
+      cx.fill();
     } else if (SHAPES[a.role] === 'square') {
       const k = c * 0.62;
       cx.fillStyle = P[a.role];

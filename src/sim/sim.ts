@@ -215,6 +215,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       starved: 0,
       recent: [],
       oreBy: new Array(GENE.types).fill(0),
+      work: [],
+      alarm: 0,
     },
   ];
   // Fleets besides the player's: their own base, rules and dice.
@@ -250,6 +252,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       starved: 0,
       recent: [],
       oreBy: new Array(GENE.types).fill(0),
+      work: [],
+      alarm: 0,
     });
   });
   const s: Sim = {
@@ -502,7 +506,7 @@ export function atDefaults(s: Sim): boolean {
     return keys.every((k) =>
       k === 'crew'
         ? ROLE_LIST.every((r) => (c.crew[r.role] ?? 0) === (d.crew[r.role] ?? 0) || r.role === FILLER)
-        : k === 'growth' || k === 'evolve'
+        : k === 'growth' || k === 'evolve' || k === 'breed'
           ? JSON.stringify(c[k]) === JSON.stringify(d[k])
           : c[k] === d[k],
     );
@@ -563,7 +567,7 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     carry: 0, cd: 0, target: null, mem: null, claim: null, blocked: 0, load: 0, loadIn: 0, goal: -1, from: -1, dropped: -1, took: [], work: -1, carried: 0, dest: -1,
     onTrail: false,
     lead: null, known: new Map(), pace: 1, cap: 1, gene: null, limit: ROLES[role].capacity,
-    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, movedAt: 0, closest: Infinity, closestTo: null, closerAt: 0, putOff: null, putOffUntil: -1, mind: newMind(s, role), synced: -1, stash: null,
+    worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, movedAt: 0, closest: Infinity, closestTo: null, closerAt: 0, putOff: null, putOffUntil: -1, hurt: 0, mind: newMind(s, role), synced: -1, stash: null,
     headway: { route: null, best: 0, at: 0, since: 0, seen: -1 }, detour: null, yielding: null, aside: -1, fleet: f.id, rivals: new Map(),
     born: s.tick, dies: Infinity,
   };
@@ -576,7 +580,7 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
   // (inherit). On a hauler it sets pace and capacity in place of the draws above (expressGene).
   if (f.cfg.evolve && role !== 'beacon') {
     a.gene = gene ?? (a.n - 1) % GENE.types;
-    expressGene(a);
+    expressGene(a, f.cfg.breed?.pace);
   }
   // A growing colony's agents age. The starting crew is of every age: each has some of its life still to run.
   const life = s.level.growth && role !== 'beacon' ? (f.cfg.growth?.life ?? 0) : 0;
@@ -2479,7 +2483,7 @@ function actGuard(s: Sim, a: Agent) {
   // A deposit it can see has run dry is no longer worth guarding.
   const t0 = a.target;
   if (t0 && t0.amt <= 0 && Math.hypot(a.x - t0.x, a.y - t0.y) <= vision(a) + t0.r) a.known.set(t0, { has: false, t: s.tick, first: true, hop: 0 });
-  if (!a.target || a.known.get(a.target)?.has === false || (a.state !== 'return' && roll(s, a) < 0.05)) a.target = guardPost(s, a);
+  if (!a.target || a.known.get(a.target)?.has === false || (a.state !== 'return' && !a.target.dropped && roll(s, a) < 0.05)) a.target = guardPost(s, a);
   const d = a.target;
   if (!d) {
     a.state = 'seek';
@@ -2506,7 +2510,7 @@ function actGuard(s: Sim, a: Agent) {
   let pd = Infinity;
   for (const [id, report] of a.mind.intruders) {
     if (
-      s.tick - report.t > RIVAL.sightingAge || off(report.x, report.y) > RIVAL.zone ||
+      s.tick - report.t > RIVAL.sightingAge || off(report.x, report.y) > (fleetOf(s, a).cfg.breed?.zone ?? RIVAL.zone) ||
       (report.carrying && !hostile)
     ) continue;
     const dd = Math.max(Math.abs(report.x - a.x), Math.abs(report.y - a.y));
@@ -2548,8 +2552,10 @@ function actGuard(s: Sim, a: Agent) {
     return;
   }
   if (hostile && prey.carry > 0) {
-    const n = prey.carry;
-    dropOre(s, prey.x, prey.y, n);
+    // Where colonies breed guards, a blow knocks out only so much: a heavy load loses part of it, a light one all.
+    const force = fleetOf(s, a).cfg.breed?.force;
+    const n = force ? Math.min(prey.carry, force) : prey.carry;
+    const pile = dropOre(s, prey.x, prey.y, n);
     s.spilled += n;
     s.knocks++;
     if (s.knocks === 1) moment(s, 'knock', `A rival guard knocked the load out of ${agentLabel(prey)}`);
@@ -2563,10 +2569,17 @@ function actGuard(s: Sim, a: Agent) {
       prey.rivals.set(prey.mem.id, s.tick);
       warnRivals(s, prey, prey.mem.id);
     }
-    prey.carry = 0;
-    prey.state = 'seek';
+    prey.carry -= n;
+    if (force) prey.hurt += n;
+    if (!prey.carry) prey.state = 'seek';
     prey.cd += RIVAL.knock;
     a.state = 'return';
+    if (force) {
+      // It stays by the ore it knocked loose, seeing off other fleets' haulers, unless a loaded one comes near.
+      pile.knockedBy = a.fleet;
+      a.target = pile;
+      a.known.set(pile, { has: true, t: s.tick, first: true, hop: 0 });
+    }
     if (cfgOf(s, a).comm === 'trails') lay(s, a, a.x, a.y, RIVAL.scent);
     return;
   }
@@ -2629,7 +2642,8 @@ export interface RichPhase {
 export function richPhases(s: Sim): RichPhase[] {
   const rich = s.trace.deposits.filter((d) => !d.surfaced && isRich(s.trace.deposits, d)).length;
   const cuts = s.trace.richOut;
-  if (!hasRival(s.level) || rich < 2 || !cuts.length) return [];
+  // Ore that grows back runs out and refills over and over: no stretches to compare.
+  if (!hasRival(s.level) || rich < 2 || !cuts.length || s.level.ore?.rule === 'regrow') return [];
   const starts = [{ t: 0, left: rich, delivered: s.fleets.map(() => 0) }, ...cuts];
   const g = s.trace.richGuards;
   return starts.map((p, i) => {
@@ -3013,6 +3027,18 @@ function chooseTarget(s: Sim, a: Agent) {
           bestRep = rep;
         }
       }
+      const recheck = s.level.ore?.recheck;
+      if (!best && recheck) {
+        for (const [d, rep] of a.known) {
+          if (groundPile(s, d) || rep.has || s.tick - rep.t < recheck * TPS || !canReach(d)) continue;
+          const v = home[s.grid.idx(d.x, d.y)] + (shunned(s, a, d) ? RIVAL.detour : 0);
+          if (v < bv && claimsHeard(s, a, d) < MAX_CLAIMS) {
+            bv = v;
+            best = d;
+            bestRep = rep;
+          }
+        }
+      }
     } else {
       // Nothing tells a silent hauler where the others are going, so each picks for itself, at random,
       // nearer deposits more likely. Picking the nearest sends every hauler to the same one, which a
@@ -3151,6 +3177,11 @@ function followTrail(s: Sim, a: Agent): boolean {
 }
 
 function actHauler(s: Sim, a: Agent) {
+  // Where colonies breed guards, a hauler a guard hit brings the mark of it home, and the colony takes alarm.
+  if (a.hurt && atBase(s, a)) {
+    fleetOf(s, a).alarm += a.hurt;
+    a.hurt = 0;
+  }
   if (a.state === 'mining') {
     const d = a.target;
     if (d && d.amt > 0) {
@@ -3444,6 +3475,13 @@ function switchTask(s: Sim, a: Agent, decideOnly = false): boolean {
 function lifeAndDeath(s: Sim, f: Fleet) {
   const g = f.cfg.growth;
   if (!g) return;
+  if (f.cfg.breed) f.alarm *= 0.5 ** (1 / (f.cfg.breed.halfLife * TPS));
+  if (f.cfg.breed && s.tick % TPS === 0) {
+    let haulers = 0;
+    for (const a of s.agents) if (a.fleet === f.id && a.role === 'hauler') haulers++;
+    f.work.push({ ore: f.delivered, haulers });
+    if (f.work.length > f.cfg.breed.window + 1) f.work.shift();
+  }
   const mine = s.agents.filter((a) => a.fleet === f.id && a.role !== 'beacon');
   let living = mine.length;
   for (const a of mine)
@@ -3460,10 +3498,15 @@ function lifeAndDeath(s: Sim, f: Fleet) {
     f.store = 0;
   } else f.hunger = 0;
   const unit = Math.max(1, g.cost);
+  // Where colonies breed guards, guards go hungry first: a colony short of food keeps the haulers that feed it.
+  const first = (a: Agent) => (f.cfg.breed && a.role === 'guard' ? 0 : 1);
   while (f.hunger >= unit && living > 0) {
     let v: Agent | null = null;
     for (const a of s.agents)
-      if (a.fleet === f.id && a.role !== 'beacon' && (!v || a.dies < v.dies || (a.dies === v.dies && a.id < v.id))) v = a;
+      if (
+        a.fleet === f.id && a.role !== 'beacon' &&
+        (!v || first(a) < first(v) || (first(a) === first(v) && (a.dies < v.dies || (a.dies === v.dies && a.id < v.id))))
+      ) v = a;
     kill(s, v!);
     f.starved++;
     f.hunger -= unit;
@@ -3474,7 +3517,9 @@ function lifeAndDeath(s: Sim, f: Fleet) {
   if (f.store >= g.cost && living < g.cap) {
     // Where the colony evolves, the newborn takes after a hauler whose ore came home lately.
     const gene = f.cfg.evolve ? inherit(s, f) : undefined;
-    if (spawn(s, f, nextRole(s, f), REACH.base, gene)) {
+    // Where colonies breed guards, a newborn's role follows how much ore has come home lately, not the crew mix.
+    const role = f.cfg.breed && !f.cfg.breed.frozen ? breedRole(s, f) : nextRole(s, f);
+    if (spawn(s, f, role, REACH.base, gene)) {
       f.store -= g.cost;
       f.born++;
     }
@@ -3492,11 +3537,11 @@ function lifeAndDeath(s: Sim, f: Fleet) {
 export const GENE = { types: 4, light: { cap: 1, pace: 0.8 }, heavy: { cap: 4, pace: 1.4 }, recent: 40, names: ['light', 'lean', 'sturdy', 'heavy'] };
 
 /** Sets a hauler's pace and capacity from its type (GENE). */
-function expressGene(a: Agent) {
+function expressGene(a: Agent, pace: [number, number] = [GENE.light.pace, GENE.heavy.pace]) {
   if (a.gene === null || a.role !== 'hauler') return;
   const t = a.gene / (GENE.types - 1);
   a.cap = GENE.light.cap + t * (GENE.heavy.cap - GENE.light.cap);
-  a.pace = GENE.light.pace + t * (GENE.heavy.pace - GENE.light.pace);
+  a.pace = pace[0] + t * (pace[1] - pace[0]);
 }
 
 /** Ore a hauler has brought home, on a colony that evolves: counted by its type, and kept as a possible parent. */
@@ -3533,6 +3578,38 @@ function inherit(s: Sim, f: Fleet): number {
     gene = gene + step < 0 || gene + step >= GENE.types ? gene - step : gene + step;
   }
   return gene;
+}
+
+// ---------------------------------------------------------------- colonies that breed guards
+
+/** A colony's recovery: ore home per hauler-minute over its latest work (`Fleet.work`), or null before there is any. */
+export function recovery(f: Fleet): number | null {
+  const w = f.work;
+  if (w.length < 2) return null;
+  let haulerSeconds = 0;
+  for (let i = 1; i < w.length; i++) haulerSeconds += w[i].haulers;
+  return haulerSeconds ? ((w[w.length - 1].ore - w[0].ore) / haulerSeconds) * 60 : 0;
+}
+
+/**
+ * A newborn's role, where colonies breed guards (`Config.breed`): a guard at a small chance (`Breed.base`), and a
+ * greater one that rises steeply with the colony's alarm per hauler past `Breed.threshold` (a response threshold),
+ * both falling to none as its guard share nears `Breed.inhibit`. Otherwise a hauler.
+ */
+function breedRole(s: Sim, f: Fleet): Role {
+  const b = f.cfg.breed!;
+  if (b.chance !== undefined) return f.rand() < b.chance ? 'guard' : 'hauler';
+  let guards = 0;
+  let haulers = 0;
+  for (const a of s.agents)
+    if (a.fleet === f.id) {
+      if (a.role === 'guard') guards++;
+      else if (a.role === 'hauler') haulers++;
+    }
+  const st = f.alarm / Math.max(1, haulers);
+  const urge = (st * st) / (st * st + b.threshold * b.threshold);
+  const held = Math.max(0, 1 - guards / Math.max(1, guards + haulers) / b.inhibit);
+  return f.rand() < (b.base + b.most * urge) * held ? 'guard' : 'hauler';
 }
 
 /**
@@ -3716,6 +3793,19 @@ function sampleGrowth(s: Sim, k: number) {
     for (const a of s.agents) if (!a.fleet && a.role === 'hauler' && a.gene !== null) genes[a.gene]++;
     s.trace.growth[k].genes = genes;
     s.trace.growth[k].oreBy = [...f.oreBy];
+  }
+  if (f.cfg.breed) {
+    const guards = s.fleets.map(() => ({ guards: 0, haulers: 0 }));
+    for (const a of s.agents) {
+      if (a.role === 'guard') guards[a.fleet].guards++;
+      else if (a.role === 'hauler') guards[a.fleet].haulers++;
+    }
+    s.trace.growth[k].guards = guards;
+    if (f.cfg.evolve) {
+      const byFleet = s.fleets.map((fl) => ({ genes: new Array(GENE.types).fill(0) as number[], oreBy: [...fl.oreBy] }));
+      for (const a of s.agents) if (a.role === 'hauler' && a.gene !== null) byFleet[a.fleet].genes[a.gene]++;
+      s.trace.growth[k].byFleet = byFleet;
+    }
   }
 }
 

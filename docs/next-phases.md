@@ -116,6 +116,9 @@ evidence: a test, a probe or a measurement, not a reading alone.
 
 ## Stage 3: Co-evolution
 
+Built, to a changed design: both colonies breed guards by alarm, and the lesson is that their guard numbers race. See
+[coevolution.md](coevolution.md). The plan below is kept as it was.
+
 ### What it should show
 
 Two populations that are each other's selective pressure. When one adapts, the pressure on the other changes, so neither

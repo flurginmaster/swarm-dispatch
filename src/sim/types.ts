@@ -93,6 +93,45 @@ export interface Config {
   growth?: Growth;
   /** Missions where the colony evolves (with `growth`): how a newborn inherits its gene. Unset elsewhere. See docs/evolution.md. */
   evolve?: Evolve;
+  /**
+   * Missions where colonies breed guards when attacked (Co-evolution): each newborn may be a guard, the more likely
+   * the more alarm its haulers have brought home. Every fleet on the mission breeds by it. Unset elsewhere.
+   */
+  breed?: Breed;
+}
+
+/**
+ * How a colony breeds guards, on missions where it does (`Config.breed`), as social insects raise soldiers when
+ * another colony attacks them (docs/coevolution.md). A hauler a guard knocks ore out of carries the mark of it
+ * (`Agent.hurt`) until it reaches home, where the mark adds to its colony's alarm (`Fleet.alarm`), which fades with
+ * a half-life. A newborn is a guard at a chance that rises steeply once the alarm per hauler passes `threshold`
+ * (a response threshold: s² / (s² + threshold²), to `most`), and falls as the colony's guard share nears `inhibit`,
+ * as soldiers hold back the making of more. Guards take no hauler's place: each birth costs ore from the store, as any
+ * does. A colony that is never attacked breeds no guards.
+ */
+export interface Breed {
+  /** Seconds for a colony's alarm to fade by half. */
+  halfLife: number;
+  /** Alarm per hauler at which a newborn's chance of being a guard is half of `most`. */
+  threshold: number;
+  /** 0..1: the chance a newborn is a guard however calm the colony: the few guards any colony keeps. */
+  base: number;
+  /** 0..1: the most alarm adds to a newborn's chance of being a guard. */
+  most: number;
+  /** 0..1: the guard share at which a colony stops breeding guards. */
+  inhibit: number;
+  /** Seconds of the colony's latest work its recovery (ore home per hauler-minute) is measured over, for the record. */
+  window: number;
+  /** Units of ore one blow from a guard knocks out of a load: a heavy load loses part, a light one all. */
+  force: number;
+  /** How far past the edge of its deposit a guard goes after another fleet's hauler, in cells, in place of RIVAL.zone. */
+  zone?: number;
+  /** Time per step of the lightest and heaviest hauler types, as multiples of a hauler's, in place of GENE's. */
+  pace?: [number, number];
+  /** The control, for studies and tests: births keep the starting mix of guards and haulers, whatever comes home. */
+  frozen?: boolean;
+  /** The other control, for studies and tests: a newborn is a guard at this fixed chance, whatever comes home. */
+  chance?: number;
 }
 
 /**
@@ -171,6 +210,12 @@ export interface OreSupply {
   seep?: number;
   /** 'regrow': the share of its `per` a fading deposit keeps once the colony's schedule has run (`Evolve.fade`). */
   fadeTo?: number;
+  /**
+   * 'regrow': seconds after which a hauler treats a deposit it last knew as empty as worth another look, since ore may
+   * have grown back unseen. It goes there only when it knows of no deposit with ore. Unset: an empty deposit stays
+   * written off until someone happens to see it again.
+   */
+  recheck?: number;
 }
 
 /** Ore under rubble (`OreRule` 'buried', or a map's `MapBuilder.buried`): a deposit nobody can see until every cell over it is clear. */
@@ -307,6 +352,8 @@ export interface Deposit extends DepositSpec {
   origin?: Deposit;
   /** Ore regrown in place (`OreSupply` 'regrow') that does not yet make a whole unit. */
   grow?: number;
+  /** Ore a guard knocked loose: the guard's fleet (Config.breed). */
+  knockedBy?: number;
 }
 
 /** A route around agents an agent saw jamming its path, planned on its own map. */
@@ -413,6 +460,8 @@ export interface Agent {
   /** A deposit it gave up on because it could not get near for the crowd, and until when it leaves it alone (HAUL.putOff). */
   putOff: Deposit | null;
   putOffUntil: number;
+  /** Missions where colonies breed guards: ore a guard has knocked out of it since it was last home, the mark it carries home. */
+  hurt: number;
   /** Its own map. Every route it plans, and every judgement of where it has looked, is made on this. */
   mind: Mind;
   /** Tick it last synced with the board (Common Picture), or -1. */
@@ -490,6 +539,10 @@ export interface Fleet {
   recent: Paid[];
   /** Missions where the colony evolves: ore brought home so far by each type. */
   oreBy: number[];
+  /** Missions where colonies breed guards (Config.breed): once a second, ore home so far and haulers alive, over the last `Breed.window`. */
+  work: { ore: number; haulers: number }[];
+  /** Missions where colonies breed guards: the alarm its haulers have brought home, fading with `Breed.halfLife`. */
+  alarm: number;
 }
 
 /** Ore brought home, and the type of the hauler that brought it. */
@@ -793,6 +846,10 @@ export interface GrowthSample {
   /** Missions where the colony evolves: living haulers of each type, and ore brought home so far by each type. */
   genes?: number[];
   oreBy?: number[];
+  /** Missions where colonies breed guards (Config.breed): each fleet's living guards and haulers. */
+  guards?: { guards: number; haulers: number }[];
+  /** Missions where colonies breed guards and evolve: each fleet's haulers of each type, and ore home so far by type. */
+  byFleet?: { genes: number[]; oreBy: number[] }[];
 }
 
 /** One rich deposit running out, on a run with several fleets (Trace.richOut). */
