@@ -3,6 +3,8 @@
   "private": true,
   "version": "0.1.0",
   "description": "A multiagent systems game: set the rules for an autonomous fleet, then watch what the group does.",
+  "license": "Apache-2.0",
+  "author": "Paul A. Avery",
   "type": "module",
   "scripts": {
     "dev": "vite",
