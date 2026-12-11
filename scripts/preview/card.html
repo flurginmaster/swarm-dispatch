@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- The picture shown when someone shares a link to the game: 1200 by 630. Drawn by scripts/preview/render.mjs. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Preview image</title>
+    <style>
+      html body { margin: 0; padding: 0; overflow: hidden; }
+      #preview { width: 1200px; height: 630px; box-sizing: border-box; padding: 0 28px 0 44px; display: flex; align-items: center; justify-content: space-between; background: var(--bg); color: var(--ink); }
+      #words { width: 330px; }
+      #words h1 { margin: 0; font: 700 70px/1 var(--font-display); letter-spacing: 0.01em; }
+      #words p { margin: 26px 0 0; font: 500 29px/1.32 var(--font-body); }
+      #words .small { color: var(--mute); font-size: 23px; }
+      #preview canvas { display: block; border: 1px solid var(--line); }
+    </style>
+  </head>
+  <body>
+    <div id="preview">
+      <div id="words">
+        <h1>Swarm Dispatch</h1>
+        <p>Set the rules. Watch what the swarm does.</p>
+        <p class="small">A multiagent systems game, free in your browser</p>
+      </div>
+      <canvas></canvas>
+    </div>
+    <script type="module" src="./card.js"></script>
+  </body>
+</html>
