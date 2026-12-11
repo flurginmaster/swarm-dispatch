@@ -24,8 +24,8 @@ jobs:
       - run: npm run build
 
   # Merges a pull request once tests and build pass, if it carries the
-  # `automerge` label (npm run ship adds it). The repo is private on the free
-  # plan, so GitHub's own auto-merge and branch protection are not available.
+  # `automerge` label (npm run ship adds it). Only someone who can manage the
+  # repository's labels can add it, and pull requests from forks are left out.
   automerge:
     needs: build
     if: >-

@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { LEVELS, levelSeed } from '../src/sim/levels';
-import { HAUL, VARY, createSim, routeOpen, runToEnd, withDefaults } from '../src/sim/sim';
+import { HAUL, VARY, createSim, routeOpen, runToEnd, withDefaults, player } from '../src/sim/sim';
 import type { Sim } from '../src/sim/types';
 
 /**
@@ -54,8 +54,8 @@ test('variation study', () => {
       const level = LEVELS[li];
       const runs = [levelSeed(li), ...Array.from({ length: seeds }, (_, n) => 1000 + n * 7919)].map((seed) => run(li, k, seed));
       const avg = (f: (s: Sim) => number) => runs.reduce((n, s) => n + f(s), 0) / runs.length;
-      const ore = avg((s) => s.delivered);
-      const sd = Math.sqrt(avg((s) => (s.delivered - ore) ** 2));
+      const ore = avg((s) => player(s).delivered);
+      const sd = Math.sqrt(avg((s) => (player(s).delivered - ore) ** 2));
       lines.push(
         [
           group.padEnd(8),

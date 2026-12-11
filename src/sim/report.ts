@@ -99,7 +99,7 @@ function digStory(s: Sim): string[] {
   out.push(
     `${s.level.switching ? 'Workers, while digging,' : `${diggers} diggers`} moved ${tr.moved} units of rubble and emptied ${tr.cleared} cell${tr.cleared === 1 ? '' : 's'}. ` +
       (again
-        ? `${again} of those units (${Math.round((again / tr.moved) * 100)}%) were rubble a digger had already moved once, picked up again from the piles diggers made.`
+        ? `${again} of those units (${again * 100 < tr.moved ? 'under 1' : Math.round((again / tr.moved) * 100)}%) ${again === 1 ? 'was' : 'were'} rubble a digger had already moved once, picked up again from the piles diggers made.`
         : 'None of it had been moved before.'),
   );
   if (tr.newPiles)
@@ -135,15 +135,18 @@ export function fallResponses(s: Sim) {
   const win = (90 * TPS) / TRACE_EVERY;
   return s.falls
     .filter((f) => f.t <= s.tick)
+    // Two falls can come down on the same tick: the crew answers them as one.
+    .filter((f, i, all) => all.findIndex((g) => g.t === f.t) === i)
     .map((f) => {
       // The first trace sample at or after the fall.
       const k0 = Math.ceil(f.t / TRACE_EVERY);
       let peak = 0;
       for (let k = k0; k <= k0 + win && k < s.trace.diggerSeries.length; k++) peak = Math.max(peak, diggingAt(s, k));
+      const already = k0 > 0 && s.trace.route[k0 - 1] > open;
       const closed = s.trace.route[k0 + 1] > open;
       let reopen = -1;
       if (closed) for (let k = k0 + 1; k < s.trace.route.length; k++) if (s.trace.route[k] <= open) { reopen = ((k - k0) * TRACE_EVERY) / TPS; break; }
-      return { t: f.t, closes: f.closes, peak, closed, reopen };
+      return { t: f.t, closes: s.falls.some((g) => g.t === f.t && g.closes), peak, closed, already, reopen };
     });
 }
 
@@ -158,7 +161,7 @@ function workStory(s: Sim): string[] {
   );
   for (const f of fallResponses(s))
     out.push(
-      `The rockfall at ${clock(f.t)} ${f.closed ? 'closed the road' : 'left a gap'}; at most ${f.peak} of ${workers} workers dug in the 90 s after it` +
+      `The rockfall at ${clock(f.t)} ${!f.closed ? 'left a gap' : f.already ? 'fell on a road already closed' : 'closed the road'}; at most ${f.peak} of ${workers} workers dug in the 90 s after it` +
         (f.closed ? (f.reopen >= 0 ? `, and the road reopened ${Math.round(f.reopen)} s later.` : ', and the road never reopened.') : '.'),
     );
   return out;
@@ -266,9 +269,9 @@ export function story(s: Sim): string[] {
   }
 
   // How fast news of each find reached a hauler.
-  const told = deps.filter((d) => d.seen >= 0 && d.known >= 0);
+  const told = deps.filter((d) => d.seen >= 0 && d.known >= 0 && !d.bare);
   const lags = told.map((d) => ({ d, lag: d.known - d.seen })).sort((p, q) => q.lag - p.lag);
-  const unheard = deps.filter((d) => d.seen >= 0 && d.known < 0 && d.amt0 > 0);
+  const unheard = deps.filter((d) => d.seen >= 0 && d.known < 0 && d.amt0 > 0 && !d.bare);
   const slow = lags.find((l) => l.lag >= 10 * TPS);
   const HOW = { radio: ', and arrived by radio', trail: ', and arrived along a trail', 'saw it': ', and only when a hauler stumbled on it', survey: ' from the survey', board: ', and arrived by the board', '': '' };
   if (slow) {
@@ -282,6 +285,13 @@ export function story(s: Sim): string[] {
   } else if (lags.length) {
     out.push(`News travelled fast: every find reached a hauler within ${secs(lags[0].lag)} of being spotted.`);
   }
+  const bare = found.filter((d) => d.bare);
+  if (bare.length)
+    out.push(
+      bare.length === 1
+        ? `The deposit at (${bare[0].x},${bare[0].y}) was already empty when ${bare[0].seenBy} first saw it.`
+        : `${bare.length} deposits were already empty when the fleet first saw them.`,
+    );
   const jam = tr.moments.find((m) => m.kind === 'deadlock');
   if (jam) out.push(`At ${clock(jam.t)}, ${jam.text.charAt(0).toLowerCase()}${jam.text.slice(1)}: a deadlock.`);
   if (unheard.length) {

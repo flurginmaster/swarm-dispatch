@@ -16,7 +16,7 @@ export function ChatterLog({ sim }: { sim: Sim }) {
         <em>LOG</em>{title}
       </h3>
       <ol>
-        {items.length === 0 && <li className="empty">Nothing yet. Start the mission.</li>}
+        {items.length === 0 && <li className="empty">{sim.tick ? 'No messages so far.' : 'Nothing yet. Start the mission.'}</li>}
         {items.map((e, i) => (
           <li key={`${e.t}-${i}`} className={e.kind === 'r' ? 'rival' : e.fleet ? 'fleet-b' : undefined}>
             <time>{formatTicks(e.t)}</time>

@@ -15,6 +15,8 @@ A fleet of scouts and haulers works a fogged grid to bring ore back to base befo
 - **The rival fleet,** on Contested Ground: how hostile it is (passive; pushy, with guards that push your haulers away from the deposits they claim; or hostile, whose guards also knock loads loose), and whether your haulers work alongside it or keep clear of deposits where they have seen its guards. They are the only two settings on that mission.
 - **Who digs,** on All Hands: every agent is a worker. Set the threshold its urge to dig must pass, how far apart the workers' own thresholds lie, and how far the urge must fade before a digger goes back to hauling.
 - **How the colony grows,** on Boom and Bust: ore home goes into a store that pays for new agents and feeds every agent, and agents wear out. Set the most agents the colony may have, what a birth costs, upkeep, working life, and how fast the deposits grow back and seep back. It is the only thing to set on that mission. See [docs/growth.md](docs/growth.md).
+- **How the colony evolves,** on Evolution: how often a newborn differs from its parent, and when the ore near base starts to run short. See [docs/evolution.md](docs/evolution.md).
+- **How readily colonies take alarm,** on Co-evolution: how much hurt stirs a colony into breeding guards, how fast the alarm fades, the most guards it may have, and the mutation rate. The rival follows the same settings. See [docs/coevolution.md](docs/coevolution.md).
 - **Diggers, the drop rule, worn paths and cave-ins,** on Shifting Ground: diggers (slow, see 4 cells, carry 4 units) work the biggest pile in sight and take from its thinnest cell. The drop rule sets where a load goes. **Clear out** (the default) takes only rubble where the rock closes in and carries it to open ground, such as the spoil chambers off the canyon, where spoil heaps may pile high. The older rules drop a load a few cells away, never onto or next to a pile bigger than the pile limit: heaped on the biggest pile nearby, spread where rubble is thinnest, or carried off until the rubble around thins out. Diggers can also keep off ground haulers have worn into a path. You also set how often the canyon caves in.
 
 Every run ends with a **run report**: a short account of what happened (when each find was spotted, how long news of it took to reach a hauler, where the haulers' time went); **what the mission teaches**, with its claim tested on your run against the other side of the claim on the same map and dice, and on new dice, and an honest verdict when the run went the other way (see [docs/lessons.md](docs/lessons.md)); ore home over time with the key moments marked, a table of every deposit, and **Same map, one change**, which replays the run from your opening rules with one rule changed at a time. Each replay uses the same map and dice as your run, plus four more runs with new dice to show whether a result was luck. Changing rules before you press Start rebuilds the run from its seed, so the replay of your own rules matches what you watched.
@@ -36,7 +38,7 @@ The Introduction button, left of Mission 1, opens a sheet on the agents, what sh
 
 Each rating comes with a note on what puts the mission there.
 
-**Complexity rank.** Each mission also has a rank from 1 (Simple) to 5 (Advanced), defined in `COMPLEXITY`. The rank follows the profile, and a test keeps the two in order. Each dimension tops out at 3, so the top missions can tie; rank 5 is for agents that switch role (All Hands) and for a rival fleet (Contested Ground).
+**Complexity rank.** Each mission also has a rank from 1 (Simple) to 5 (Advanced), defined in `COMPLEXITY`. The rank follows the profile, and a test keeps the two in order. Each dimension tops out at 3, so the top missions can tie; rank 5 is for agents that switch role (All Hands) and for fleets with competing goals (Contested Ground, Two Fleets and Co-evolution).
 
 **Patterns to watch for.** This section names recurring System Dynamics patterns and the missions that show them:
 - crowding;
@@ -45,7 +47,9 @@ Each rating comes with a note on what puts the mission there.
 - a tipping point;
 - a fix that moves the problem;
 - everyone acting at once;
-- gridlock.
+- boom and bust;
+- gridlock;
+- an arms race.
 
 | Mission | Complexity | Idea it teaches |
 | --- | --- | --- |
@@ -61,6 +65,8 @@ Each rating comes with a note on what puts the mission there.
 | Common Picture | 4 | Shared situational awareness: a board at base holds one picture for the whole fleet, which agents upload to and read only when linked to it. A human and machine idea, set against radio between peers, on a map where ore runs out and new ore surfaces far out. See [docs/common-picture.md](docs/common-picture.md) |
 | Contested Ground | 5 | Competition between swarms, an experiment: two fleets equal in every way mine one field until it is gone, and the rival may field guards. Set how hostile it is (passive, pushy, hostile) and whether your haulers keep clear of its guards; the result is your share of the field. See [docs/rival-fleets.md](docs/rival-fleets.md) |
 | Boom and Bust | 4 | Limits to growth, a 25-minute experiment: a colony that lives on its own harvest. Ore home pays for new agents and feeds them; deposits grow back, slowly once stripped bare. A colony that grows as fast as its store allows booms, strips the deposits, crashes, and booms again; one held to the size its ore can feed settles, and brings home more. Run it at 64×, or at Max to skip ahead. See [docs/growth.md](docs/growth.md) |
+| Evolution | 4 | Natural selection, a 25-minute experiment: haulers come in four types, from light and quick to heavy and slow, and each newborn takes after a hauler whose ore came home lately. The colony turns heavy while ore near base is plentiful, and light once it runs short. Nobody chooses it. See [docs/evolution.md](docs/evolution.md) |
+| Co-evolution | 5 | Arms races, a 25-minute experiment: two colonies alike in every way share three lanes of rich ore, and each breeds guards when its haulers come home hurt. Each colony's guards are the pressure on the other, so the two guard counts rise and fall together. See [docs/coevolution.md](docs/coevolution.md) |
 | Two Fleets | 5 | Competing approaches, a preview: two fleets on a mirror-image field, each with rules you set (the A and B tabs above the settings). Each shares news only with its own agents; no quota, each fleet's share of the ore, and the run ends once the field is mined out. See [docs/competing-fleets-plan.md](docs/competing-fleets-plan.md) |
 
 The run report shows how the run moved over time, not just its totals:
@@ -72,7 +78,7 @@ Maps come in four sizes (44 × 28 up to 132 × 84 cells), set per mission. Scrol
 
 ## Run it
 
-Requires Node 20 or later.
+Requires Node 22.12 or later.
 
 ```sh
 npm install
@@ -91,6 +97,8 @@ npx vitest run --config studies/vitest.config.ts studies/picture.study.ts  # Com
 npx vitest run --config studies/vitest.config.ts studies/shuffle.study.ts  # every mission on Shuffle right of way (GIVE_UP=0 turns giving up off)
 npx vitest run --config studies/vitest.config.ts studies/rivals.study.ts  # Contested Ground: every rival stance against both responses
 npx vitest run --config studies/vitest.config.ts studies/growth.study.ts  # a colony that grows and dies: shapes of its run under each rule (SEEDS, TIME, G)
+npx vitest run --config studies/vitest.config.ts studies/evolution.study.ts  # Evolution: how the colony's make-up turns, across seeds
+npx vitest run --config studies/vitest.config.ts studies/coevolution.study.ts  # Co-evolution: whether the two guard counts race, against a control
 npx vitest run --config studies/vitest.config.ts studies/boom.study.ts  # Boom and Bust: each growth setting's shape and ore, and the lesson check over 40 seeds
 npm run study:switching  # All Hands: threshold, spread, gap and radio across seeds (GRID=spread,gap,threshold,radio,both,fair)
 ```
@@ -106,7 +114,7 @@ npm run ship -- --no-merge    # open the PR but leave the merge to you
 npm run ship -- --skip-checks # skip the local test and build
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm test` and `npm run build` on every pull request and every push to main. When a pull request carries the `automerge` label and both pass, CI squash-merges it and deletes the branch. To stop a merge, remove the label before CI finishes. The repository is private on GitHub's free plan, so GitHub's own auto-merge and branch protection are not available; nothing stops a direct push to main or a manual merge of a failing PR.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm test` and `npm run build` on every pull request and every push to main. When a pull request carries the `automerge` label and both pass, CI squash-merges it and deletes the branch. To stop a merge, remove the label before CI finishes. Pull requests from forks never merge this way: the maintainer reviews and merges them by hand.
 
 ## Architecture
 
@@ -120,6 +128,8 @@ src/
     sim.ts          createSim and step: agents, minds, signals, the board, right of way, digging, scoring, debrief
     lessons.ts      what each mission teaches, and the check of a run against the other side of its claim
     report.ts       the run report's story, deposit table and "Same map, one change" variants
+    cycles.ts       booms and busts, and guard races, read off a run's population
+    jobs.ts         the run report's replays as plain data, for Web Workers
     sim.test.ts     determinism, invariants, and each mission's lesson over many seeds
   game/           useGame (the React hook that owns the sim loop and settings), storage, formatting
   render/         canvas drawing (drawMap), camera math, cached terrain layer and minimap
@@ -136,7 +146,7 @@ scripts/ship.mjs  push, open a PR and label it for CI to merge
 
 **Signals and stigmergy.** Trails, radio, beacons and the board are signals: they exist to inform. Stigmergy is only work that changes the environment so that it steers later work: deposits running out (including a rival fleet's mining), diggers moving rubble, the paths haulers wear, and digging that opens the road. Blocking, and guards pushing and knocking loads loose, are neither: physical interference between agents. [docs/ontology.md](docs/ontology.md) classifies every mechanism.
 
-**Fleets.** Every side in a run is a `Fleet` (`Sim.fleets`): its rules, base, score, dice, trails, radio rings, board and the ground it has seen. Most missions have one, the player's (`player(s)`); Two Fleets and Contested Ground have two (`Level.fleets` adds fleets past the first, each with its own base and defaults). Contested Ground's rival is an `opponent`: a fleet the player does not set, with no tab of its own, the player's equal but for its guards, and whose stance the player picks in its panel. Guards and keeping clear work between any two fleets, by each fleet's own `aggression` and `contest`. Agents follow their own fleet's rules (`cfgOf`), and radio, trails and the board never cross between fleets. The map's fog lifts wherever any fleet has looked (on Contested Ground, the rival too), or, by choice, where one fleet has. Saved settings keep the player's fleet under the same key as always, and the other fleets the player sets under their own; a rival always starts on its own defaults. Each fleet's trails and radio rings are drawn in its own color: fleet B's in its outline color, a rival's in red. A fingerprint test (`src/sim/fingerprint.test.ts`) pins how every mission plays out, so a refactor that should change nothing is shown to change nothing. See [docs/competing-fleets-plan.md](docs/competing-fleets-plan.md).
+**Fleets.** Every side in a run is a `Fleet` (`Sim.fleets`): its rules, base, score, dice, trails, radio rings, board and the ground it has seen. Most missions have one, the player's (`player(s)`); Two Fleets, Contested Ground and Co-evolution have two (`Level.fleets` adds fleets past the first, each with its own base and defaults). Contested Ground's rival is an `opponent`: a fleet the player does not set, with no tab of its own, the player's equal but for its guards, and whose stance the player picks in its panel. Guards and keeping clear work between any two fleets, by each fleet's own `aggression` and `contest`. Agents follow their own fleet's rules (`cfgOf`), and radio, trails and the board never cross between fleets. The map's fog lifts wherever any fleet has looked (on Contested Ground, the rival too), or, by choice, where one fleet has. Saved settings keep the player's fleet under the same key as always, and the other fleets the player sets under their own; a rival always starts on its own defaults. Each fleet's trails and radio rings are drawn in its own color: fleet B's in its outline color, a rival's in red. A fingerprint test (`src/sim/fingerprint.test.ts`) pins how every mission plays out, so a refactor that should change nothing is shown to change nothing. See [docs/competing-fleets-plan.md](docs/competing-fleets-plan.md).
 
 **From settings to a run.** The panels edit `Settings`; `withDefaults` merges them over the mission's defaults into a `Config`, and `createSim(level, config, seed)` builds the run. Changing rules before Start rebuilds the run from its seed, so the run report can replay the same map and dice with one rule changed (`variantsFor` in report.ts) and check the mission's claim (`judge` in lessons.ts). The report's replays run as jobs (`src/sim/jobs.ts`) on plain data, a `RunBase` of the mission's id, each fleet's opening rules and the seed, so they can run in Web Workers: `src/game/replayPool.ts` runs up to four at once, one fewer than the computer's cores, and falls back to the page, one replay per browser task, where workers are unavailable.
 

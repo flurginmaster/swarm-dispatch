@@ -1115,7 +1115,7 @@ describe('lessons', () => {
       expect(shown, level.id).toBeGreaterThanOrEqual(seeds.length * 0.4);
       expect(shown, level.id).toBeGreaterThan(v.filter((x) => x === 'against').length * 2);
     }
-  }, 1_200_000); // with Co-evolution (41 runs of 25 minutes, two colonies) it took 583 s locally
+  }, 3_600_000); // with Co-evolution (41 runs of 25 minutes, two colonies) it took 583 s locally, and 817 to 1441 s on GitHub runners
 
   it('says plainly when a run goes against the lesson', () => {
     const li = at('shifting-ground');

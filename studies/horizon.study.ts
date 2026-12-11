@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { LEVELS, levelSeed } from '../src/sim/levels';
-import { createSim, step, withDefaults } from '../src/sim/sim';
+import { createSim, step, withDefaults, player } from '../src/sim/sim';
 import { TPS } from '../src/sim/grid';
 
 /** How open the short way is in each 240 s window of a long run, with and without diggers. */
@@ -37,7 +37,7 @@ test('horizon', () => {
       const line = open.map((v, w) => Math.round((100 * v) / n[w]));
       line.forEach((v, w) => (sums[w] += v));
       endOpen.forEach((v, w) => (ends[w] += v ? 1 : 0));
-      if (process.env.VERBOSE || seed === seeds[0]) rows.push(`diggers ${diggers} seed ${seed}${seed === seeds[0] ? ' (own)' : ''}: ${line.join(' / ')}  fell ${s.trace.fell} ore ${s.delivered}`);
+      if (process.env.VERBOSE || seed === seeds[0]) rows.push(`diggers ${diggers} seed ${seed}${seed === seeds[0] ? ' (own)' : ''}: ${line.join(' / ')}  fell ${s.trace.fell} ore ${player(s).delivered}`);
     }
     rows.push(`${drop} diggers ${diggers} collapse ${collapse} mean open per window: ${sums.map((v) => Math.round(v / seeds.length)).join(' / ')}; open at window end: ${ends.join(' / ')} of ${seeds.length}`);
   }

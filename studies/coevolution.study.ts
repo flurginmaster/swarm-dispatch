@@ -58,7 +58,7 @@ const MAPS: Record<string, { rival: [number, number]; build: (g: MapBuilder) => 
   },
 };
 
-function level(breeds: boolean, chance?: number): Level {
+function level(chance?: number): Level {
   const map = MAPS[S('MAP', 'field')];
   const base = LEVELS[0].defaults;
   return {
@@ -158,7 +158,7 @@ test('coevolution', () => {
     let cycles = 0;
     const strict = TESTS.map(() => 0);
     for (const seed of seeds) {
-      const rows = runOne(level(breeds, chance), seed).slice(12);
+      const rows = runOne(level(chance), seed).slice(12);
       if (breeds) for (const r of rows) for (const k of [0, 1]) { lived += r.pop[k]; guarded += r.share[k] * r.pop[k]; }
       const sh = [0, 1].map((k) => smooth(rows.map((r) => r.share[k]), 3));
       const sw = sh.map((v) => swings(v, 0.1));
@@ -178,7 +178,7 @@ test('coevolution', () => {
     appendFileSync(out, `\nCycling (both guard shares swing both ways by 0.1, in step at r > 0.3): ${cycles} of ${N}\n`);
     appendFileSync(out, `Stricter: ${TESTS.map(([amp, r, lag], k) => `swings ${amp}, r > ${r}, lag ≤ ${lag * 10} s: ${strict[k]}`).join('; ')}\n`);
     if (process.env.TRACE_SEED && breeds) {
-      const rows = runOne(level(breeds), Number(process.env.TRACE_SEED));
+      const rows = runOne(level(), Number(process.env.TRACE_SEED));
       appendFileSync(out, `\nTrace, seed ${process.env.TRACE_SEED}, each minute: guard share A / B, size A / B, recovery A / B\n${rows.filter((_, i) => i % 6 === 5).map((r, i) => `${i + 1}: ${f(r.share[0])}/${f(r.share[1])} ${r.pop[0]}/${r.pop[1]} ${f(r.rate[0])}/${f(r.rate[1])}`).join('\n')}\n`);
     }
   }

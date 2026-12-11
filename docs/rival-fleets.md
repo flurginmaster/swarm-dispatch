@@ -72,8 +72,8 @@ What it shows:
 - **Hostile guards give the rival the larger share.** Working alongside a hostile rival, the player's share falls to 44.2%, and the player comes out ahead in 1 run in 40. The guards cost the rival 3 haulers, and it still comes out ahead.
 - **Pushy guards alone give little.** Pushed haulers walk back in, and a pushy guard lets loaded ones go, so working alongside a pushy rival comes out close to even (47.6%, ahead in 10 runs in 40). Against a fleet that keeps clear, the player's share falls to 36.4%. The lesson check compares the default hostile rival with a passive one while the player keeps clear; it is shown in all 40 pairs.
 - **On trails, keeping clear does not pay.** It cuts the loads knocked loose from 36.4 to 20.6 per run, but a hauler on trails knows little besides the deposit its trail leads to, so one that turns away spends its time searching. Ore it gives up at the guarded deposits goes to the rival.
-- **Guards slow the field down,** with about 400 to 600 pushes a run: it is mined out in 4½ to 5½ minutes, against 3:23 with no guards.
-- **The lesson check** compares the rival as it is with a passive rival on the same map and dice, by the player's share of the field (3 points either way counts as too close to call). From the defaults it is shown in all 40 pairs, from either side, and on the mission's own seed (38% against a hostile rival, 50% against a passive one).
+- **Guards slow the field down,** with about 400 to 600 pushes a run: it is mined out in 4½ to 5½ minutes, against 3:18 with no guards.
+- **The lesson check** compares the rival as it is with a passive rival on the same map and dice, by the player's share of the field (3 points either way counts as too close to call). From the defaults it is shown in all 40 pairs, from either side, and on the mission's own seed (31% against a hostile rival, 45% against a passive one).
 
 ## Where the edge appears
 
@@ -86,7 +86,7 @@ On the ore chart the two fleets run level for the first two minutes or so, then 
 | Hostile, work alongside | 46.5% | 41.0% | 33.8% | 0.8, 1.4, 2.2 |
 | Hostile, keep clear (defaults) | 41.3% | 28.9% | 12.1% | 0.8, 1.4, 2.3 |
 
-On the mission's own seed at the defaults: 38%, 29%, 10%, and 0% after all three rich deposits are empty.
+On the mission's own seed at the defaults: 40%, 16%, 19%.
 
 Why it happens:
 - **The guards gather.** A guard whose deposit runs dry moves on to the biggest it still knows has ore. So the guards gather on the last rich deposits, just when every hauler of both fleets has to go there, since it is the only ore left.
@@ -117,4 +117,4 @@ Environment 3 (ore taken by a rival as the run goes, until the field is gone), a
 
 ## Still open
 
-- **Answers to guards.** The player's fleet can only work alongside or keep clear. Guards of its own, deception (scent that leads the rival's haulers nowhere) or defence belong to the Evolution mission (phase 6 of [competing-fleets-plan.md](competing-fleets-plan.md)).
+- **Answers to guards.** The player's fleet can only work alongside or keep clear. Guards of its own came with Co-evolution, where both colonies breed them ([coevolution.md](coevolution.md)); deception (scent that leads the rival's haulers nowhere) has not been tried.

@@ -67,7 +67,7 @@ ore near each base (`co-evolution` in `src/sim/levels.ts`). Growth is fixed: bir
 minute and lives 90 s, the colony is capped at 80 and starts with 20 ore. The player sets the alarm settings and the
 mutation rate in the colony panel; the rival panel is hidden, because the rival follows the player's rules.
 
-The live strip and the report show the guard chart (each colony's guard share over time), and each colony's make-up and
+The live strip and the report show the guard chart (how many guards each colony has, over time), and each colony's make-up and
 ore per hauler by type, the rival's in shades of red.
 
 ## The lesson and its check
@@ -131,4 +131,3 @@ colonies ore is not settled, so the lesson makes no claim about it.
 
 - The darkest red and blue steps of the make-up charts are faint (contrast about 2.4 to 1).
 - The "light" end label of the ore-per-type chart can overlap its line.
-- The user has not yet played the finished mission.

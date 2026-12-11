@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { LEVELS, levelSeed } from '../src/sim/levels';
-import { createSim, step, withDefaults } from '../src/sim/sim';
+import { createSim, step, withDefaults, player } from '../src/sim/sim';
 import { TPS } from '../src/sim/grid';
 
 /**
@@ -40,7 +40,7 @@ test('jam', () => {
         }
       } else inJam = 0;
     }
-    ore += s.delivered;
+    ore += player(s).delivered;
   }
   rows.unshift(`${level.id} ${JSON.stringify(patch)}: jams ${jams}, jam seconds ${(jamTicks / TPS).toFixed(0)}, ore ${(ore / seeds.length).toFixed(1)} over ${seeds.length} seeds`);
   writeFileSync(process.env.OUT ?? 'jam.txt', rows.join('\n') + '\n');

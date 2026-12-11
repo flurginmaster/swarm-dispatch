@@ -1,6 +1,6 @@
 # Plan: competing fleets, then an evolving swarm
 
-**Status:** phases 1 to 6 are built, and phase 7, Co-evolution, is next (see [next-phases.md](next-phases.md)).
+**Status:** all seven phases are built; the last, Co-evolution, is described in [coevolution.md](coevolution.md).
 - **Phases 1 to 3:** fleets as objects, with every mission playing out exactly as before (the fingerprint test); a first two-fleet mission with per-fleet settings and a shared view; and Contested Ground's rival rebuilt as a fleet of its own.
 - **Trimmed on 30 November:** the tournament study and the competition missions (section 3) are dropped, growth (section 4) becomes the first part of Evolution, and eavesdropping (section 2.5) waits until Evolution wants deception.
 - **Since:** growth (phase 4) and Boom and Bust (4b), then hauler types and inheritance (5) and the Evolution mission (6), whose design is in [evolution.md](evolution.md).
@@ -197,7 +197,7 @@ Built on fleets with growth. Each **agent carries a genome**: the dispositions t
 | 4b. Boom and Bust (done, PR 28) | The limits-to-growth mission: a colony panel, booms and busts measured (`cycles.ts`), a colony story in the report | A colony held to 40 beats one that may grow to 150, 40/0/0 over 40 seeds and on its own seed; every other fingerprint unchanged |
 | 5. Hauler types and inheritance (done, PR 36) | Four hauler types trading speed against capacity; a newborn takes the type of a hauler whose ore came home lately, with mutation; near ore whose regrowth fades; ontology and world-models rows (inheritance: a third channel, parent to offspring) | Every existing fingerprint matches exactly; tests cover types, inheritance, mutation and the fade; a study shows the colony turning heavy, then light |
 | 6. Evolution (done, PRs 37 to 39) | The Evolution mission, type colours on the map, type charts, live charts under the map on every mission, 64× and Max speeds | The colony turns heavy, then light, on 40 of 40 new seeds and on its own seed; with no fade it stays heavy |
-| 7. Co-evolution (next) | A mission where the rival's guards are the pressure and the rival evolves too; see [next-phases.md](next-phases.md), phases G and H | To be agreed with the user |
+| 7. Co-evolution (done) | A mission where the rival's guards are the pressure and the rival evolves too; see [next-phases.md](next-phases.md), phases G and H | To be agreed with the user |
 | Dropped | Tournament study, Head to Head, Two Niches; eavesdropping (section 2.5) parked until Evolution wants deception | – |
 
 Each phase ships as its own PR, merged once CI passes and the user says so. Phases 1, 2 and 4 were the bulk of the engineering; phases 4b, 5 and 6 were mostly design and balance, driven by studies, and phase 7 will be too.

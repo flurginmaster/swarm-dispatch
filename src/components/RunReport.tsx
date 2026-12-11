@@ -364,7 +364,10 @@ const MOMENT_SHOWN: Moment['kind'][] = [
 /** Past this many moments of one kind, the moment lane leaves that kind out. */
 const MOST_OF_A_KIND = 20;
 /** How a kind of moment left off the lane is named in the chart's note. */
-const MOMENT_NAME: Partial<Record<Moment['kind'], string>> = { knock: 'knocks', emptied: 'deposits running empty', found: 'finds', known: 'deposits first heard of' };
+const MOMENT_NAME: Partial<Record<Moment['kind'], string>> = {
+  knock: 'knocks', emptied: 'deposits running empty', found: 'finds', known: 'deposits first heard of', 'first-ore': 'first loads home',
+  surfaced: 'deposits surfacing', deadlock: 'deadlocks', 'cave-in': 'cave-ins', opened: 'times the short way opened', closed: 'times it closed',
+};
 const CW = 640;
 const CH = 210;
 const PAD = { l: 34, r: 12, t: 12, b: 34 };
@@ -509,19 +512,21 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
             ))}
           </>
         ) : (
-          <span>Hover the chart to read it. Ticks under the time axis mark key moments{phases.length ? '; dashed lines mark each rich deposit running out' : ''}{crowded.length ? `. Too many to mark, so left off: ${crowded.map((k) => `${count.get(k)} ${MOMENT_NAME[k] ?? k}`).join(', ')}` : ''}.</span>
+          <span>Hover the chart to read it{moments.length > 0 ? '. Ticks under the time axis mark key moments' : ''}{phases.length ? '; dashed lines mark each rich deposit running out' : ''}{crowded.length ? `. Too many to mark, so left off: ${crowded.map((k) => `${count.get(k)} ${MOMENT_NAME[k] ?? k}`).join(', ')}` : ''}.</span>
         )}
       </div>
-      <details>
-        <summary>Every key moment ({moments.length})</summary>
-        <ol className="moments">
-          {moments.map((m, k) => (
-            <li key={k}>
-              <time>{clock(m.t)}</time> {m.text}
-            </li>
-          ))}
-        </ol>
-      </details>
+      {moments.length > 0 && (
+        <details>
+          <summary>Every key moment ({moments.length})</summary>
+          <ol className="moments">
+            {moments.map((m, k) => (
+              <li key={k}>
+                <time>{clock(m.t)}</time> {m.text}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </div>
   );
 }
@@ -552,7 +557,7 @@ function RoadStrip({ sim, x }: { sim: Sim; x: (t: number) => number }) {
           <i className="s3" /> short way open
         </li>
         <li>
-          <i className="road-key" /> closed: haulers go the long way round
+          <i className="road-key" /> {sim.level.switching ? 'closed: there is no other way through' : 'closed: haulers go the long way round'}
         </li>
       </ul>
     </div>
@@ -624,7 +629,7 @@ function DepositTable({ sim }: { sim: Sim }) {
                 ({d.x},{d.y}){d.surfaced > 0 && <small> surfaced {clock(d.surfaced)}</small>}
               </td>
               <td>{d.amt0}</td>
-              <td>{d.seen >= 0 ? `${clock(d.seen)} ${d.seenBy}` : 'never'}</td>
+              <td>{d.seen >= 0 ? `${clock(d.seen)} ${d.seenBy}${d.bare ? ', empty' : ''}` : 'never'}</td>
               <td>{d.known >= 0 ? `${clock(d.known)} ${HOW[d.knownHow]}` : '—'}</td>
               <td>{when(d.firstOre)}</td>
               <td>{when(d.emptied)}</td>

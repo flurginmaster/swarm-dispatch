@@ -76,5 +76,5 @@ describe('fingerprint', () => {
     }
     const was = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, string>;
     expect(now).toEqual(was);
-  }, 300_000);
+  }, 900_000); // 148 s locally; GitHub runners have taken 208 to 352 s
 });
