@@ -34,6 +34,8 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
   const won = sim.over === 'win';
   const exp = sim.level.experiment;
   const colony = sim.level.growth ? cycles(sim) : null;
+  // Evolution holds its colony at one size, so its phase plot follows the make-up instead. Co-evolution's colonies grow and shrink.
+  const steady = !!sim.fleets[0].cfg.evolve && !sim.fleets[0].cfg.breed;
   const stars = starsFor(sim);
   const { explored, waitFrac } = stats(sim);
   const lines = useMemo(() => story(sim), [sim]);
@@ -162,8 +164,8 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
               <GrowthChart sim={sim} />
             </section>
             <section>
-              <h3>The colony against its ore</h3>
-              <PhasePlot sim={sim} />
+              <h3>{steady ? "The colony's make-up against its ore" : 'The colony against its ore'}</h3>
+              <PhasePlot sim={sim} makeup={steady} />
             </section>
           </>
         )}

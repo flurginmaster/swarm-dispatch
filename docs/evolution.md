@@ -131,7 +131,9 @@ suggests what to try: no mutation, a later fade, or none.
 **Charts**, in the run report and live under the map (`TypeMix` and `TypeYield` in `src/components/Dynamics.tsx`):
 the colony's make-up by type over time, and ore each light and each heavy hauler brought home a minute, with the
 fade shaded. The live strip (`src/components/LiveStrip.tsx`) shows them as the run goes, thinned to about 300
-points, and can be hidden; on All Hands it shows hauling against digging. Every timeline marks where the player
+points, and can be hidden; on All Hands it shows hauling against digging. The report's phase plot
+(`PhasePlot`) draws the average hauler type against the ore in the ground, not colony size as on Boom and Bust and
+Co-evolution: this colony is held at 42, so its size would draw a flat line. Every timeline marks where the player
 changed the rules mid-run (`Sim.changeLog`).
 
 **What-if replays** change Evolution's own settings (no mutation, double the mutation, near ore that never fades, a

@@ -408,18 +408,22 @@ export function GrowthChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
 /**
  * The colony against its ore: each point is one moment of the run, with the ore in the ground across and the
  * colony's size up. A colony that settles winds into a point; one that overshoots swings out in a loop; one that
- * collapses falls to the floor.
+ * collapses falls to the floor. Evolution holds the colony at one size, so there the upright axis is what does
+ * change, its haulers' average type (`makeup`).
  */
-export function PhasePlot({ sim }: { sim: Sim }) {
+export function PhasePlot({ sim, makeup }: { sim: Sim; makeup?: boolean }) {
   const g = sim.trace.growth;
   const [hover, setHover] = useState<number | null>(null);
   if (g.length < 2) return null;
-  const pop = g.map((s) => Object.values(s.pop).reduce((a, b) => a + (b ?? 0), 0));
+  const size = (s: GrowthSample) => Object.values(s.pop).reduce((a, b) => a + (b ?? 0), 0);
+  const meanType = (s: GrowthSample) => (s.genes ?? []).reduce((a, n, i) => a + n * i, 0) / Math.max(1, (s.genes ?? []).reduce((a, n) => a + n, 0));
+  const pop = g.map(makeup ? meanType : size);
   const W = 320;
   const H = 240;
-  const P = { l: 34, r: 12, t: 10, b: 30 };
+  const P = { l: makeup ? 48 : 34, r: 12, t: 10, b: 30 };
   const xTop = niceTop(Math.max(...g.map((s) => s.ground)));
-  const yTop = niceTop(Math.max(...pop));
+  const yTop = makeup ? GENE.types - 1 : niceTop(Math.max(...pop));
+  const yMarks: [number, string][] = makeup ? GENE.names.map((name, i) => [i, name]) : [0, yTop / 2, yTop].map((v) => [v, String(v)]);
   const x = (v: number) => P.l + (v / xTop) * (W - P.l - P.r);
   const y = (v: number) => H - P.b - (v / yTop) * (H - P.t - P.b);
   const pts = g.map((s, k) => `${x(s.ground).toFixed(1)},${y(pop[k]).toFixed(1)}`).join(' ');
@@ -438,18 +442,18 @@ export function PhasePlot({ sim }: { sim: Sim }) {
   const last = g.length - 1;
   return (
     <div className="chart phase">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Colony size against ore in the ground, over the run" onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
-        {[0, yTop / 2, yTop].map((v) => (
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${makeup ? "Average hauler type" : "Colony size"} against ore in the ground, over the run`} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+        {yMarks.map(([v, name]) => (
           <g key={`y${v}`}>
             <line className="grid" x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} />
-            <text className="axis" x={P.l - 6} y={y(v) + 4} textAnchor="end">{v}</text>
+            <text className="axis" x={P.l - 6} y={y(v) + 4} textAnchor="end">{name}</text>
           </g>
         ))}
         {[0, xTop / 2, xTop].map((v) => (
           <text key={`x${v}`} className="axis" x={x(v)} y={H - P.b + 14} textAnchor="middle">{v}</text>
         ))}
         <text className="axis" x={(P.l + W - P.r) / 2} y={H - 4} textAnchor="middle">ore in the ground</text>
-        <text className="axis" x={P.l + 4} y={P.t + 9}>agents</text>
+        <text className="axis" x={P.l + 4} y={P.t + 9}>{makeup ? 'average hauler' : 'agents'}</text>
         <polyline className="phase-path" points={pts} />
         <circle className="phase-start" cx={x(g[0].ground)} cy={y(pop[0])} r={4} />
         <circle className="phase-end" cx={x(g[last].ground)} cy={y(pop[last])} r={4} />
@@ -463,10 +467,13 @@ export function PhasePlot({ sim }: { sim: Sim }) {
         {hover != null ? (
           <>
             <b>{clock(tickOf(sim, hover))}</b>
-            <span> · {pop[hover]} agents · {Math.round(g[hover].ground)} ore in the ground</span>
+            <span> · {makeup ? `average hauler ${GENE.names[Math.round(pop[hover])]} (${pop[hover].toFixed(1)} of ${GENE.types - 1})` : `${pop[hover]} agents`} · {Math.round(g[hover].ground)} ore in the ground</span>
           </>
         ) : (
-          <span>The run as a path: ore across, agents up. Hover a point to see when it was.</span>
+          <span>
+            The run as a path: ore across, {makeup ? 'the average hauler, light to heavy,' : 'agents'} up.
+            {makeup && ' The colony stays the same size throughout; what changes is its make-up.'} Hover a point to see when it was.
+          </span>
         )}
       </div>
     </div>

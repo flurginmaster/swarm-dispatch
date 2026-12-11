@@ -399,18 +399,19 @@ export const LEVELS: Level[] = [
     },
     goal: 'Deliver 118 ore. The deposits near base are small, and new ones surface far out across the map as the run goes on.',
     brief: 'Your agents radio what they find, and what they know of the ground, to whoever is near, as on other missions. A board at base can hold one picture for the whole fleet instead: every agent that reaches it uploads what it knows and reads what everyone else uploaded. That is a human and machine idea, with no counterpart in a natural swarm. Read only at base it is free, and scouts walk each find home; a live link reaches agents up to 18 cells out, for 3 fleet slots.',
-    // 118: a board read at base wins about 3 runs in 4, radio between peers about 1 in 4. See docs/common-picture.md.
+    // 118: a board read at base wins about 19 runs in 20, radio between peers about 1 in 7. See docs/common-picture.md.
     quota: 118,
     time: 180,
     budget: 18,
     size: 'medium',
     board: { reach: 18, cost: 3 },
     defaults: { comm: 'radio', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    // Each far deposit surfaces before the ore already out has run dry, so haulers are seldom left with none to find.
     events: [
-      { t: 300, x: 8, y: 8, r: 2, amt: 22 },
-      { t: 600, x: 58, y: 34, r: 2, amt: 22 },
-      { t: 900, x: 57, y: 7, r: 2, amt: 22 },
-      { t: 1200, x: 9, y: 34, r: 2, amt: 22 },
+      { t: 200, x: 8, y: 8, r: 2, amt: 22 },
+      { t: 450, x: 58, y: 34, r: 2, amt: 22 },
+      { t: 700, x: 57, y: 7, r: 2, amt: 22 },
+      { t: 950, x: 9, y: 34, r: 2, amt: 22 },
     ],
     build(g) {
       g.setBase(33, 21);
