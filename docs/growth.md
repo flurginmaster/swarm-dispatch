@@ -179,7 +179,7 @@ The claim: *a colony held to 40 agents brings home more ore than one that grows 
 ore home (30 ore counts as even). From the Shuffle defaults, against a colony held to 40: 40 shown, 0 against, 0 even
 (1380.3 vs 1667.2 ore home on average), and shown on the mission's own seed (1406 vs 1653). From a colony held to 40, against one that may
 grow to 150: 40 shown, 0 against, 0 even. Recounted on December 6, after haulers began giving up on a deposit they could
-not get any nearer to (docs/lessons.md). The test suite (`each growth claim holds`) checks 8 pairs from each side and
+not get any nearer to (docs/lessons.md). The test suite (`src/sim/lessons-growth.slow.test.ts`) checks 8 pairs from each side and
 the own seed, since a run takes about 4 s.
 
 ### What the player sees

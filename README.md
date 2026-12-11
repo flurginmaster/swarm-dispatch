@@ -88,7 +88,8 @@ npm run dev        # http://localhost:5173
 Other scripts:
 
 ```sh
-npm test           # simulation tests (Vitest)
+npm test           # every test (Vitest); several minutes
+npm run test:fast  # the same without the lesson checks over many seeds
 npm run build      # type-check and production build into dist/
 npm run preview    # serve the production build
 npm run study:diggers  # balance study for the Shifting Ground experiment (a few minutes)
@@ -114,7 +115,7 @@ npm run ship -- --no-merge    # open the PR but leave the merge to you
 npm run ship -- --skip-checks # skip the local test and build
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm test` and `npm run build` on every pull request and every push to main. When a pull request carries the `automerge` label and both pass, CI squash-merges it and deletes the branch. To stop a merge, remove the label before CI finishes. Pull requests from forks never merge this way: the maintainer reviews and merges them by hand.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs every test and `npm run build` on every pull request and every push to main. The slow lesson checks (`*.slow.test.ts`) each get a job of their own, and the `build` check passes only when all the jobs do. When a pull request carries the `automerge` label and `build` passes, CI squash-merges it and deletes the branch. To stop a merge, remove the label before CI finishes. Pull requests from forks never merge this way: the maintainer reviews and merges them by hand.
 
 ## Architecture
 
@@ -130,7 +131,8 @@ src/
     report.ts       the run report's story, deposit table and "Same map, one change" variants
     cycles.ts       booms and busts, and guard races, read off a run's population
     jobs.ts         the run report's replays as plain data, for Web Workers
-    sim.test.ts     determinism, invariants, and each mission's lesson over many seeds
+    sim.test.ts     determinism and invariants
+    lessons*.slow.test.ts  each mission's lesson over many seeds
   game/           useGame (the React hook that owns the sim loop and settings), storage, formatting
   render/         canvas drawing (drawMap), camera math, cached terrain layer and minimap
   components/     the UI: mission bar, HUD, map, legend, settings panels, chatter log, Introduction, run report, charts

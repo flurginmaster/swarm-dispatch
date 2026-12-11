@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "ship": "node scripts/ship.mjs",
     "test": "vitest run",
+    "test:fast": "vitest run --exclude \"**/*.slow.test.ts\"",
     "test:watch": "vitest",
     "study:diggers": "vitest run --config studies/vitest.config.ts studies/diggers.study.ts",
     "study:flows": "vitest run --config studies/vitest.config.ts studies/flows.study.ts --reporter=verbose",
