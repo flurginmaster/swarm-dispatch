@@ -92,7 +92,7 @@ is a rise or fall of 15 points.
 
 On the mission's own seed (1421) it is shown: each colony's guards peaked at 35%, yours swung twice and the rival's 3
 times, and the shares moved together (correlation 0.88), the rival's about 100 s ahead. The test
-`each observed claim holds over many dice and on the mission's own seed` checks it.
+`src/sim/lessons-co-evolution.slow.test.ts` checks it.
 
 The control still shows a race on some seeds: guards knock haulers whatever their birth rule, and the colonies' sizes
 swing with their stores, so the guard shares wander together by chance. Breeding by alarm makes the race three times as

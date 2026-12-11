@@ -1059,64 +1059,7 @@ describe('lessons', () => {
     }
   });
 
-  // Each claim is checked over paired runs on new dice: it must hold far more often than it fails,
-  // or the report would be teaching something the game does not show.
-  it('each claim holds over many dice, from the defaults and from the other side', () => {
-    const seeds = Array.from({ length: 40 }, (_, k) => 1000 + k * 7919);
-    for (const level of LEVELS) {
-      const li = LEVELS.indexOf(level);
-      const lesson = LESSONS[level.id];
-      // A colony's run is long and crowded; growth missions get a shorter check of their own, below.
-      if (!lesson.other || level.growth) continue;
-      const base = createSim(level, withDefaults(level), levelSeed(li));
-      for (const start of [{}, lesson.other(player(base).startCfg).patch]) {
-        const s0 = createSim(level, withDefaults(level, { ...level.defaults, ...start, crew: { ...level.defaults.crew, ...start.crew } }), levelSeed(li));
-        const side = lesson.other(player(s0).startCfg);
-        const v = seeds.map((seed) => judge(lesson, side, runWith(s0, {}, seed), runWith(s0, side.patch, seed)).verdict);
-        const shown = v.filter((x) => x === 'shown').length;
-        const against = v.filter((x) => x === 'against').length;
-        expect(shown, level.id).toBeGreaterThanOrEqual(seeds.length * 0.4);
-        expect(shown, level.id).toBeGreaterThan(against * 2);
-      }
-    }
-  }, 900_000); // it took 165 s on a GitHub runner with ten missions; Sandbox, run to the last unit of ore, adds about 160 s locally
-
-  // Growth missions run 25 minutes with up to 150 agents, so the check here is 8 pairs from each side, and the
-  // mission's own seed, which must show the lesson. studies/boom.study.ts runs the full 40 pairs (docs/growth.md).
-  it('each growth claim holds over new dice and on the mission\'s own seed, from the defaults and from the other side', () => {
-    const seeds = Array.from({ length: 8 }, (_, k) => 1000 + k * 7919);
-    for (const level of LEVELS.filter((l) => l.growth && LESSONS[l.id].other)) {
-      const li = LEVELS.indexOf(level);
-      const lesson = LESSONS[level.id];
-      const base = createSim(level, withDefaults(level), levelSeed(li));
-      for (const start of [{}, lesson.other!(player(base).startCfg).patch]) {
-        const s0 = createSim(level, withDefaults(level, { ...level.defaults, ...start }), levelSeed(li));
-        const side = lesson.other!(player(s0).startCfg);
-        const judged = (seed: number) => judge(lesson, side, runWith(s0, {}, seed), runWith(s0, side.patch, seed)).verdict;
-        expect(judged(levelSeed(li)), `${level.id} own seed`).toBe('shown');
-        const v = seeds.map(judged);
-        expect(v.filter((x) => x === 'shown').length, level.id).toBeGreaterThanOrEqual(seeds.length * 0.75);
-        expect(v.filter((x) => x === 'against').length, level.id).toBe(0);
-      }
-    }
-  }, 300_000);
-
-  // A claim about the run itself (All Hands, Evolution, Co-evolution) is held to the same bar on new dice, and the first run players see never
-  // goes against it: it shows it, or could not tell (a road that reopened too late for the turn back).
-  it("each observed claim holds over many dice and on the mission's own seed", () => {
-    const seeds = Array.from({ length: 40 }, (_, k) => 1000 + k * 7919);
-    for (const level of LEVELS.filter((l) => LESSONS[l.id].observe)) {
-      const li = LEVELS.indexOf(level);
-      const observe = LESSONS[level.id].observe!;
-      const run = (seed: number) => runToEnd(createSim(level, withDefaults(level), seed));
-      expect(observe.of(run(levelSeed(li))).verdict, `${level.id} own seed`).not.toBe('against');
-      const v = seeds.map((seed) => observe.of(run(seed)).verdict);
-      const shown = v.filter((x) => x === 'shown').length;
-      expect(shown, level.id).toBeGreaterThanOrEqual(seeds.length * 0.4);
-      expect(shown, level.id).toBeGreaterThan(v.filter((x) => x === 'against').length * 2);
-    }
-  }, 3_600_000); // with Co-evolution (41 runs of 25 minutes, two colonies) it took 583 s locally, and 817 to 1441 s on GitHub runners
-
+  // That each claim holds over many dice is checked in lessons*.slow.test.ts.
   it('says plainly when a run goes against the lesson', () => {
     const li = at('shifting-ground');
     const s = runToEnd(createSim(LEVELS[li], withDefaults(LEVELS[li]), levelSeed(li)));
