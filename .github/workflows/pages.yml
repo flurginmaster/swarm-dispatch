@@ -1,0 +1,54 @@
+name: Pages
+
+# Builds the game and publishes it at https://flurginmaster.github.io/swarm-dispatch/ whenever main changes. The
+# tests are not run again here: main only takes pull requests whose `build` check passed.
+on:
+  push:
+    branches: [main]
+  # By hand, and by CI's automerge job: a merge made with the workflow token does not set off the push above.
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build site
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # The site hands out copies of React and the fonts, whose licenses ask to travel with them.
+      - name: Add the licenses
+        run: |
+          mkdir dist/licenses
+          cp LICENSE NOTICE dist/licenses/
+          for p in react react-dom scheduler @fontsource/chakra-petch @fontsource/ibm-plex-mono @fontsource/ibm-plex-sans; do
+            cp "node_modules/$p/LICENSE" "dist/licenses/$(basename "$p").txt"
+          done
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

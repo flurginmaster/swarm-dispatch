@@ -2,6 +2,8 @@
 
 A browser game about multiagent systems. You never move a unit: you set the rules an autonomous fleet follows, then watch what the group does with them.
 
+**[Play it in your browser](https://flurginmaster.github.io/swarm-dispatch/)**: nothing to install.
+
 A fleet of scouts and haulers works a fogged grid to bring ore back to base before a storm hits. Each agent only acts on what it has seen or heard: it targets deposits it has a report of, plans routes on its own map, around rock it has seen itself (unseen ground counts as open until it looks; no map is shared by the fleet), and judges crowding from the destinations it can hear on the radio. You choose:
 
 - **Fleet mix:** a fixed budget split between scouts (fast, see 7 cells, carry nothing) and haulers (carry ore, see 2 cells), plus, where a mission offers them, beacons, which come on top of the budget.
@@ -116,6 +118,8 @@ npm run ship -- --skip-checks # skip the local test and build
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs every test and `npm run build` on every pull request and every push to main. The slow lesson checks (`*.slow.test.ts`) each get a job of their own, and the `build` check passes only when all the jobs do. When a pull request carries the `automerge` label and `build` passes, CI squash-merges it and deletes the branch. To stop a merge, remove the label before CI finishes. Pull requests from forks never merge this way: the maintainer reviews and merges them by hand.
+
+The game is published at <https://flurginmaster.github.io/swarm-dispatch/> by [.github/workflows/pages.yml](.github/workflows/pages.yml), which builds and deploys `main` after every merge.
 
 ## Architecture
 
