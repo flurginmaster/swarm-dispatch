@@ -1130,8 +1130,10 @@ describe('Common Picture', () => {
 
   it('a board read at base does better than silent agents with no board', () => {
     const seeds = [3, 5, 8, 13, 21, 34];
-    const ore = (patch: Partial<Config>) => seeds.reduce((n, seed) => n + player(play(i, { ...patch }, seed)).delivered, 0);
-    expect(ore({ board: 'base', comm: 'silent' })).toBeGreaterThan(ore({ board: 'none', comm: 'silent' }) * 1.1);
+    // Wins, not ore: a run ends at its quota, so a fleet that always gets there shows no more ore than that.
+    const wins = (patch: Partial<Config>) => seeds.filter((seed) => play(i, { ...patch }, seed).over === 'win').length;
+    expect(wins({ board: 'base', comm: 'silent' })).toBeGreaterThanOrEqual(5);
+    expect(wins({ board: 'none', comm: 'silent' })).toBeLessThanOrEqual(1);
   });
 });
 
