@@ -543,6 +543,8 @@ export interface Fleet {
   work: { ore: number; haulers: number }[];
   /** Missions where colonies breed guards: the alarm its haulers have brought home, fading with `Breed.halfLife`. */
   alarm: number;
+  /** Ore other fleets' guards have knocked out of its haulers. */
+  lost: number;
 }
 
 /** Ore brought home, and the type of the hauler that brought it. */
@@ -753,6 +755,8 @@ export interface DepositTrace {
   surfaced: number;
   seen: number;
   seenBy: string;
+  /** It was already empty when first seen (a rival got there first, say). */
+  bare?: boolean;
   /** First tick any hauler knew it had ore, and how it found out. */
   known: number;
   knownHow: 'saw it' | 'radio' | 'trail' | 'survey' | 'board' | '';
@@ -921,7 +925,7 @@ export interface Sim {
   /** Ground anyone on the map has seen, the player's fleets and any rival alike, and how many cells: the fog drawn by default. Drawing only. */
   shown: Uint8Array;
   shownCount: number;
-  /** Ore guards knocked out of other fleets' haulers (it lies where it fell), how many loads, and how often guards pushed another fleet's haulers. */
+  /** Ore guards knocked out of other fleets' haulers, every fleet's together (`Fleet.lost` is one fleet's); it lies where it fell. */
   spilled: number;
   /** Ore lying on the ground, by cell (`Deposit.dropped`), while it has any left. */
   loose: Map<number, Deposit>;
@@ -933,9 +937,11 @@ export interface Sim {
   nextOre: number;
   regrown: number;
   surfaced: number;
+  /** How many loads guards knocked ore out of. */
   knocks: number;
   /** When the chatter log last noted a knock, so it notes one every so often. Log only. */
   knockNoted: number;
+  /** How often guards pushed another fleet's agents aside. */
   shoves: number;
   /** The base of the agent acting now, which its routes home lead to. */
   home: Point;

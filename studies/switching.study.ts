@@ -1,7 +1,7 @@
 import { test } from 'vitest';
 import { TPS } from '../src/sim/grid';
 import { LEVELS, levelSeed } from '../src/sim/levels';
-import { TASK, TRACE_EVERY, createSim, routeOpen, runToEnd, withDefaults } from '../src/sim/sim';
+import { TASK, TRACE_EVERY, createSim, routeOpen, runToEnd, withDefaults, player } from '../src/sim/sim';
 import type { Settings, Sim } from '../src/sim/types';
 
 /**
@@ -44,7 +44,7 @@ function measure(s: Sim) {
   }
   const workers = s.agents.filter((a) => a.worker).length;
   return {
-    ore: s.delivered, open: routeOpen(s), sw: s.trace.switches / workers,
+    ore: player(s).delivered, open: routeOpen(s), sw: s.trace.switches / workers,
     peak: peak / falls.length, reopen: reopen / falls.length, quiet: baseline / Math.max(1, falls.length - 1),
   };
 }

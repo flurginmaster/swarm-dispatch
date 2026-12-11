@@ -70,7 +70,7 @@ With no diggers, haulers used to stand still for minutes: on 18 of 21 runs (the 
 - **Sealed in.** A hauler in a pocket the rubble closed on both sides, with no way home, had nothing to do but wait for diggers that never came.
 - **Jams in a narrowing canyon.** As the rubble builds up, the way through winds and narrows to one cell. Loaded haulers pile into it, the front ones find it shut, and the ones behind are in the way back.
 
-Now a hauler with no other way climbs over rubble, four times slower than it walks: one sealed in climbs out toward home, and one that has stood in one cell for 20 s with rubble beside it climbs toward where it was going, if the rubble lies that way. It moves no rubble, and nobody plans a route over it, so the road shuts as before: the claim above still comes out 38 shown, 1 against, 1 even from both sides, and the own seed is unchanged. Workers on All Hands dig themselves out instead, so they do not climb.
+Now a hauler with no other way climbs over rubble, four times slower than it walks: one sealed in climbs out toward home, and one that has stood in one cell for 20 s with rubble beside it climbs toward where it was going, if the rubble lies that way. It moves no rubble, and nobody plans a route over it, so the road shuts as before: the claim above still held from both sides when it was rechecked (the table above has the latest count), and the own seed is unchanged. Workers on All Hands dig themselves out instead, so they do not climb.
 
 Over the same 21 runs, 7 now have a hauler still for 30 s or more, 15 haulers in all, and the longest stop is 69 s, mostly a crowd queueing while the hauler at its front climbs. With six diggers there were 2 such haulers (41 s at most) before and none after.
 

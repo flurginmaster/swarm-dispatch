@@ -1,4 +1,4 @@
-import { DIG, DIRS, PING_TICKS, fleetLetter, played, rivalFleet, vision, player } from '../sim';
+import { DIG, DIRS, PING_TICKS, cfgOf, fleetLetter, played, reach, rivalFleet, vision, player } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -310,7 +310,6 @@ export function drawMap(
   // The beacon network: a line between a fleet's beacons close enough to hear each other.
   const posts = s.agents.filter((a) => a.state === 'planted');
   if (posts.length) {
-    const reach = (a: Agent) => { const k = s.fleets[a.fleet].cfg; return k.beaconRange ?? k.range; };
     cx.strokeStyle = P.beacon;
     cx.lineWidth = 1;
     cx.globalAlpha = player(s).cfg.comm === 'radio' ? 0.45 : 0.15;
@@ -319,7 +318,7 @@ export function drawMap(
     for (let i = 0; i < posts.length; i++)
       for (let j = i + 1; j < posts.length; j++) {
         const [a, b] = [posts[i], posts[j]];
-        if (a.fleet !== b.fleet || (a.x - b.x) ** 2 + (a.y - b.y) ** 2 > reach(a) ** 2) continue;
+        if (a.fleet !== b.fleet || (a.x - b.x) ** 2 + (a.y - b.y) ** 2 > reach(s, a) ** 2) continue;
         cx.moveTo((a.x + 0.5) * c, (a.y + 0.5) * c);
         cx.lineTo((b.x + 0.5) * c, (b.y + 0.5) * c);
       }
@@ -490,11 +489,11 @@ export function drawMap(
     cx.beginPath();
     cx.arc(px, py, vision(sel) * c, 0, TAU);
     cx.stroke();
-    if (player(s).cfg.comm === 'radio') {
+    if (cfgOf(s, sel).comm === 'radio') {
       cx.strokeStyle = P.radio;
       cx.setLineDash([2, 6]);
       cx.beginPath();
-      cx.arc(px, py, player(s).cfg.range * c, 0, TAU);
+      cx.arc(px, py, reach(s, sel) * c, 0, TAU);
       cx.stroke();
       cx.strokeStyle = P.ink;
     }
@@ -510,7 +509,7 @@ export function drawMap(
   cx.restore();
 
   // Minimap, once the view no longer shows the whole map.
-  if (view.zoom > 1.02) drawMinimap(cx, s, view, P, terrain);
+  if (view.zoom > 1.02) drawMinimap(cx, s, view, P, terrain, viewFleet, seen);
 
   // Storm clock along the bottom edge.
   const frac = 1 - s.tick / s.limit;
@@ -518,7 +517,7 @@ export function drawMap(
   cx.fillRect(0, view.height - 3, view.width * frac, 3);
 }
 
-function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palette, terrain: TerrainLayer) {
+function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palette, terrain: TerrainLayer, viewFleet: number | null, seen: Uint8Array) {
   const m = minimapRect(view, s.grid);
   const k = m.w / s.grid.w;
   cx.fillStyle = P.bg;
@@ -526,13 +525,14 @@ function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palett
   cx.imageSmoothingEnabled = false;
   cx.drawImage(terrain.image, m.x, m.y, m.w, m.h);
   for (const d of s.deposits) {
-    if (!(d.seen || d.rivalSeen) || d.amt <= 0) continue;
+    const shown = viewFleet == null ? d.seen || d.rivalSeen : !!seen[s.grid.idx(d.x, d.y)];
+    if (!shown || d.amt <= 0) continue;
     cx.fillStyle = P.ore;
     cx.fillRect(m.x + d.x * k - 1.5, m.y + d.y * k - 1.5, 3, 3);
   }
   for (const a of s.agents) {
     const rival = s.fleets[a.fleet].opponent;
-    if (rival && !s.shown[s.grid.idx(a.x, a.y)]) continue;
+    if ((rival || (viewFleet != null && a.fleet !== viewFleet)) && !seen[s.grid.idx(a.x, a.y)]) continue;
     cx.fillStyle = rival ? P.danger : a.fleet ? P.fleetB : agentColor(a, P);
     cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
   }

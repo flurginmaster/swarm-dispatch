@@ -89,8 +89,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .hud { display: grid; grid-template-columns: 2fr repeat(4, 1fr); gap: 8px; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 8px 10px; min-width: 0; }
 .stat-label { display: block; font: 500 10px/1.2 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
-.stat output { display: block; font: 600 20px/1.3 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat output { display: block; font: 600 20px/1.3 var(--font-display); font-variant-numeric: tabular-nums; }
 .stat output small { font: 400 12px var(--font-mono); color: var(--mute); }
+/* A tile with more to say than a figure is twice as wide. */
+.stat.wide { grid-column: span 2; }
 .bar { height: 5px; background: var(--line); margin-top: 4px; position: relative; overflow: hidden; }
 .bar i { position: absolute; inset: 0 auto 0 0; background: var(--ore); transition: width 0.2s; }
 .stat.warn output { color: var(--danger); }
@@ -135,6 +137,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .dot.hauler { background: var(--hauler); }
 .dot.beacon { background: var(--beacon); }
 .dot.digger { background: var(--digger); }
+.dot.guard { background: var(--guard); }
 .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .ways > div { border-left: 2px solid var(--line); padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: 4px; }
 .ways b { font: 600 14px var(--font-display); }

@@ -49,7 +49,7 @@ export function Hud({ sim }: { sim: Sim }) {
       </div>
       )}
       {sim.level.growth && (
-        <div className={`stat${player(sim).hunger > 0 ? ' warn' : ''}`}>
+        <div className={`stat wide${player(sim).hunger > 0 ? ' warn' : ''}`}>
           <span className="stat-label">Colony</span>
           <output>
             {population(sim)}{' '}
@@ -81,13 +81,13 @@ export function Hud({ sim }: { sim: Sim }) {
         </output>
       </div>
       {rival && (
-        <div className={`stat${sim.spilled ? ' warn' : ''}`}>
+        <div className={`stat wide${player(sim).lost ? ' warn' : ''}`}>
           <span className="stat-label">Rival's ore</span>
           <output>
             {rival.delivered}{' '}
             <small>
               {(field ? (rival.delivered / field) * 100 : 0).toFixed(1)}% of all ore
-              {sim.spilled > 0 && `, ${sim.spilled} of yours lost`}
+              {player(sim).lost > 0 && `, ${player(sim).lost} of yours knocked loose`}
             </small>
           </output>
         </div>

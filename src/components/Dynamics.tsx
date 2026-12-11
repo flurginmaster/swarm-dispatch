@@ -133,9 +133,9 @@ export function FlowChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
                 ratio >= 1
                   ? ': at least the average collapse, so the canyon drains between bursts'
                   : ratio >= 0.85
-                    ? ': a little under the average collapse, so a run of cave-ins gets ahead of it and the road closes for a while'
+                    ? ': a little under the average collapse, so a run of cave-ins can get ahead of it and close the road for a while'
                     : ': well under the average collapse, so rubble builds up and the road closes for longer and longer'
-              }. Across many runs, crews at 1.0 or more held the road open nine-tenths of the end of the run or better. The canyon was empty ${pct(emptyShare)} of the time; then diggers can only carry out what falls in, which is keeping up, not a limit.`}
+              }. Across many runs, crews at 1.0 or more held the road open at least nine-tenths of the time toward the end of the run. The canyon was empty ${pct(emptyShare)} of the time; then diggers can only carry out what falls in, which is keeping up, not a limit.`}
       </p>
       </>)}
       <svg viewBox={`0 0 ${CW} ${H1}`} role="img" aria-label={`Rubble in the canyon over time, ending at ${stock[last]} units`} onPointerMove={onMove} onPointerLeave={onLeave}>
@@ -284,8 +284,8 @@ export function RoleTimeline({ sim, compact }: { sim: Sim; compact?: boolean }) 
         {shut.map(([a, b]) => (
           <rect key={a} className="shut-span" x={x(a)} y={PAD.t} width={Math.max(1, x(b) - x(a))} height={H - PAD.t - PAD.b} />
         ))}
-        {falls.map((f) => (
-          <g key={f.t}>
+        {falls.map((f, i) => (
+          <g key={i}>
             <line className="phase-mark" x1={x(f.t)} x2={x(f.t)} y1={PAD.t} y2={H - PAD.b} />
             {f.closes && <text className="axis" x={x(f.t) + 3} y={PAD.t + 9}>road shut</text>}
           </g>
@@ -500,10 +500,10 @@ function FadeSpan({ sim, x, h }: { sim: Sim; x: (t: number) => number; h: number
   );
 }
 
-/** A colony's make-up over time: its haulers by type, stacked, heavy at the bottom and light on top. */
 /** One fleet's hauler types and ore by type at a sample: the player's from the sample itself, another's from byFleet. */
 const mixOf = (s: GrowthSample, fleet: number) => (fleet ? (s.byFleet?.[fleet] ?? {}) : s) as { genes?: number[]; oreBy?: number[] };
 
+/** A colony's make-up over time: its haulers by type, stacked, heavy at the bottom and light on top. */
 export function TypeMix({ sim, compact, fleet = 0 }: { sim: Sim; compact?: boolean; fleet?: number }) {
   const g = sim.trace.growth.map((s) => mixOf(s, fleet));
   const n = g.length;
@@ -560,13 +560,13 @@ export function TypeMix({ sim, compact, fleet = 0 }: { sim: Sim; compact?: boole
   );
 }
 
+/** Fewer haulers of a kind than this, and the light-against-heavy chart leaves that kind's line out. */
+const FEWEST_TO_MEASURE = 3;
+
 /**
  * Ore each hauler brought home a minute, for the light haulers (the lighter half of the types) and the heavy ones,
  * over the minute up to each moment. Where the lines cross, the colony's make-up starts to turn.
  */
-/** Fewer haulers of a kind than this, and the light-against-heavy chart leaves that kind's line out. */
-const FEWEST_TO_MEASURE = 3;
-
 export function TypeYield({ sim, compact, fleet = 0 }: { sim: Sim; compact?: boolean; fleet?: number }) {
   const g = sim.trace.growth.map((s) => mixOf(s, fleet));
   const n = g.length;

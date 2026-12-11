@@ -106,7 +106,7 @@ Agents under a rockfall scramble clear to the nearest open cell outside it befor
 
 ### With two big falls
 
-40 seeds, at the defaults, the whole 8 minutes:
+40 seeds, at the defaults, the whole 8 minutes, measured on 2026-12-05. The lesson check has been recounted since; [lessons.md](lessons.md) has the latest count.
 
 | Comm | Ore home | Road open | Switches |
 | --- | --- | --- | --- |

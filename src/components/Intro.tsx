@@ -8,13 +8,13 @@ interface Props {
   onClose: () => void;
 }
 
-const ROLE_ORDER: Role[] = ['scout', 'hauler', 'beacon', 'digger'];
+const ROLE_ORDER: Role[] = ['scout', 'hauler', 'beacon', 'digger', 'guard'];
 const ROLE_JOB: Record<Role, string> = {
   scout: 'Explores. Sees far, carries nothing.',
   hauler: 'Carries ore home. Sees little.',
   beacon: 'Set out across the map before the run. Never moves; relays radio farther than anyone.',
   digger: 'Moves rubble out of the way.',
-  guard: "Claims a deposit and pushes other fleets' haulers away from it; a hostile one knocks their loads loose. Only a pushy or hostile fleet fields them.",
+  guard: "Claims a deposit and drives another fleet's haulers off it, or knocks their ore loose. Only where fleets meet.",
 };
 const RANKS = [1, 2, 3, 4, 5] as ComplexityRank[];
 
@@ -64,6 +64,12 @@ const PATTERNS: { name: string; kind: string; what: string; where: string }[] = 
     kind: 'Overshoot and collapse',
     what: 'A colony that builds an agent whenever it can afford one outgrows its ore before anything stops it: agents built in the boom live on after the deposits are stripped. It starves down to a few, the deposits grow back, and it booms again. Held below what the ore can feed, it settles, and brings home more.',
     where: 'Boom and Bust',
+  },
+  {
+    name: 'Arms race',
+    kind: 'Escalation',
+    what: "Each colony answers the other's blows by breeding more guards, which deal more blows. Neither colony means to race. The answer comes a minute or two late, so the two guard counts climb one after the other, and fall back when guards that carry nothing leave a colony short of ore.",
+    where: 'Co-evolution',
   },
   {
     name: 'Gridlock',
@@ -227,8 +233,8 @@ export function Intro({ current, onPlay, onClose }: Props) {
               <b>Competition and conflict</b>
               <p>
                 Another fleet, with goals of its own. It competes just by taking ore first; it may also get in the way, or
-                set out to wreck your work. Nothing is said between the fleets: each only sees what the other does. Only in
-                Contested Ground.
+                set out to wreck your work. Nothing is said between the fleets: each only sees what the other does. In Contested
+                Ground, Two Fleets and Co-evolution.
               </p>
             </div>
           </div>

@@ -28,13 +28,29 @@ interface Item {
 export function AgentLegend({ sim }: { sim: Sim }) {
   const roles = rolesOf(sim.level);
   const has = (r: string) => roles.includes(r as (typeof roles)[number]) || (r === 'digger' && !!sim.level.switching);
+  const rival = rivalFleet(sim);
+  const evolves = !!player(sim).cfg.evolve;
+  // On a mission that fixes how agents share news, the other way's marks never appear.
+  const fixed = sim.level.fixed?.comm;
+  const trails = fixed ? fixed === 'trails' : player(sim).cfg.comm === 'trails' || has('scout');
+  const radio = fixed ? fixed === 'radio' : true;
   const yours: Item[] = [];
   if (has('scout')) yours.push({ icon: <Icon>{tri('var(--scout)')}</Icon>, label: 'Scout: sees 7 cells, carries nothing' });
-  yours.push(
-    { icon: <Icon>{dot('var(--hauler)')}</Icon>, label: sim.level.switching ? 'Worker hauling, empty' : 'Hauler, empty' },
-    { icon: <Icon>{dot('var(--lead)')}</Icon>, label: 'Hauler heading out on a lead (a trail or the radio)' },
-    { icon: <Icon>{dot('var(--hauler)', 'var(--ore)')}</Icon>, label: 'Hauler carrying ore home' },
-  );
+  if (evolves)
+    yours.push(
+      { icon: <Icon><circle cx="8" cy="8" r="4" fill="var(--type-0)" /></Icon>, label: 'Light hauler, empty: the lighter the type, the smaller and paler' },
+      { icon: <Icon><circle cx="8" cy="8" r="6.5" fill="var(--type-3)" /></Icon>, label: 'Heavy hauler, empty' },
+      { icon: <Icon>{dot('var(--type-2)', 'var(--ore)')}</Icon>, label: 'Hauler carrying ore home' },
+    );
+  else
+    yours.push(
+      { icon: <Icon>{dot('var(--hauler)')}</Icon>, label: sim.level.switching ? 'Worker hauling, empty' : 'Hauler, empty' },
+      {
+        icon: <Icon>{dot('var(--lead)')}</Icon>,
+        label: `Hauler heading out on a lead (${[trails && 'a trail', radio && 'the radio'].filter(Boolean).join(' or ')})`,
+      },
+      { icon: <Icon>{dot('var(--hauler)', 'var(--ore)')}</Icon>, label: 'Hauler carrying ore home' },
+    );
   if (has('beacon'))
     yours.push(
       {
@@ -65,7 +81,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
   yours.push({
     icon: (
       <Icon>
-        <circle cx="8" cy="8" r="4" fill="var(--hauler)" />
+        <circle cx="8" cy="8" r="4" fill={evolves ? 'var(--type-1)' : 'var(--hauler)'} />
         <circle cx="8" cy="8" r="7" fill="none" stroke="var(--danger)" strokeWidth="1.5" />
       </Icon>
     ),
@@ -84,11 +100,13 @@ export function AgentLegend({ sim }: { sim: Sim }) {
           ),
           label: 'Rival hauler carrying ore',
         },
-        { icon: <Icon><polygon points="14,8 3,3 3,13" fill="none" stroke="var(--danger)" strokeWidth="1.5" /></Icon>, label: 'Rival scout' },
-        { icon: <Icon><polygon points="3,3 13,3 13,9 8,14 3,9" fill="var(--danger)" stroke="var(--ink)" strokeWidth="1.2" /></Icon>, label: 'Rival guard (pushy or hostile only)' },
+        ...(rival?.roles.includes('scout')
+          ? [{ icon: <Icon><polygon points="14,8 3,3 3,13" fill="none" stroke="var(--danger)" strokeWidth="1.5" /></Icon>, label: 'Rival scout' }]
+          : []),
+        { icon: <Icon><polygon points="3,3 13,3 13,9 8,14 3,9" fill="var(--danger)" stroke="var(--ink)" strokeWidth="1.2" /></Icon>, label: rival?.cfg.breed ? 'Rival guard' : 'Rival guard (pushy or hostile only)' },
         { icon: <Icon><rect x="6" y="6" width="4" height="4" fill="var(--ore)" /></Icon>, label: 'Ore a guard knocked loose' },
         { icon: <Icon><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="var(--danger)" strokeDasharray="3 2" /></Icon>, label: 'Rival base' },
-        ...(rivalFleet(sim)?.cfg.comm === 'trails'
+        ...(rival?.cfg.comm === 'trails'
           ? [{ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--danger)" opacity="0.5" /></Icon>, label: "Rival's scent trail" }]
           : []),
       ]
@@ -106,8 +124,8 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       label: 'Deposit, with ore left (empty once mined out)',
     },
   ];
-  if (player(sim).cfg.comm === 'trails' || has('scout')) map.push({ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--trail)" opacity="0.5" /></Icon>, label: 'Scent trail' });
-  map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeWidth="1.5" opacity="0.7" /></Icon>, label: 'Radio ring: someone heard news' });
+  if (trails) map.push({ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--trail)" opacity="0.5" /></Icon>, label: 'Scent trail' });
+  if (radio) map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeWidth="1.5" opacity="0.7" /></Icon>, label: 'Radio ring: someone heard news' });
   if (sim.hasRubble)
     map.push(
       { icon: <Icon><rect x="3" y="3" width="10" height="10" fill="var(--rubble)" /></Icon>, label: 'Rubble (block size: how much)' },
@@ -161,7 +179,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
         {group('The fleets', fleets)}
         {group('The map', map)}
       </div>
-      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is a rival, or one of yours blocked for a while.</p>
+      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival ? 'a rival, or ' : ''}one of yours blocked for a while.</p>
     </details>
   );
 }

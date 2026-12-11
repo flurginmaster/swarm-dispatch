@@ -25,11 +25,11 @@ const REWALK_TICKS = 300;
 export const decayOf = (memory: number) => 0.985 + (memory / 100) * 0.0145;
 
 export const vision = (a: Agent) => ROLES[a.role].vision;
-/** Budget slots left for agents once radio is paid for. */
 /** Fleet slots radio takes on a mission. */
 export const radioCost = (level: Level) => level.radioCost ?? RADIO_COST;
 /** Fleet slots the board's live link takes, on missions with a board. */
 export const linkCost = (s: Sim, f: Fleet = s.fleets[0]) => (s.level.board && f.cfg.board === 'live' ? s.level.board.cost : 0);
+/** Budget slots left for agents once radio and any live link are paid for. */
 export const fleetSize = (s: Sim, f: Fleet = s.fleets[0]) => f.budget - (f.cfg.comm === 'radio' ? radioCost(s.level) : 0) - linkCost(s, f);
 /** The player's fleet: the one the controls, the HUD and the report are about. */
 export const player = (s: Sim): Fleet => s.fleets[0];
@@ -39,7 +39,6 @@ export const played = (s: Sim): Fleet[] => s.fleets.filter((f) => !f.opponent);
 export const rivalFleet = (s: Sim): Fleet | null => s.fleets.find((f) => f.opponent) ?? null;
 /** Whether a mission fields a rival fleet the player does not set. */
 export const hasRival = (level: Level) => !!level.fleets?.some((f) => f.opponent);
-/** An agent of a pushy or hostile fleet gives way to no agent of another fleet, and shoves past it. */
 /** A guard of a pushy or hostile fleet: the only agent that pushes past, and outranks, other fleets' agents. */
 const pushy = (s: Sim, a: Agent) => a.role === 'guard' && s.fleets[a.fleet].cfg.aggression !== 'passive';
 /** The fleet an agent belongs to. */
@@ -217,6 +216,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       oreBy: new Array(GENE.types).fill(0),
       work: [],
       alarm: 0,
+      lost: 0,
     },
   ];
   // Fleets besides the player's: their own base, rules and dice.
@@ -254,6 +254,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       oreBy: new Array(GENE.types).fill(0),
       work: [],
       alarm: 0,
+      lost: 0,
     });
   });
   const s: Sim = {
@@ -431,6 +432,7 @@ function markKnown(s: Sim, d: Deposit, how: 'saw it' | 'radio' | 'trail' | 'boar
   if (tr.known >= 0) return;
   tr.known = s.tick;
   tr.knownHow = how;
+  if (d.dropped) return;
   moment(s, 'known', how === 'trail'
     ? `A hauler followed a trail to (${d.x},${d.y})`
     : how === 'radio'
@@ -767,7 +769,7 @@ function forgetCell(s: Sim, m: Mind, i: number) {
 }
 
 /** How far this agent's radio carries: beacons and scouts may have stronger radios than the rest. */
-function reach(s: Sim, a: Agent): number {
+export function reach(s: Sim, a: Agent): number {
   const c = cfgOf(s, a);
   return a.role === 'beacon' ? c.beaconRange ?? c.range : a.role === 'scout' ? c.scoutRange ?? c.range : c.range;
 }
@@ -883,7 +885,9 @@ function senseSites(s: Sim, a: Agent) {
       const tr = s.trace.deposits[d.id - 1];
       tr.seen = s.tick;
       tr.seenBy = agentLabel(a);
-      moment(s, 'found', `${agentLabel(a)} spotted ${d.amt0} ore at (${d.x},${d.y})`);
+      if (!has) tr.bare = true;
+      // Ore lying loose, knocked or dropped, is not a deposit: the run's key moments leave it out.
+      if (!d.dropped) moment(s, 'found', `${agentLabel(a)} ${has ? `spotted ${d.amt0} ore at (${d.x},${d.y})` : `found the deposit at (${d.x},${d.y}) already empty`}`);
     }
     if (has && a.role === 'hauler' && !a.fleet && !groundPile(s, d)) markKnown(s, d, a.lead === 'trail' ? 'trail' : 'saw it');
     const before = a.known.get(d);
@@ -2557,8 +2561,9 @@ function actGuard(s: Sim, a: Agent) {
     const n = force ? Math.min(prey.carry, force) : prey.carry;
     const pile = dropOre(s, prey.x, prey.y, n);
     s.spilled += n;
+    fleetOf(s, prey).lost += n;
     s.knocks++;
-    if (s.knocks === 1) moment(s, 'knock', `A rival guard knocked the load out of ${agentLabel(prey)}`);
+    if (s.knocks === 1) moment(s, 'knock', `${fleetOf(s, a).opponent ? 'A rival guard' : 'A guard of yours'} knocked ${n} ore out of ${agentLabel(prey)}`);
     // The log keeps one knock every so often, with the running total, not every one.
     if (s.tick - s.knockNoted >= WARN_LOG_TICKS / 2) {
       s.knockNoted = s.tick;
@@ -3193,9 +3198,9 @@ function actHauler(s: Sim, a: Agent) {
         s.trace.deposits[d.id - 1].emptied = s.tick;
         if (d.dropped) s.loose.delete(s.grid.idx(d.x, d.y));
         if (hasRival(s.level) && isRich(s.trace.deposits, s.trace.deposits[d.id - 1])) noteRichOut(s);
-        if (!groundPile(s, d)) moment(s, 'emptied', `The deposit at (${d.x},${d.y}) ran out`);
+        if (!d.dropped) moment(s, 'emptied', `The deposit at (${d.x},${d.y}) ran out`);
         // A rival sends no news, so the log notes for the player when it mines a deposit out.
-        if (fleetOf(s, a).opponent) note(s, 'RIVAL', `took the last ore at (${d.x},${d.y})`, 'r', a.fleet);
+        if (fleetOf(s, a).opponent && !d.dropped) note(s, 'RIVAL', `took the last ore at (${d.x},${d.y})`, 'r', a.fleet);
       }
       a.lead = null;
       // Ore picked up off the ground counts as the deposit it was mined from, and that is where the hauler goes back to.
@@ -3224,7 +3229,7 @@ function actHauler(s: Sim, a: Agent) {
         const tr = s.trace.deposits[a.mem.id - 1];
         if (tr.firstOre < 0) {
           tr.firstOre = s.tick;
-          moment(s, 'first-ore', `First ore home from (${tr.x},${tr.y})`);
+          if (!a.mem.dropped) moment(s, 'first-ore', `First ore home from (${tr.x},${tr.y})`);
         }
         tr.delivered += a.carry;
       }
@@ -3517,7 +3522,7 @@ function lifeAndDeath(s: Sim, f: Fleet) {
   if (f.store >= g.cost && living < g.cap) {
     // Where the colony evolves, the newborn takes after a hauler whose ore came home lately.
     const gene = f.cfg.evolve ? inherit(s, f) : undefined;
-    // Where colonies breed guards, a newborn's role follows how much ore has come home lately, not the crew mix.
+    // Where colonies breed guards, a newborn's role follows the alarm its haulers brought home, not the crew mix.
     const role = f.cfg.breed && !f.cfg.breed.frozen ? breedRole(s, f) : nextRole(s, f);
     if (spawn(s, f, role, REACH.base, gene)) {
       f.store -= g.cost;
@@ -3976,7 +3981,6 @@ function fleetObservations(s: Sim): string[] {
   return out;
 }
 
-/** What a colony that evolves suggests trying next (Evolution), from how its make-up moved. */
 /** Free Play and Sandbox: a run that goes on until all the ore is home. Where the time went, and one change to try. */
 function openObservations(s: Sim): string[] {
   const c = player(s).cfg;
@@ -3994,6 +3998,7 @@ function openObservations(s: Sim): string[] {
   return out;
 }
 
+/** What a colony that evolves suggests trying next (Evolution), from how its make-up moved. */
 function evolutionObservations(s: Sim): string[] {
   const e = player(s).cfg.evolve!;
   const tr = s.trace.growth;
@@ -4011,9 +4016,34 @@ function evolutionObservations(s: Sim): string[] {
   if (light >= 0 && !e.mutation)
     out.push(`With no mutation, the light type was gone by ${clockAt(light)} and could never come back. Try a little mutation, and see whether the colony can turn once the near ore runs short.`);
   else if (light >= 0)
-    out.push(`The light type was gone for a while from ${clockAt(light)}, and mutation brought it back. With less mutation, how long does the colony take to turn?`);
+    out.push(
+      tr[tr.length - 1].genes?.[0]
+        ? `The light type was gone for a while from ${clockAt(light)}, and mutation brought it back. With less mutation, how long does the colony take to turn?`
+        : `The light type was gone by ${clockAt(light)}, and none were alive at the end. With more mutation, does it come back once the near ore runs short?`,
+    );
   if (e.fade && e.mutation) out.push('Try no mutation, or a later fade. Does the colony still turn, and how quickly?');
   out.push("Watch the two charts together: the colony's make-up turns after the light and heavy lines cross, not before. Nobody decides it: newborns simply take after whoever brought ore home lately.");
+  return out;
+}
+
+/** What two colonies that breed guards suggest trying next (Co-evolution), from how many guards each came to. */
+function raceObservations(s: Sim): string[] {
+  const b = player(s).cfg.breed!;
+  const tr = s.trace.growth;
+  const out: string[] = [];
+  const at = (k: number) => {
+    const v = Math.round((k * TRACE_EVERY) / TPS);
+    return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
+  };
+  const peak = (f: number) =>
+    tr.reduce((best, g, k) => ((g.guards?.[f]?.guards ?? 0) > best.n ? { n: g.guards![f].guards, k } : best), { n: 0, k: 0 });
+  const [a, r] = [peak(0), peak(1)];
+  if (a.n && r.n)
+    out.push(`Your colony had the most guards at ${at(a.k)}, ${a.n} of them, and the rival's at ${at(r.k)}, ${r.n}. Follow the two lines on the guard chart: after one climbs, how long until the other does?`);
+  else out.push('Guards were hardly bred at all. Alarm only comes home with a hauler that was hit, so colonies that seldom meet in the lanes have nothing to answer.');
+  if (b.threshold <= 0.1) out.push('Make the colonies slower to take alarm, and run it again on the same map: do the guard counts still climb together, or does each wander on its own?');
+  else out.push('Make the colonies quicker to take alarm, and run it again on the same map: does the race start sooner, and climb higher?');
+  out.push('Your alarm settings are the rival\'s too, so they change the race, not who wins it: expect each colony to take about half the ore whatever you set. Compare how much the two bring home between them.');
   return out;
 }
 
@@ -4049,6 +4079,7 @@ function growthObservations(s: Sim): string[] {
 
 /** What an experiment run suggests trying next. Not hints toward a win: there is none. */
 function observations(s: Sim): string[] {
+  if (player(s).cfg.breed) return raceObservations(s);
   if (player(s).cfg.evolve && s.fleets.length === 1) return evolutionObservations(s);
   if (s.level.growth && s.fleets.length === 1) return growthObservations(s);
   if (s.fleets.length > 1) return fleetObservations(s);
@@ -4141,12 +4172,12 @@ export function routeOpen(s: Sim, tail = 1): number {
   return end.filter((n) => n <= r.open).length / end.length;
 }
 
-/** Run until the mission ends. Used by tests and balance scripts. */
 /** Every deposit is empty, none is still to surface, and nobody is carrying ore home. */
 export function minedOut(s: Sim): boolean {
   return s.deposits.every((d) => d.amt <= 0) && !s.events.some((e) => e.t > s.tick) && s.agents.every((a) => a.carry <= 0);
 }
 
+/** Run until the mission ends. Used by replays, tests and balance scripts. */
 export function runToEnd(s: Sim) {
   while (!s.over) step(s);
   return s;

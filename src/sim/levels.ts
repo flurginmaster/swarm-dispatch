@@ -439,7 +439,7 @@ export const LEVELS: Level[] = [
       },
     },
     goal: 'Two equal fleets mine one field until it is gone. Take as large a share of the ore as you can.',
-    brief: 'The rival is your equal: the same crew, the same rules (scent trails, Priority right of way), and a base that mirrors yours across the field. Only two things differ, and you choose both. How hostile it is: passive (it only mines), pushy (three of its haulers become guards that push your haulers away from the deposit each claims), or hostile (guards also knock loads loose; the ore falls where it was knocked, and the guard marks the way back to its deposit with its own scent). And how your haulers treat it: work alongside it, or keep clear of deposits where they have seen its guards. The run ends when the field is mined out.',
+    brief: 'The rival is your equal: the same crew, the same rules (scent trails, Shuffle right of way), and a base that mirrors yours across the field. Only two things differ, and you choose both. How hostile it is: passive (it only mines), pushy (three of its haulers become guards that push your haulers away from the deposit each claims), or hostile (guards also knock loads loose; the ore falls where it was knocked, and the guard marks the way back to its deposit with its own scent). And how your haulers treat it: work alongside it, or keep clear of deposits where they have seen its guards. The run ends when the field is mined out.',
     quota: 0,
     time: 420,
     budget: 16,
@@ -625,7 +625,7 @@ export const LEVELS: Level[] = [
         environment: { level: 3, note: 'Rich ore in three lanes between the bases, thin ore near each.' },
         agents: { level: 3, note: 'Two colonies, each breeding haulers and guards.' },
         purpose: { level: 3, note: 'No quota: each colony lives on what it brings home.' },
-        connectivity: { level: 3, note: 'Radio between neighbours, and two signals nobody sends on purpose: the blows between colonies, and the alarm a hurt hauler carries home.' },
+        connectivity: { level: 3, note: 'Radio between neighbours. The colonies send each other nothing but blows, and a hurt hauler brings its colony alarm, not a message.' },
         time: { level: 3, note: 'Twenty-five minutes: each colony answers the other\'s guards a minute or two late, so the guard counts chase each other.' },
       },
     },
@@ -648,7 +648,7 @@ export const LEVELS: Level[] = [
       look: [
         "The guard chart: when one colony's guards multiply, do the other's follow, and how long after?",
         'The lanes: haulers knocked loose, and guards standing by the dropped ore. Which lanes are fought over?',
-        'Make your colony slower to take alarm, or hold its guards to fewer. Does the race still start, and who brings home more?',
+        'Make the colonies slower to take alarm, or hold their guards to fewer: the rival follows your settings. Does the race still start, and how much ore comes home?',
       ],
     },
     fixed: {

@@ -24,6 +24,8 @@ A medium map with the base in the middle, ringed by broken ridges with gaps, so 
 
 ## Results
 
+These figures are from when the mission was built. The lesson check has been recounted since, under the current rules; [lessons.md](lessons.md) has the latest count.
+
 40 seeds (`studies/picture.study.ts`, quota 118), 3 scouts, radio range 12, no relay hops:
 
 | Board | Comm | Runs reaching 118 | Average ore | Seconds between an agent's syncs | Own seed |
