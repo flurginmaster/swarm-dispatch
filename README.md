@@ -94,6 +94,7 @@ npm test           # every test (Vitest); several minutes
 npm run test:fast  # the same without the lesson checks over many seeds
 npm run build      # type-check and production build into dist/
 npm run preview    # serve the production build
+npm run preview:image  # redraw the picture shared links show (needs Chrome or Edge)
 npm run study:diggers  # balance study for the Shifting Ground experiment (a few minutes)
 npm run study:variation  # what changes when agents differ in speed and capacity (several minutes)
 npx vitest run --config studies/vitest.config.ts studies/picture.study.ts  # Common Picture: every board link and comm across seeds
