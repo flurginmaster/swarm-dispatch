@@ -8,7 +8,7 @@
 //   npm run ship -- --skip-checks  skip the local tests and build
 //   npm run ship -- --watch      wait for CI and the merge, and report the result
 //
-// Commit your work first: the script refuses to ship uncommitted changes.
+// Commit your work first: the script refuses to ship uncommitted changes to tracked files (untracked files are left alone).
 import { execFileSync, spawnSync } from 'node:child_process';
 
 const args = new Set(process.argv.slice(2));
@@ -32,7 +32,8 @@ const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
 const base = (tryRun('gh', ['repo', 'view', '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']) || 'main');
 if (branch === 'HEAD') fail('not on a branch (detached HEAD).');
 if (branch === base) fail(`you are on ${base}. Make a branch first: git switch -c <name>`);
-if (run('git', ['status', '--porcelain'])) fail('there are uncommitted changes. Commit them first.');
+// Untracked files are never pushed, so only edits to tracked files block shipping.
+if (run('git', ['status', '--porcelain', '--untracked-files=no'])) fail('there are uncommitted changes to tracked files. Commit them first.');
 
 run('git', ['fetch', 'origin', base]);
 const ahead = Number(run('git', ['rev-list', '--count', `origin/${base}..HEAD`]));
