@@ -2,14 +2,14 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   GENE,
-  ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
+  ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TPS, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
   allHome, changedSettings, cycles, fleetLetter, judgeScores, lessonFor, observeText, routeOpen, runBaseOf, scoreOf, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
 import type { Job } from '../sim/jobs';
 import { runJobs } from '../game/replayPool';
 import type { DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, pct1, starString } from '../game/format';
-import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, PhasePlot, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
 
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
 
@@ -60,7 +60,19 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           )}
         </header>
 
-        {sim.fleets.length > 1 ? (
+        {sim.level.lure ? (
+          <div className="tiles">
+            {sim.fleets.map((f) => (
+              <Tile
+                key={f.id}
+                label={f.opponent ? `The rival, ${sim.agents.filter((a) => a.role === 'forger').length} of them forgers` : 'Your colony'}
+                value={`${f.delivered} ore, ${pct1(f.delivered / (sim.fleets.reduce((n, g) => n + g.delivered, 0) || 1))}`}
+              />
+            ))}
+            <Tile label="Led to nothing by a false trail" value={`${sim.trace.misled} times`} />
+            <Tile label="Hauler time lost to false trails" value={`${Math.round(sim.trace.lureTicks / TPS / 60)} min`} />
+          </div>
+        ) : sim.fleets.length > 1 ? (
           <div className="tiles">
             {sim.fleets.map((f) => (
               <Tile
@@ -174,6 +186,13 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           <section>
             <h3>Hauling and digging, over time</h3>
             <RoleTimeline sim={sim} />
+          </section>
+        )}
+
+        {sim.level.lure && (
+          <section>
+            <h3>False trails, over time</h3>
+            <LureChart sim={sim} />
           </section>
         )}
 

@@ -214,6 +214,29 @@ function knownLeft(s: Sim) {
 }
 
 /** A plain-language account of the run, a few sentences long, built from what was recorded. */
+/** Lure: what the forgeries cost, in the observer's terms; no hauler knew which trails were forged. */
+function lureStory(s: Sim): string[] {
+  const tr = s.trace;
+  const forgers = s.agents.filter((a) => a.role === 'forger').length;
+  if (!forgers) return ['The rival fielded no forgers, so every trail your haulers followed was real, and the two colonies were alike.'];
+  const c = player(s).cfg;
+  const lost = Math.round(tr.lureTicks / TPS / 60);
+  const haulers = s.agents.filter((a) => !a.fleet && a.role === 'hauler').length;
+  const whole = (haulers * s.tick) / TPS / 60;
+  const peak = Math.max(0, ...tr.onLure.filter((v) => v !== undefined));
+  const out = [
+    `${forgers} of the rival's agents were forgers, carrying nothing and laying your scent out to nothing. Your haulers followed a false trail to its end ${tr.misled} times, and lost ${lost} hauler-minutes to false trails, on them or astray after them: ${Math.round((lost / (whole || 1)) * 100)}% of all their time. At the worst moment ${peak} of ${haulers} were on a false trail at once.`,
+  ];
+  const real = tr.deadEnds - tr.misled;
+  if (real > 0) out.push(`Real trails led to nothing too, ${real} times: a trail fades, or its deposit runs out, and a hauler at its end cannot tell that from a forgery.`);
+  out.push(
+    c.doubt
+      ? `After each dead end a hauler ignored every trail for ${c.doubt} s, real ones too, and searched on its own.`
+      : 'Your haulers never doubted: each one followed the next trail it smelled, forged or not.',
+  );
+  return out;
+}
+
 export function story(s: Sim): string[] {
   const out: string[] = [];
   const tr = s.trace;
@@ -238,6 +261,7 @@ export function story(s: Sim): string[] {
     );
   }
   if (s.level.route) out.push(...roadStory(s));
+  if (s.level.lure) out.push(...lureStory(s));
   if (s.level.growth) out.push(...colonyStory(s));
 
   // Finding the ore. On a surveyed map everyone knew where it was from the start, so there is no news story.
@@ -431,7 +455,15 @@ export function variantsFor(s: Sim): Variant[] {
   if (fixed.comm === undefined)
     for (const comm of ['silent', 'trails', 'radio'] as Comm[])
       if (comm !== c.comm) out.push({ label: `${COMM_NAME[comm]} instead of ${COMM_NAME[c.comm]}`, patch: { comm } });
-  if (hasRival(s.level)) {
+  if (s.level.lure) {
+    // Lure: how long haulers doubt, and how many forgers the rival fields (a setting of the world).
+    const d = c.doubt ?? 0;
+    for (const doubt of [0, 10, 20, 60]) if (doubt !== d) out.push({ label: doubt ? `Haulers doubt trails for ${doubt} s` : 'Haulers always trust a trail', patch: { doubt } });
+    const f = c.forgers ?? 0;
+    for (const forgers of [0, 1, 6]) if (forgers !== f) out.push({ label: forgers ? `${forgers} of the rival's ${s.level.budget} are forgers` : 'No forgers: the rival all scouts and haulers', patch: { forgers } });
+    if (c.trailPick !== 'weighted') out.push({ label: 'Haulers pick among trails in proportion to scent', patch: { trailPick: 'weighted' } });
+    else out.push({ label: 'Haulers always take the strongest scent', patch: { trailPick: 'strongest' } });
+  } else if (hasRival(s.level)) {
     const STANCE = { passive: 'A passive rival', pushy: 'A pushy rival', hostile: 'A hostile rival' } as const;
     out.push({ label: c.contest === 'share' ? 'Haulers that keep clear of the rival' : 'Haulers that work alongside the rival', patch: { contest: c.contest === 'share' ? 'avoid' : 'share' } });
     for (const rival of ['passive', 'pushy', 'hostile'] as const)

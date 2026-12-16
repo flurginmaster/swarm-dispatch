@@ -51,6 +51,16 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       },
       { icon: <Icon>{dot('var(--hauler)', 'var(--ore)')}</Icon>, label: 'Hauler carrying ore home' },
     );
+  if (sim.level.lure)
+    yours.push({
+      icon: (
+        <Icon>
+          <circle cx="8" cy="8" r="5" fill="var(--lead)" stroke="var(--danger)" strokeWidth="1.2" />
+          <line x1="3" y1="13" x2="13" y2="3" stroke="var(--danger)" strokeWidth="2" />
+        </Icon>
+      ),
+      label: 'Hauler led astray by a false trail (red stripe), on it or searching after its dead end, until it has ore in mind again. It does not know.',
+    });
   if (has('beacon'))
     yours.push(
       {
@@ -88,8 +98,23 @@ export function AgentLegend({ sim }: { sim: Sim }) {
     label: 'Red ring: blocked by another agent for a while',
   });
 
+  // Lure's rival fields only forgers: a hook in your trail color, and the false trail it lays.
+  const lure = !!sim.level.lure;
+  const forgerIcon = (
+    <Icon>
+      <path d="M10 2 V10 A3.5 3.5 0 0 1 3 10 L3 7" fill="none" stroke="var(--danger)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M10 2 V10 A3.5 3.5 0 0 1 3 10 L3 7" fill="none" stroke="var(--trail)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </Icon>
+  );
+  const falseTrailIcon = (
+    <Icon>
+      <rect x="2" y="2" width="12" height="12" fill="var(--trail)" opacity="0.5" />
+      <line x1="3" y1="13" x2="13" y2="3" stroke="var(--danger)" strokeWidth="2" />
+    </Icon>
+  );
   const rivals: Item[] = hasRival(sim.level)
     ? [
+        ...(lure ? [{ icon: forgerIcon, label: 'Rival forger: lays scent that looks like your trail' }] : []),
         { icon: <Icon><circle cx="8" cy="8" r="5" fill="none" stroke="var(--danger)" strokeWidth="2" /></Icon>, label: 'Rival hauler, empty' },
         {
           icon: (
@@ -103,8 +128,12 @@ export function AgentLegend({ sim }: { sim: Sim }) {
         ...(rival?.roles.includes('scout')
           ? [{ icon: <Icon><polygon points="14,8 3,3 3,13" fill="none" stroke="var(--danger)" strokeWidth="1.5" /></Icon>, label: 'Rival scout' }]
           : []),
-        { icon: <Icon><polygon points="3,3 13,3 13,9 8,14 3,9" fill="var(--danger)" stroke="var(--ink)" strokeWidth="1.2" /></Icon>, label: rival?.cfg.breed ? 'Rival guard' : 'Rival guard (pushy or hostile only)' },
-        { icon: <Icon><rect x="6" y="6" width="4" height="4" fill="var(--ore)" /></Icon>, label: 'Ore a guard knocked loose' },
+        ...(lure
+          ? []
+          : [
+              { icon: <Icon><polygon points="3,3 13,3 13,9 8,14 3,9" fill="var(--danger)" stroke="var(--ink)" strokeWidth="1.2" /></Icon>, label: rival?.cfg.breed ? 'Rival guard' : 'Rival guard (pushy or hostile only)' },
+              { icon: <Icon><rect x="6" y="6" width="4" height="4" fill="var(--ore)" /></Icon>, label: 'Ore a guard knocked loose' },
+            ]),
         { icon: <Icon><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="var(--danger)" strokeDasharray="3 2" /></Icon>, label: 'Rival base' },
         ...(rival?.cfg.comm === 'trails'
           ? [{ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--danger)" opacity="0.5" /></Icon>, label: "Rival's scent trail" }]
@@ -125,6 +154,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
     },
   ];
   if (trails) map.push({ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--trail)" opacity="0.5" /></Icon>, label: 'Scent trail' });
+  if (lure) map.push({ icon: falseTrailIcon, label: 'False trail: your scent, forged by the rival (red stripe). Your haulers cannot tell.' });
   if (radio) map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeWidth="1.5" opacity="0.7" /></Icon>, label: 'Radio ring: someone heard news' });
   if (sim.hasRubble)
     map.push(
@@ -179,7 +209,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
         {group('The fleets', fleets)}
         {group('The map', map)}
       </div>
-      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival ? 'a rival, or ' : ''}one of yours blocked for a while.</p>
+      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival ? 'a rival, or ' : ''}one of yours blocked for a while{lure ? '; a red square with a trail-colored center is a forger, a red speck on a trail marks forged scent, and a red speck on one of your haulers marks one led astray' : ''}.</p>
     </details>
   );
 }

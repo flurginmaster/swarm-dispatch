@@ -462,3 +462,10 @@ input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 .logbox .r { color: var(--danger); font-weight: 600; }
 .logbox .fb { color: var(--fleet-b); font-weight: 500; }
 .logbox li.rival span { color: var(--danger); }
+
+/* Lure: haulers on a false trail, drawn as the map draws one (trail color, red stripe), and the time lost to them. */
+.chart .lure-fill { fill: var(--trail); opacity: 0.55; }
+.chart .lure-stripe { stroke: var(--danger); stroke-width: 2; }
+.chart .lure-area { stroke: var(--danger); stroke-width: 1; }
+.chart .series.lure-lost { stroke: var(--danger); }
+.chart .chart-sub { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mute); font-weight: 600; margin: 8px 0 2px; }

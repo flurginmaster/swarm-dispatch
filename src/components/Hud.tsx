@@ -1,4 +1,4 @@
-import { TPS, fleetLetter, played, population, rivalFleet, routeOpen, stats, player } from '../sim';
+import { TPS, fleetLetter, onLure, played, population, rivalFleet, routeOpen, stats, player } from '../sim';
 import type { Sim } from '../sim';
 import { formatTicks, pct } from '../game/format';
 
@@ -11,6 +11,8 @@ export function Hud({ sim }: { sim: Sim }) {
   const last = sim.trace.route[sim.trace.route.length - 1];
   // The fleets the player sets get a tile each; a rival the player does not set gets its own tile.
   const tiles = played(sim);
+  // Lure's rival forges trails and carries nothing: its tile counts what the forgeries cost instead.
+  const lure = !!sim.level.lure;
   const rival = rivalFleet(sim);
   const total = tiles.reduce((n, f) => n + f.delivered, 0);
   const multi = tiles.length > 1;
@@ -92,9 +94,20 @@ export function Hud({ sim }: { sim: Sim }) {
           </output>
         </div>
       )}
+      {lure && (
+        <div className={`stat wide${onLure(sim) ? ' warn' : ''}`}>
+          <span className="stat-label">On false trails</span>
+          <output>
+            {onLure(sim)}{' '}
+            <small>
+              haulers now · {Math.round(sim.trace.lureTicks / TPS / 60)} hauler-min lost · {sim.trace.misled} led to nothing
+            </small>
+          </output>
+        </div>
+      )}
       {!route && (
         <div className="stat">
-          <span className="stat-label">{multi ? 'Mapped, both' : rival ? 'Mapped by you' : 'Mapped'}</span>
+          <span className="stat-label">{multi ? 'Mapped, both' : rival || lure ? 'Mapped by you' : 'Mapped'}</span>
           <output>{pct(explored)}</output>
         </div>
       )}

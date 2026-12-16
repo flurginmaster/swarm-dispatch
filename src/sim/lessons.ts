@@ -88,6 +88,9 @@ const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth' | 'evolve' | 
   prior: 'starting survey',
   aggression: 'guard stance',
   pick: 'deposit selection rule',
+  doubt: 'trail doubt',
+  trailPick: 'trail choice',
+  forgers: 'the number of forgers',
 };
 const ROLE_NAMES: Record<Role, string> = {
   scout: 'the number of scouts',
@@ -95,6 +98,7 @@ const ROLE_NAMES: Record<Role, string> = {
   beacon: 'the number of beacons',
   digger: 'the number of diggers',
   guard: 'the number of guards',
+  forger: 'the number of forgers',
 };
 const GROWTH_NAMES: Record<keyof Growth, string> = {
   cost: 'birth cost',
@@ -459,6 +463,20 @@ export const LESSONS: Record<string, Lesson> = {
     observe: { name: 'each colony\'s guards as a share of it, how often each rose and fell, and how closely the two moved together', of: racedInStep },
     caveat:
       'A race needs blows to start it: when the colonies seldom meet in the lanes, neither is hurt often enough to breed many guards. A colony that breeds guards by a fixed chance, not by its alarm, has guard numbers that wander by chance and seldom in step with the rival\'s.',
+  },
+  lure: {
+    concept: 'Aggressive mimicry',
+    idea:
+      "A signal anyone can make, anyone can fake. Your scent means \"ore this way\" only because your own scouts lay it. The rival's forgers lay it too, out to nothing, and your haulers cannot tell the false from the real: a Photuris firefly answers another species' flash code the same way, and eats the male that comes. A forger carries no ore, so each one costs the rival a hauler. What it wins is your haulers' time: every minute one of them spends led astray is a minute it is not hauling, and on a field you share, ore you do not bring home the rival can. A few forgers are enough to tip the field. More are not better: each one is a hauler the rival does without. Your haulers' defence is doubt, ignoring trails for a while after one led to nothing, which costs them the real trails too. Mimicry works the same way in nature: a mimic does well only while it is rare beside the real thing.",
+    // studies/lure.study.ts and docs/lure.md: the share your colony takes with and without the rival's 3 forgers.
+    claim: 'When 3 of the rival\'s 16 agents are forgers, your colony, trusting its trails, takes the smaller share of the field: the time the false trails cost your haulers is ore the rival brings home.',
+    other: (c) =>
+      (c.forgers ?? 0) > 0
+        ? { label: 'a rival with no forgers', patch: { forgers: 0 }, mineBetter: false }
+        : { label: 'a rival with 3 forgers', patch: { forgers: 3 }, mineBetter: true },
+    measure: SHARE,
+    caveat:
+      'Haulers that doubt trails for 20 s after one led them to nothing win back what the forgers took; haulers that pick among trails in proportion to scent, not always the strongest, only a little of it. And a rival that makes too many of its agents forgers has too few haulers left to take the ore your haulers miss: past about 6 of 16 its share falls.',
   },
   'two-fleets': {
     concept: 'Competing approaches',

@@ -772,3 +772,78 @@ export function GuardRace({ sim, compact }: { sim: Sim; compact?: boolean }) {
     </div>
   );
 }
+
+// ---------------------------------------------------------------- forgers (Lure)
+
+/**
+ * Lure: how many of your haulers were following a false trail out at each moment (drawn as the map draws a false
+ * trail, your trail color with a red stripe), and under it the hauler-time those trails had taken so far.
+ */
+export function LureChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const on = sim.trace.onLure;
+  const lost = sim.trace.lost;
+  const n = Math.min(on.length, lost.length);
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const ks = samples(n, compact);
+  const haulers = sim.agents.filter((a) => !a.fleet && a.role === 'hauler').length;
+  const topOn = niceTop(Math.max(3, ...ks.map((k) => on[k] ?? 0)));
+  const mins = (k: number) => (lost[k] ?? 0) / 60;
+  const topLost = niceTop(Math.max(1, mins(n - 1)));
+  const H = compact ? 90 : 110;
+  const yOn = (v: number) => H - PAD.b - (v / topOn) * (H - PAD.t - PAD.b);
+  const yLost = (v: number) => H - PAD.b - (v / topLost) * (H - PAD.t - PAD.b);
+  // A step for each sample, so a hauler on a false trail for a moment shows as a block, not a spike.
+  const area = [
+    `${x(0).toFixed(1)},${yOn(0).toFixed(1)}`,
+    ...ks.flatMap((k, i) => {
+      const t0 = x(tickOf(sim, k));
+      const t1 = x(tickOf(sim, ks[i + 1] ?? k));
+      const v = yOn(on[k] ?? 0).toFixed(1);
+      return [`${t0.toFixed(1)},${v}`, `${t1.toFixed(1)},${v}`];
+    }),
+    `${x(tickOf(sim, n - 1)).toFixed(1)},${yOn(0).toFixed(1)}`,
+  ].join(' ');
+  const line = ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${yLost(mins(k)).toFixed(1)}`).join(' ');
+  const lostText = (k: number) => {
+    const s = Math.round(lost[k] ?? 0);
+    return s < 120 ? `${s} hauler-seconds` : `${(s / 60).toFixed(1)} hauler-minutes`;
+  };
+  const read = (k: number) => `${on[k] ?? 0} of ${haulers} haulers on a false trail · ${lostText(k)} lost to false trails so far`;
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  const cross = hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />;
+  return (
+    <div className="chart timeline lure-chart">
+      <h4 className="chart-sub">Your haulers on a false trail</h4>
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Your haulers on a false trail over the run: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <defs>
+          <pattern id="lure-stripe" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+            <rect width="6" height="6" className="lure-fill" />
+            <line x1="0" y1="0" x2="0" y2="6" className="lure-stripe" />
+          </pattern>
+        </defs>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, topOn]} y={yOn} />
+        <polygon points={area} fill="url(#lure-stripe)" className="lure-area" />
+        <ChangeMarks sim={sim} x={x} h={H} />
+        {cross}
+      </svg>
+      <h4 className="chart-sub">Hauler-minutes lost to false trails, so far</h4>
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Hauler-time lost to false trails over the run: ${lostText(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, topLost]} y={yLost} />
+        <polyline className="series lure-lost" points={line} />
+        <ChangeMarks sim={sim} x={x} h={H} />
+        {cross}
+      </svg>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? (
+          <>
+            <b>{clock(ht)}</b>
+            <span> · {read(hover)}</span>
+          </>
+        ) : (
+          <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Time lost counts each hauler from when it steps onto a false trail until it next has ore in mind, so it includes the time astray after the dead end. Hover to read it.</span>
+        )}
+      </div>
+    </div>
+  );
+}
