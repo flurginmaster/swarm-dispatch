@@ -671,6 +671,61 @@ export const LEVELS: Level[] = [
       for (const [x, y] of [[14, 12], [14, 30], [52, 12], [52, 30]]) g.dep(x, y, 0, 10, { per: 8 });
     },
   },
+  {
+    id: 'lure',
+    name: 'Lure',
+    concept: 'Aggressive mimicry',
+    complexity: {
+      rank: 4,
+      profile: {
+        environment: { level: 2, note: 'One field shared with a rival, the same from either side: a small deposit by each base, rich ore between them.' },
+        agents: { level: 3, note: 'Two colonies of scouts and haulers. Some of the rival\'s agents are forgers, which lay your scent and carry nothing.' },
+        purpose: { level: 2, note: 'No quota: your share of the field.' },
+        connectivity: { level: 3, note: 'Scent trails your haulers cannot tell from forgeries.' },
+        time: { level: 2, note: 'Ten minutes, or until the field is mined out: long enough to watch the gap between the colonies open.' },
+      },
+    },
+    goal: 'An experiment, with no quota. A rival colony mines the same field, and some of its agents are forgers: they lay false trails in your scent, and your haulers cannot tell them from real ones. Watch what the forgeries cost your colony, decide how long a hauler stops trusting trails after one leads it to nothing, and see how the answer changes with the number of forgers.',
+    brief: 'Two colonies, alike but for one thing, mine one field until it is gone. Each one\'s scouts find ore and walk it home as a scent trail, and its haulers follow its own scent outward. Some of the rival\'s agents are forgers instead of haulers. They know where your base is, they can smell your scent, and they lay more of it: a strong false branch off a real trail near your base, out to empty ground. Your haulers smell only scent; they cannot tell the false from the real. On the map, a false trail has your trail\'s color with a red stripe, a forger is a red hook in your trail\'s color, and a hauler a false trail has led astray carries the same red stripe until it has ore in mind again: only you can see the difference. Set how long a hauler that followed a trail to nothing ignores trails afterwards, and how many of the rival\'s 16 agents are forgers.',
+    quota: 0,
+    time: 600,
+    budget: 16,
+    size: 'medium',
+    roles: ['scout', 'hauler'],
+    // The rival is your equal (it follows your rules), but for its forgers, which take haulers' places, and its own trust:
+    // nobody forges its trails, so it never doubts.
+    fleets: [{ name: 'Rival', base: [60, 21], opponent: true, roles: ['scout', 'hauler', 'forger'], defaults: { crew: { forger: 3 }, doubt: 0 } }],
+    lure: { lay: 8, length: [50, 70], near: 8, smell: 0.6, rest: 0 },
+    rivalOnly: true,
+    endsMinedOut: true,
+    experiment: {
+      question: 'What do a rival\'s forgers cost your colony, and how long should a hauler stop trusting trails after one leads it to nothing?',
+      look: [
+        'The false trails, striped red: where do they branch off, and how many of your haulers take them?',
+        'Each colony\'s ore, over time: when does the rival pull ahead, and how much of your haulers\' time do the false trails take?',
+        'Run it with no doubt, a little, and a lot. Which wins the larger share of the field, and why not the most doubt?',
+        'Now try no forgers, and then 8. Do more forgers always help the rival, and does doubt still pay?',
+        'Set trail choice to in proportion: are your haulers harder to lure when they do not always take the strongest scent?',
+      ],
+    },
+    fixed: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, rival: 'passive', contest: 'share' },
+    defaults: {
+      comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40,
+      collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive',
+      contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread', doubt: 0, forgers: 3,
+    },
+    // Contested Ground's field, the same from either side so only the forgers make the colonies differ. Scarce enough
+    // that ore one colony does not bring home, the other can (so the time forgeries cost one is the other's gain),
+    // and big enough to last most of the run.
+    build(g) {
+      g.setBase(6, 21);
+      g.blob(12, 14, 2); g.blob(12, 28, 2); g.blob(22, 9, 2); g.blob(22, 33, 2);
+      g.blob(44, 9, 2); g.blob(44, 33, 2); g.blob(54, 14, 2); g.blob(54, 28, 2);
+      g.blob(26, 21, 1); g.blob(40, 21, 1); g.blob(33, 3, 1); g.blob(33, 39, 1);
+      g.dep(16, 21, 1, 25); g.dep(50, 21, 1, 25);
+      g.dep(33, 9, 1, 170); g.dep(33, 21, 1, 170); g.dep(33, 33, 1, 170);
+    },
+  },
 ];
 
 /**

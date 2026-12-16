@@ -823,7 +823,7 @@ describe('Stigmergy', () => {
     expect(on(kept) * 10).toBeLessThan(on(ignored));
   }, 60_000);
 
-  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Free Play, Sandbox, Two Fleets, Contested Ground, Boom and Bust, Evolution and Co-evolution are experiments', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Free Play, Sandbox, Two Fleets, Contested Ground, Boom and Bust, Evolution, Co-evolution and Lure are experiments', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
       expect(s.hasRubble).toBe(level.id === 'all-hands');
@@ -831,7 +831,7 @@ describe('Stigmergy', () => {
       // All Hands has no quota: the ore home only stands for how quickly the crew turns to digging and back.
       // Boom and Bust, Evolution and Co-evolution have no quota: the colony lives on what it brings home, and the run ends at the storm.
       // Free Play and Sandbox have no quota: the run goes on until every unit of ore is home.
-      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution', 'co-evolution'].includes(level.id)) expect(level.experiment).toBeUndefined();
+      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution', 'co-evolution', 'lure'].includes(level.id)) expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
@@ -1534,4 +1534,92 @@ describe('Fleets', () => {
     }
     expect(Math.abs(a - b) / (a + b)).toBeLessThan(0.05);
   }, 60_000);
+});
+
+describe('Lure', () => {
+  const i = at('lure');
+  const level = LEVELS[i];
+  const sim = (patch: Partial<Config> = {}, seed = levelSeed(i)) => createSim(level, withDefaults(level, { ...level.defaults, ...patch }), seed);
+
+  it('has forged scent and forgers only where forgers work, and only the rival fields them', () => {
+    for (const l of LEVELS) {
+      const s = createSim(l, withDefaults(l), 1);
+      for (const f of s.fleets) expect(!!f.forged, `${l.id} fleet ${f.id}`).toBe(!!l.lure && !f.opponent);
+      expect(s.agents.some((a) => a.role === 'forger'), l.id).toBe(!!l.lure);
+      for (const a of s.agents) if (a.role === 'forger') expect(s.fleets[a.fleet].opponent).toBe(true);
+    }
+  });
+
+  it('trail choice in proportion to scent changes where haulers go, and they still bring ore home', () => {
+    const strong = runToEnd(sim({ forgers: 0 }));
+    const weighted = runToEnd(sim({ forgers: 0, trailPick: 'weighted' }));
+    expect(player(weighted).delivered).toBeGreaterThan(0);
+    expect(weighted.agents.map((a) => `${a.x},${a.y}`)).not.toEqual(strong.agents.map((a) => `${a.x},${a.y}`));
+    // The default is the strongest scent, as every mission played before the setting existed.
+    expect(runToEnd(sim({ forgers: 0, trailPick: 'strongest' })).tick).toBe(strong.tick);
+  });
+
+  it('a few forgers cost your colony the larger share of a scarce field', () => {
+    const share = (s: Sim) => player(s).delivered / (player(s).delivered + rivalFleet(s)!.delivered);
+    expect(share(runToEnd(sim({ forgers: 3 })))).toBeLessThan(share(runToEnd(sim({ forgers: 0 }))));
+  });
+
+  it("the forgers setting is a setting of the world: forgers take the rival's haulers' places, and yours are untouched", () => {
+    for (const forgers of [0, 5, 10]) {
+      const s = sim({ forgers });
+      const n = (fleet: number, role: string) => s.agents.filter((a) => a.fleet === fleet && a.role === role).length;
+      expect(n(1, 'forger')).toBe(forgers);
+      expect(n(1, 'scout')).toBe(2);
+      expect(n(1, 'hauler')).toBe(level.budget - 2 - forgers);
+      expect(n(0, 'hauler')).toBe(level.budget - 2);
+      expect(n(0, 'scout')).toBe(2);
+      expect(n(0, 'forger')).toBe(0);
+    }
+  });
+
+  it('forgers lay your scent out to nothing, and your haulers follow it', () => {
+    const s = runToEnd(sim());
+    expect(player(s).forged!.some((v) => v > 0) || s.trace.misled > 0).toBe(true);
+    expect(s.trace.misled).toBeGreaterThan(0);
+    expect(s.trace.lureTicks).toBeGreaterThan(0);
+    expect(s.trace.onLure.length).toBe(s.trace.delivered.length);
+    // The rival still hauls: its forgers are only part of it.
+    expect(rivalFleet(s)!.delivered).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('a hauler cannot tell forged scent from its own: moved into its own scent, the forgery changes nothing it does', () => {
+    const a = sim();
+    const b = sim();
+    for (let t = 0; t < 600; t++) {
+      step(a);
+      step(b);
+    }
+    const f = player(b);
+    for (let k = 0; k < f.ph.length; k++) {
+      f.ph[k] = Math.min(8, f.ph[k] + f.forged![k]);
+      f.forged![k] = 0;
+    }
+    expect(player(a).forged!.some((v) => v > 0)).toBe(true);
+    for (let t = 0; t < 3; t++) {
+      step(a);
+      step(b);
+    }
+    const where = (s: Sim) => s.agents.filter((x) => !x.fleet).map((x) => `${x.id}:${x.x},${x.y}`).join(' ');
+    expect(where(b)).toBe(where(a));
+  });
+
+  it('doubt keeps haulers off trails after a dead end, so fewer are led to nothing', () => {
+    const trusting = runToEnd(sim({ doubt: 0 }));
+    const doubting = runToEnd(sim({ doubt: 60 }));
+    expect(doubting.trace.misled).toBeLessThan(trusting.trace.misled);
+    // With no forgers, no doubt is set, and play is exactly as on any trail mission.
+    expect(runToEnd(sim({ forgers: 0 })).trace.misled).toBe(0);
+  }, 60_000);
+
+  it("offers what-if rows for doubt, trail choice and the number of forgers, and none of Contested Ground's", () => {
+    const labels = variantsFor(sim()).map((v) => v.label);
+    expect(labels).toContain('Haulers doubt trails for 20 s');
+    expect(labels).toContain('No forgers: the rival all scouts and haulers');
+    expect(labels.some((l) => /keep clear|alongside|passive|pushy|hostile/i.test(l))).toBe(false);
+  });
 });

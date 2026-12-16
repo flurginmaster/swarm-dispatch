@@ -1,4 +1,4 @@
-import { DIG, DIRS, PING_TICKS, cfgOf, fleetLetter, played, reach, rivalFleet, vision, player } from '../sim';
+import { DIG, DIRS, PING_TICKS, cfgOf, fleetLetter, misled, played, reach, rivalFleet, vision, player } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -13,6 +13,8 @@ export interface Palette {
   beacon: string;
   digger: string;
   guard: string;
+  /** A forger wears the scent of the fleet it fools: drawn in that fleet's trail color. */
+  forger: string;
   ore: string;
   trail: string;
   danger: string;
@@ -33,7 +35,7 @@ export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (n: string) => css.getPropertyValue(n).trim();
   return {
-    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), guard: v('--guard'),
+    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), guard: v('--guard'), forger: v('--trail'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'), fleetB: v('--fleet-b'),
     types: [0, 1, 2, 3].map((k) => v(`--type-${k}`)),
@@ -41,17 +43,20 @@ export function readPalette(el: Element): Palette {
 }
 
 /** How each agent type is drawn. New agent types add a shape here. */
-const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square' | 'shield'> = {
+const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square' | 'shield' | 'hook'> = {
   scout: 'triangle',
   hauler: 'circle',
   beacon: 'diamond',
   digger: 'square',
   guard: 'shield',
+  forger: 'hook',
 };
 
 const TAU = Math.PI * 2;
 /** Below this many pixels per cell, agents become plain dots and small labels are dropped. */
 const DETAIL_CELL = 7;
+/** Below this many pixels per cell, a forged trail's tell is a red speck at each cell's center, not a stripe across it. */
+const STRIPE_CELL = 16;
 
 /**
  * Fog, rock and open ground as a one-pixel-per-cell image, rebuilt only when the map
@@ -155,18 +160,42 @@ export function drawMap(
 
   // Each fleet's scent, in its own color: a rival's in red.
   const inset = detailed ? 1 : 0;
+  // Where forgers work (Lure), forged scent is the fleet's own color, as its haulers smell it, with a red tell
+  // only the observer sees: a diagonal stripe across the cell, or zoomed out a red speck at its center.
   for (const f of s.fleets) {
     if (viewFleet != null && f.id !== viewFleet) continue;
+    const forged = f.forged;
     cx.fillStyle = hue(f.id, P.trail);
     for (let y = y0; y < y1; y++)
       for (let x = x0; x < x1; x++) {
         const i = y * gw + x;
-        const p = f.ph[i];
+        const p = forged ? f.ph[i] + forged[i] : f.ph[i];
         if (p > 0.05 && seen[i] && !s.rock[i]) {
           cx.globalAlpha = Math.min(0.75, 0.12 + p / 4);
           cx.fillRect(x * c + inset, y * c + inset, c - inset * 2, c - inset * 2);
         }
       }
+    if (!forged) continue;
+    cx.strokeStyle = P.danger;
+    cx.fillStyle = P.danger;
+    cx.lineWidth = Math.max(1, c * 0.18);
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const i = y * gw + x;
+        const v = forged[i];
+        if (v <= 0.05 || !seen[i] || s.rock[i]) continue;
+        cx.globalAlpha = Math.min(1, 0.6 + v / 4);
+        if (c >= STRIPE_CELL) {
+          cx.beginPath();
+          cx.moveTo(x * c + inset + 1, (y + 1) * c - inset - 1);
+          cx.lineTo((x + 1) * c - inset - 1, y * c + inset + 1);
+          cx.stroke();
+        } else {
+          const k = Math.max(1, c * 0.4);
+          cx.fillRect((x + 0.5) * c - k / 2, (y + 0.5) * c - k / 2, k, k);
+        }
+      }
+    cx.fillStyle = hue(f.id, P.trail);
   }
   cx.globalAlpha = 1;
 
@@ -341,6 +370,11 @@ export function drawMap(
       const r = Math.max(2.5, c * 0.8);
       cx.fillStyle = a.blocked >= 8 ? P.danger : a.fleet ? P.fleetB : agentColor(a, P);
       cx.fillRect(px - r / 2, py - r / 2, r, r);
+      // Led astray by a false trail: the false trail's red speck, at the agent's center.
+      if (misled(a)) {
+        cx.fillStyle = P.danger;
+        cx.fillRect(px - r / 4, py - r / 4, r / 2, r / 2);
+      }
       continue;
     }
     if (a.fleet) {
@@ -412,30 +446,73 @@ export function drawMap(
     } else {
       // A colony that evolves draws each hauler its type's color and size: light ones small, heavy ones large.
       cx.fillStyle = a.role === 'hauler' ? haulerColor(a, P) : P[a.role];
+      const rad = c * (a.role === 'hauler' && a.gene !== null ? 0.26 + 0.05 * a.gene : 0.34);
       cx.beginPath();
-      cx.arc(px, py, c * (a.role === 'hauler' && a.gene !== null ? 0.26 + 0.05 * a.gene : 0.34), 0, TAU);
+      cx.arc(px, py, rad, 0, TAU);
       cx.fill();
       if (a.carry) {
         cx.fillStyle = P.ore;
         cx.fillRect(px - c * 0.2, py - c * 0.2, c * 0.4, c * 0.4);
       }
+      if (misled(a)) {
+        // Led astray by a false trail, on it or searching after its dead end: the false trail's red stripe, across
+        // the hauler, and a red outline, until it next has ore in mind. Only the observer sees it; the hauler does not know.
+        const k = rad * 1.25;
+        cx.strokeStyle = P.danger;
+        cx.lineWidth = Math.max(1.5, c * 0.16);
+        cx.beginPath();
+        cx.moveTo(px - k * 0.8, py + k * 0.8);
+        cx.lineTo(px + k * 0.8, py - k * 0.8);
+        cx.stroke();
+        cx.lineWidth = Math.max(1, c * 0.08);
+        cx.beginPath();
+        cx.arc(px, py, rad + cx.lineWidth, 0, TAU);
+        cx.stroke();
+      }
     }
   }
 
   // A rival's agents, where the fleet in view has seen the ground: haulers as hollow rings (a core
-  // while loaded), scouts as hollow triangles, guards as outlined shields.
+  // while loaded), scouts as hollow triangles, guards as outlined shields, forgers as hooks.
   for (const a of s.agents) {
     if (!s.fleets[a.fleet].opponent || !seen[s.grid.idx(a.x, a.y)]) continue;
     const px = (a.rx + 0.5) * c;
     const py = (a.ry + 0.5) * c;
     cx.fillStyle = P.danger;
     cx.strokeStyle = P.danger;
+    // A forger wears the scent of the fleet it fools: that fleet's trail color, inside red.
+    const mimic = a.role === 'forger' ? hue(a.forge?.victim ?? 0, P.trail) : null;
     if (!detailed) {
       const r = Math.max(2.5, c * 0.8);
       cx.fillRect(px - r / 2, py - r / 2, r, r);
+      if (mimic) {
+        cx.fillStyle = mimic;
+        cx.fillRect(px - r / 4, py - r / 4, r / 2, r / 2);
+      }
       continue;
     }
-    if (a.role === 'guard') {
+    if (mimic) {
+      // A fish hook: shank, bend and barb, a thick red line with the fooled fleet's trail color down its middle.
+      const k = c * 0.55;
+      const hook = () => {
+        cx.beginPath();
+        cx.moveTo(px + k * 0.35, py - k);
+        cx.lineTo(px + k * 0.35, py + k * 0.25);
+        cx.arc(px - k * 0.15, py + k * 0.25, k * 0.5, 0, Math.PI * 0.95);
+        cx.lineTo(px - k * 0.45, py - k * 0.05);
+        cx.lineCap = 'round';
+        cx.lineJoin = 'round';
+        cx.stroke();
+      };
+      cx.strokeStyle = P.danger;
+      cx.lineWidth = Math.max(3, c * 0.34);
+      hook();
+      cx.strokeStyle = mimic;
+      cx.lineWidth = Math.max(1.2, c * 0.14);
+      hook();
+      cx.lineCap = 'butt';
+      cx.lineJoin = 'miter';
+    } else if (a.role === 'guard') {
       // A shield, outlined, so it stands out against the rival's scent.
       const k = c * 0.46;
       cx.beginPath();

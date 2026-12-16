@@ -39,6 +39,8 @@ export const played = (s: Sim): Fleet[] => s.fleets.filter((f) => !f.opponent);
 export const rivalFleet = (s: Sim): Fleet | null => s.fleets.find((f) => f.opponent) ?? null;
 /** Whether a mission fields a rival fleet the player does not set. */
 export const hasRival = (level: Level) => !!level.fleets?.some((f) => f.opponent);
+/** A rival that mines the same field (Contested Ground), not one that only forges trails (Lure). */
+export const minesWithRival = (level: Level) => hasRival(level) && !level.lure;
 /** A guard of a pushy or hostile fleet: the only agent that pushes past, and outranks, other fleets' agents. */
 const pushy = (s: Sim, a: Agent) => a.role === 'guard' && s.fleets[a.fleet].cfg.aggression !== 'passive';
 /** The fleet an agent belongs to. */
@@ -97,7 +99,9 @@ export function fleetDefaults(level: Level, k: number): Settings {
  */
 function follow<T extends Settings>(level: Level, spec: FleetSpec, c: T): T {
   const own = spec.defaults ?? {};
-  return { ...c, ...own, crew: { ...c.crew, ...own.crew }, aggression: { ...c, ...level.fixed }.rival };
+  // Where forgers work, how many the rival fields is a setting of the world the player sets (Config.forgers).
+  const forger = level.lure && c.forgers !== undefined ? { forger: c.forgers } : {};
+  return { ...c, ...own, crew: { ...c.crew, ...own.crew, ...forger }, aggression: { ...c, ...level.fixed }.rival };
 }
 /** Agent types this mission lets the player field. */
 export const rolesOf = (level: Level) => level.roles ?? BASIC_ROLES;
@@ -112,8 +116,10 @@ const planted = (a: Agent) => a.role === 'beacon' && a.state === 'planted';
  * one filler (hauler) always fits; the filler takes whatever budget is left.
  */
 export function fleetPlan(s: Sim, f: Fleet = s.fleets[0]): Record<Role, number> {
-  let left = fleetSize(s, f) - ROLES[FILLER].cost;
   const allowed = f.roles;
+  // A fleet that fields no haulers at all (Lure's forgers) keeps no slot for one.
+  const fills = allowed.includes(FILLER);
+  let left = fleetSize(s, f) - (fills ? ROLES[FILLER].cost : 0);
   const plan = {} as Record<Role, number>;
   for (const def of ROLE_LIST) {
     if (def.role === FILLER) continue;
@@ -126,7 +132,7 @@ export function fleetPlan(s: Sim, f: Fleet = s.fleets[0]): Record<Role, number> 
     plan[def.role] = n;
     left -= n * def.cost;
   }
-  plan[FILLER] = 1 + Math.floor(left / ROLES[FILLER].cost);
+  plan[FILLER] = fills ? 1 + Math.floor(left / ROLES[FILLER].cost) : 0;
   return plan;
 }
 
@@ -198,6 +204,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       startCfg: settingsOf({ ...cfg, ...level.fixed }),
       delivered: 0,
       ph: new Float32Array(grid.size),
+      forged: level.lure ? new Float32Array(grid.size) : null,
       pings: [],
       picture: level.board ? { rock: new Uint8Array(grid.size), at: new Int32Array(grid.size), known: new Map(), syncs: 0, staleness: 0 } : null,
       seen: new Uint8Array(grid.size),
@@ -236,6 +243,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       startCfg: settingsOf(spec.opponent ? c : { ...c, ...level.fixed }),
       delivered: 0,
       ph: new Float32Array(grid.size),
+      forged: level.lure && !spec.opponent ? new Float32Array(grid.size) : null,
       pings: [],
       picture: level.board ? { rock: new Uint8Array(grid.size), at: new Int32Array(grid.size), known: new Map(), syncs: 0, staleness: 0 } : null,
       seen: new Uint8Array(grid.size),
@@ -268,7 +276,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       moved: 0, fresh: 0, cleared: 0, newPiles: 0, digging: { search: 0, dig: 0, carry: 0, wait: 0 },
       route: [], caveIns: 0, fell: 0, onPath: 0, drops: 0, carryDist: 0,
       fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
-      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, growth: [],
+      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, lureTicks: 0, misled: 0, deadEnds: 0, onLure: [], lost: [], growth: [],
     },
     grid,
     rand,
@@ -532,7 +540,7 @@ export function applyConfig(s: Sim, patch: Partial<Config>, fleet = 0) {
   }
 }
 
-const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'planted', digger: 'forage', guard: 'seek' };
+const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'planted', digger: 'forage', guard: 'seek', forger: 'explore' };
 
 /** Whether an agent's fleet knew where the ore was before the run: from the mission's survey, or its own. */
 const surveyed = (s: Sim, a: Agent) => !!s.level.surveyed || cfgOf(s, a).prior === 'survey';
@@ -571,7 +579,7 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     lead: null, known: new Map(), pace: 1, cap: 1, gene: null, limit: ROLES[role].capacity,
     worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, movedAt: 0, closest: Infinity, closestTo: null, closerAt: 0, putOff: null, putOffUntil: -1, hurt: 0, mind: newMind(s, role), synced: -1, stash: null,
     headway: { route: null, best: 0, at: 0, since: 0, seen: -1 }, detour: null, yielding: null, aside: -1, fleet: f.id, rivals: new Map(),
-    born: s.tick, dies: Infinity,
+    born: s.tick, dies: Infinity, doubtUntil: -1, fooled: false, forge: null,
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * f.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
@@ -2648,7 +2656,7 @@ export function richPhases(s: Sim): RichPhase[] {
   const rich = s.trace.deposits.filter((d) => !d.surfaced && isRich(s.trace.deposits, d)).length;
   const cuts = s.trace.richOut;
   // Ore that grows back runs out and refills over and over: no stretches to compare.
-  if (!hasRival(s.level) || rich < 2 || !cuts.length || s.level.ore?.rule === 'regrow') return [];
+  if (!minesWithRival(s.level) || rich < 2 || !cuts.length || s.level.ore?.rule === 'regrow') return [];
   const starts = [{ t: 0, left: rich, delivered: s.fleets.map(() => 0) }, ...cuts];
   const g = s.trace.richGuards;
   return starts.map((p, i) => {
@@ -2763,6 +2771,140 @@ function outlook(s: Sim, a: Agent): number[] {
   }
   opts.sort((p, q) => q.sc - p.sc);
   return [...opts.map((o) => o.k), -3, 3, 4];
+}
+
+// ---------------------------------------------------------------- forgers (Lure)
+
+/** The observer's count (no agent reads it): the player's haulers following a false trail out, empty-handed, right now. */
+export const onLure = (s: Sim) =>
+  s.agents.filter((a) => !a.fleet && a.role === 'hauler' && a.fooled && a.lead === 'trail' && !a.carry && !a.target).length;
+
+/** For the map only (no agent reads it): a hauler a false trail has taken from work, on it or astray after it, until it next has ore in mind. */
+export const misled = (a: Agent) => a.role === 'hauler' && a.fooled && !a.carry && !a.target;
+
+/**
+ * The observer's count (no agent reads it): the player's haulers a false trail has taken from work, on it or astray
+ * after it, until each next has ore in mind or in hand. A hauler that has found ore again is no longer counted.
+ */
+function astray(s: Sim): number {
+  let n = 0;
+  for (const a of s.agents) {
+    if (a.fleet || a.role !== 'hauler' || !a.fooled) continue;
+    if (a.carry || a.target) a.fooled = false;
+    else n++;
+  }
+  return n;
+}
+
+/** A forger's field of the other fleet's base, on its own map: which way is out, for that fleet's haulers. */
+const outFields = new WeakMap<Agent, Field>();
+function outField(s: Sim, a: Agent, v: Fleet): Int16Array {
+  const f = plan(s, outFields.get(a) ?? null, v.base.x, v.base.y, false);
+  outFields.set(a, f);
+  return f.f;
+}
+
+/**
+ * A forger (Lure, docs/lure.md) lays another fleet's scent so that fleet's haulers follow it out to nothing:
+ * aggressive mimicry. It knows that fleet's base from before the run, as the mission's brief says, and smells that
+ * fleet's scent within its own sight (an intercepted signal); everything else it knows is its own map. It goes to
+ * the ground near that base, where trails start out, finds a cell of strong scent, and from there lays a false
+ * branch outward, away from the real trail and from ore it knows of, stronger than the real scent so the branch
+ * wins at the fork. It knows where it laid its own, so it branches only off the real scent.
+ */
+function actForger(s: Sim, a: Agent) {
+  const L = s.level.lure;
+  a.cd = ROLES[a.role].stride;
+  if (!L) return void wander(s, a, outlook(s, a));
+  if (!a.forge) {
+    const v = s.fleets.find((f) => f.id !== a.fleet && f.forged);
+    if (!v) return void wander(s, a, outlook(s, a));
+    a.forge = { victim: v.id, left: 0, fork: -1 };
+  }
+  const v = s.fleets[a.forge.victim];
+  const g = s.grid;
+  const here = g.idx(a.x, a.y);
+  const out = outField(s, a, v);
+  if (a.state === 'recruit') {
+    v.forged![here] = Math.min(8, v.forged![here] + L.lay);
+    if (--a.forge.left <= 0 || !forgeStep(s, a, v, out)) {
+      a.forge.left = 0;
+      a.state = 'explore';
+      a.cd = L.rest * TPS;
+    }
+    return;
+  }
+  if (a.state === 'seek') {
+    if (a.goal === here) {
+      a.state = 'recruit';
+      a.forge.left = L.length[0] + Math.floor(roll(s, a) * (L.length[1] - L.length[0] + 1));
+      a.forge.fork = here;
+      a.goal = -1;
+      v.forged![here] = Math.min(8, v.forged![here] + L.lay);
+      return;
+    }
+    if (a.goal < 0 || travel(s, a, (force) => cellField(s, a.goal, force)) === 'none') {
+      a.goal = -1;
+      a.state = 'explore';
+    }
+    return;
+  }
+  // Too far out to find trails starting out: head for the other fleet's base.
+  if (out[here] > L.near) {
+    if (travel(s, a, (force) => cellField(s, g.idx(v.base.x, v.base.y), force)) === 'none') wander(s, a, outlook(s, a));
+    return;
+  }
+  // Near it: sniff for that fleet's own scent in sight, close to its base but not on it, and not where it last branched.
+  const vr = vision(a);
+  let best = -1;
+  let bv = L.smell;
+  for (let dy = -vr; dy <= vr; dy++)
+    for (let dx = -vr; dx <= vr; dx++) {
+      const x = a.x + dx;
+      const y = a.y + dy;
+      if (dx * dx + dy * dy > vr * vr || !g.inBounds(x, y)) continue;
+      const i = g.idx(x, y);
+      if (s.rock[i] || out[i] < 3 || out[i] > L.near) continue;
+      const fork = a.forge.fork;
+      if (fork >= 0 && Math.hypot(x - (fork % g.w), y - ((fork / g.w) | 0)) < 4) continue;
+      const sc = v.ph[i] + roll(s, a) * 0.2;
+      if (sc > bv) [bv, best] = [sc, i];
+    }
+  if (best >= 0) {
+    a.goal = best;
+    a.state = 'seek';
+    return;
+  }
+  wander(s, a, outlook(s, a));
+}
+
+/**
+ * One step of a false trail: outward from the other fleet's base (so its haulers, which follow scent only outward,
+ * take it), keeping on in the same direction, off the real scent and away from ore the forger knows of. False when
+ * there is nowhere outward to go.
+ */
+function forgeStep(s: Sim, a: Agent, v: Fleet, out: Int16Array): boolean {
+  const g = s.grid;
+  const cur = out[g.idx(a.x, a.y)];
+  let best = -1;
+  let bs = -Infinity;
+  for (let h = 0; h < 8; h++) {
+    const [dx, dy] = DIRS[h];
+    if (!g.canStep(s.rock, a.x, a.y, dx, dy)) continue;
+    const j = g.idx(a.x + dx, a.y + dy);
+    if (out[j] <= cur || out[j] >= UNREACHED) continue;
+    const turn = Math.min((h - a.heading + 8) % 8, (a.heading - h + 8) % 8);
+    let sc = -turn * 0.8 - Math.min(3, v.ph[j]) * 1.5 + roll(s, a) * 1.2;
+    for (const [d, rep] of a.known) if (rep.has && Math.hypot(a.x + dx - d.x, a.y + dy - d.y) < d.r + 4) sc -= 4;
+    if (sc > bs) [bs, best] = [sc, h];
+  }
+  if (best < 0) return false;
+  const [dx, dy] = DIRS[best];
+  const res = tryMove(s, a, dx, dy);
+  a.heading = best;
+  if (res.ok) a.blocked = 0;
+  else handleBlocked(s, a, res.blocker);
+  return true;
 }
 
 // ---------------------------------------------------------------- beacons
@@ -3146,23 +3288,50 @@ function oreInSight(s: Sim, a: Agent) {
   a.lead = null;
 }
 
-/** Follow the strongest scent that leads away from base. Clears dead-end trails. */
+/**
+ * Follow the strongest scent that leads away from base. Clears dead-end trails. Where forgers work (Lure), the
+ * scent a hauler smells is its fleet's own and any forged in its flavour, added: it cannot tell them apart.
+ */
 function followTrail(s: Sim, a: Agent): boolean {
   const home = homeField(s).f;
   const cur = home[s.grid.idx(a.x, a.y)];
+  const f = fleetOf(s, a);
+  const forged = f.forged;
   let best: [number, number] | null = null;
   let bv = 0.08;
+  // Picking in proportion to scent: every scented cell leading away from base is a candidate.
+  const weighted = cfgOf(s, a).trailPick === 'weighted';
+  const options: [number, number, number][] = [];
   for (const [dx, dy] of DIRS) {
     if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
     const j = s.grid.idx(a.x + dx, a.y + dy);
-    if (home[j] > cur && fleetOf(s, a).ph[j] > bv) {
-      bv = fleetOf(s, a).ph[j];
+    const v = forged ? f.ph[j] + forged[j] : f.ph[j];
+    if (weighted) {
+      if (home[j] > cur && v > 0.08) options.push([dx, dy, v]);
+    } else if (home[j] > cur && v > bv) {
+      bv = v;
       best = [dx, dy];
+    }
+  }
+  if (weighted && options.length) {
+    let r = roll(s, a) * options.reduce((n, o) => n + o[2], 0);
+    best = [options[options.length - 1][0], options[options.length - 1][1]];
+    for (const [dx, dy, v] of options) {
+      r -= v;
+      if (r < 0) {
+        best = [dx, dy];
+        break;
+      }
     }
   }
   if (best && roll(s, a) >= cfgOf(s, a).curiosity) {
     const res = tryMove(s, a, best[0], best[1]);
     if (res.ok) {
+      if (forged) {
+        // For the record only: whether this step was on a forgery. Nothing the hauler decides reads it.
+        const j = s.grid.idx(a.x, a.y);
+        a.fooled = forged[j] > f.ph[j];
+      }
       a.onTrail = true;
       a.lead = 'trail';
       a.blocked = 0;
@@ -3176,7 +3345,19 @@ function followTrail(s: Sim, a: Agent): boolean {
   if (!best && a.onTrail) {
     a.onTrail = false;
     a.lead = null;
-    for (let y = a.y - 2; y <= a.y + 2; y++) for (let x = a.x - 2; x <= a.x + 2; x++) if (s.grid.inBounds(x, y)) fleetOf(s, a).ph[s.grid.idx(x, y)] = 0;
+    if (forged && !a.fleet) {
+      s.trace.deadEnds++;
+      if (a.fooled) s.trace.misled++;
+    }
+    // Led to nothing, a hauler that doubts trusts no trail for a while: its own memory of being misled.
+    const doubt = cfgOf(s, a).doubt ?? 0;
+    if (doubt > 0) a.doubtUntil = s.tick + doubt * TPS;
+    for (let y = a.y - 2; y <= a.y + 2; y++)
+      for (let x = a.x - 2; x <= a.x + 2; x++)
+        if (s.grid.inBounds(x, y)) {
+          f.ph[s.grid.idx(x, y)] = 0;
+          if (forged) forged[s.grid.idx(x, y)] = 0;
+        }
   }
   return false;
 }
@@ -3197,7 +3378,7 @@ function actHauler(s: Sim, a: Agent) {
       if (!d.amt) {
         s.trace.deposits[d.id - 1].emptied = s.tick;
         if (d.dropped) s.loose.delete(s.grid.idx(d.x, d.y));
-        if (hasRival(s.level) && isRich(s.trace.deposits, s.trace.deposits[d.id - 1])) noteRichOut(s);
+        if (minesWithRival(s.level) && isRich(s.trace.deposits, s.trace.deposits[d.id - 1])) noteRichOut(s);
         if (!d.dropped) moment(s, 'emptied', `The deposit at (${d.x},${d.y}) ran out`);
         // A rival sends no news, so the log notes for the player when it mines a deposit out.
         if (fleetOf(s, a).opponent && !d.dropped) note(s, 'RIVAL', `took the last ore at (${d.x},${d.y})`, 'r', a.fleet);
@@ -3258,7 +3439,7 @@ function actHauler(s: Sim, a: Agent) {
     return;
   }
   // A hauler keeping clear does not follow scent while it is near a deposit it is avoiding: the trail leads back there.
-  if (cfgOf(s, a).comm === 'trails' && !nearShunned(s, a) && followTrail(s, a)) {
+  if (cfgOf(s, a).comm === 'trails' && !nearShunned(s, a) && s.tick >= a.doubtUntil && followTrail(s, a)) {
     a.cd = ROLES[a.role].stride;
     return;
   }
@@ -3824,6 +4005,7 @@ const BEHAVIORS: Record<Role, (s: Sim, a: Agent) => void> = {
   beacon: actBeacon,
   digger: actDigger,
   guard: actGuard,
+  forger: actForger,
 };
 
 // ---------------------------------------------------------------- tick
@@ -3840,11 +4022,12 @@ export function step(s: Sim) {
   // Each fleet's scent fades by its own trail memory.
   for (const f of s.fleets) {
     const d = f.cfg.decay;
-    const ph = f.ph;
-    for (let i = 0; i < ph.length; i++) {
-      const v = ph[i];
-      if (v > 0) ph[i] = v * d < 0.02 ? 0 : v * d;
-    }
+    // Forged scent is the fleet's own flavour, so it fades as the fleet's own does.
+    for (const ph of f.forged ? [f.ph, f.forged] : [f.ph])
+      for (let i = 0; i < ph.length; i++) {
+        const v = ph[i];
+        if (v > 0) ph[i] = v * d < 0.02 ? 0 : v * d;
+      }
   }
   // How often the canyon caves in is a setting of the world, kept on the player's fleet for now.
   const collapse = s.fleets[0].cfg.collapse;
@@ -3909,6 +4092,7 @@ export function step(s: Sim) {
       a.cd = a.cd * a.pace + over;
     }
   }
+  if (s.level.lure) s.trace.lureTicks += astray(s);
   if (stuck >= 2 && s.peakStuck < 2) moment(s, 'deadlock', `${stuck} agents stuck facing each other`);
   s.stuck = stuck;
   s.peakStuck = Math.max(s.peakStuck, stuck);
@@ -3920,11 +4104,15 @@ export function step(s: Sim) {
     const k = Math.ceil(s.tick / TRACE_EVERY);
     s.trace.delivered[k] = s.fleets[0].delivered;
     for (const f of s.fleets) f.series[k] = f.delivered;
-    if (hasRival(s.level)) {
+    if (minesWithRival(s.level)) {
       const live = liveRich(s);
       s.trace.richGuards[k] = s.agents.filter((g) => g.role === 'guard' && !!g.target && live.includes(g.target)).length;
     }
     if (s.level.route) sampleRoute(s);
+    if (s.level.lure) {
+      s.trace.onLure[k] = onLure(s);
+      s.trace.lost[k] = s.trace.lureTicks / TPS;
+    }
     sampleFlows(s, k);
   }
 }
@@ -3952,6 +4140,29 @@ function phaseLines(s: Sim): string[] {
       `By then up to ${last.guards} guards held the ${last.left === 1 ? 'last rich deposit' : `last ${last.left} rich deposits`}: each guard whose deposit ran dry moved on to one that still had ore, so the guards gathered where the ore was` +
         (fell ? ', and so did every hauler that wanted any. Guards make most difference where ore is scarce and in few places.' : '.'),
     );
+  return out;
+}
+
+/** Lure: what to try next, from how many forgers the rival fielded and how your haulers read trails. */
+function lureObservations(s: Sim): string[] {
+  const c = player(s).cfg;
+  const doubt = c.doubt ?? 0;
+  const weighted = c.trailPick === 'weighted';
+  const forgers = s.agents.filter((a) => a.role === 'forger').length;
+  const total = s.fleets.reduce((n, f) => n + f.delivered, 0);
+  const share = total ? Math.round((100 * player(s).delivered) / total) : 50;
+  const lost = Math.round(s.trace.lureTicks / TPS / 60);
+  const out: string[] = [];
+  if (!forgers) out.push(`With no forgers the colonies are alike, and you took ${share}% of the field. Now give the rival 3 forgers and watch your share.`);
+  else {
+    out.push(
+      `${forgers} forger${forgers === 1 ? '' : 's'} led your haulers to nothing ${s.trace.misled} times and cost them ${lost} hauler-minute${lost === 1 ? '' : 's'}: time they did not spend hauling, on a field the rival could take instead. You took ${share}% of it.`,
+    );
+    if (forgers >= 6) out.push(`With ${forgers} of its ${s.level.budget} agents forging, the rival has few haulers left to take the ore yours miss. Try 3: do fewer forgers help it more?`);
+    if (!doubt && !weighted) out.push('Your haulers trusted every trail and always took the strongest scent. Try 20 s of doubt after a dead end, or trail choice in proportion.');
+    else if (doubt >= 60) out.push(`${doubt} s is a long time to ignore every trail. Try less: most of what doubt saves, it saves in the first 20 s.`);
+  }
+  out.push('A mimic does well only while it is rare: a few forgers tip the field, but each one is a hauler the rival does without.');
   return out;
 }
 
@@ -4082,6 +4293,7 @@ function observations(s: Sim): string[] {
   if (player(s).cfg.breed) return raceObservations(s);
   if (player(s).cfg.evolve && s.fleets.length === 1) return evolutionObservations(s);
   if (s.level.growth && s.fleets.length === 1) return growthObservations(s);
+  if (s.level.lure) return lureObservations(s);
   if (s.fleets.length > 1) return fleetObservations(s);
   if (s.level.switching) return switchObservations(s);
   if (s.level.endsMinedOut) return openObservations(s);
