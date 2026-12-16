@@ -140,7 +140,7 @@ export interface Map3DOptions {
   onFallback: (reason: string) => void;
   /** Selective Bloom could not run, or drew too slowly, and rendering went direct; the 3D view itself carries on. */
   onBloomFallback: (reason: string) => void;
-  /** Diorama 3D draws slowly even without Selective Bloom: suggest a lighter view, changing nothing. */
+  /** The 3D view draws slowly even without Selective Bloom: suggest a lighter view, changing nothing. */
   onSlow: (message: string) => void;
 }
 
@@ -2461,12 +2461,13 @@ export function mountMap3D(options: Map3DOptions): Map3DHandle {
     mechGlow.value = glowOn ? GLOW_LUMINANCE : 0;
   };
 
-  /** Diorama 3D only: lighten the view, or suggest a lighter one, if it is drawing slowly. */
+  /** Lighten the view, or suggest a lighter one, if it is drawing slowly. */
   const checkFrameTime = (timestamp: number) => {
-    if (currentStyle !== 'diorama') return;
     const action = slowFrames.drawn(timestamp, bloom.active);
     if (action === 'bloom-off') onBloomFallback('3D+ is running slowly — Bloom turned off.');
-    else if (action === 'suggest-2d') onSlow('3D+ is running slowly on this device — 2D will be smoother.');
+    else if (action === 'suggest-2d') {
+      onSlow(`${currentStyle === 'diorama' ? '3D+' : '3D'} is running slowly on this device — 2D will be smoother.`);
+    }
   };
 
   const frame = (timestamp: number) => {

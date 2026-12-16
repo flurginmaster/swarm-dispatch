@@ -11,8 +11,9 @@ const MEASURE_FRAMES = 5;
 export type SlowFrameAction = 'bloom-off' | 'suggest-2d';
 
 /**
- * Watches how fast Diorama 3D really draws, so a weak GPU, or a browser drawing WebGL on the CPU, gets a
- * lighter view. Slow with Selective Bloom on: turn it off and measure again. Slow without it: suggest 2D.
+ * Watches how fast the 3D view (Tactical or Diorama) really draws, so a weak GPU, or a browser drawing WebGL
+ * on the CPU, gets a lighter view. Slow with Selective Bloom on: turn it off and measure again. Slow without
+ * it: suggest 2D.
  * Each action is taken at most once in the guard's life, so a player who turns Bloom back on keeps it.
  */
 export class SlowFrameGuard {
