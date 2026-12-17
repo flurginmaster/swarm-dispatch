@@ -149,6 +149,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
   const grid = Grid.of(level.size ?? 'small');
   const rock = new Uint8Array(grid.size);
   const rubble = new Uint16Array(grid.size);
+  const shade = level.camo ? new Uint8Array(grid.size) : null;
   const specs: DepositSpec[] = [];
   const buried: { spec: DepositSpec; units: number }[] = [];
   const fill = (x0: number, y0: number, x1: number, y1: number, v: number) => {
@@ -173,6 +174,12 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     rubble(x0, y0, x1, y1, work) {
       fill(x0, y0, x1, y1, 2);
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (grid.inBounds(x, y)) rubble[grid.idx(x, y)] = work;
+    },
+    shade(cx, cy, r) {
+      if (!shade) return;
+      for (let y = cy - r; y <= cy + r; y++)
+        for (let x = cx - r; x <= cx + r; x++)
+          if (grid.inBounds(x, y) && (x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) shade[grid.idx(x, y)] = 1;
     },
     nearDep(x, y, d) { return specs.some((s) => Math.hypot(s.x - x, s.y - y) < d); },
     reach() { return grid.bfs(rock, g.base.x, g.base.y); },
@@ -276,7 +283,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       moved: 0, fresh: 0, cleared: 0, newPiles: 0, digging: { search: 0, dig: 0, carry: 0, wait: 0 },
       route: [], caveIns: 0, fell: 0, onPath: 0, drops: 0, carryDist: 0,
       fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
-      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, lureTicks: 0, misled: 0, deadEnds: 0, onLure: [], lost: [], growth: [],
+      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, lureTicks: 0, caught: { hidden: 0, shown: 0, dark: 0, pale: 0 }, caughtHidden: [], caughtShown: [], lastCatch: {}, misled: 0, deadEnds: 0, onLure: [], lost: [], growth: [],
     },
     grid,
     rand,
@@ -284,6 +291,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     hasRubble: rubbleCells.length > 0 || !!level.faults?.length || level.ore?.rule === 'buried',
     rubble,
     rubble0: rubble.slice(),
+    shade,
     rubbleCells,
     pile: new Int32Array(grid.size),
     pileV: 0,
@@ -491,7 +499,56 @@ export function syncFleet(s: Sim) {
         list.push(a);
       }
     }
+    dress(s, f);
   }
+}
+
+/**
+ * Camouflage: deals the fleet's haulers their coats, `Config.dark` of them dark, spread evenly through the crew in the
+ * order they joined. How the colony is built: a coat tells nobody anything.
+ */
+function dress(s: Sim, f: Fleet) {
+  if (!s.level.camo || f.opponent) return;
+  const haulers = s.agents.filter((a) => a.fleet === f.id && a.role === 'hauler').sort((a, b) => a.id - b.id);
+  const n = haulers.length;
+  const dark = Math.round((f.cfg.dark ?? 0.5) * n);
+  haulers.forEach((a, k) => (a.coat = Math.floor(((k + 1) * dark) / n) > Math.floor((k * dark) / n) ? 1 : 0));
+}
+
+/** Camouflage: whether a hauler's coat matches the ground under it. Haulers with no coat never do. */
+export const hidden = (s: Sim, a: Agent) => a.coat !== null && !!s.shade && s.shade[s.grid.idx(a.x, a.y)] === a.coat;
+
+/**
+ * How far an agent of another fleet sees a hauler: its full sight, or on camouflage missions only `Camo.near` when the
+ * hauler matches the ground, unless the watcher is a guard holding a search image of that coat. The watcher's own eyes
+ * and own memory: nothing passes between agents.
+ */
+function sightOf(s: Sim, watcher: Agent, r: Agent) {
+  const camo = s.level.camo;
+  if (!camo || !hidden(s, r)) return vision(watcher);
+  if (watcher.image && watcher.image.coat === r.coat && s.tick < watcher.image.until) return vision(watcher);
+  return Math.min(vision(watcher), camo.near);
+}
+
+/** Seconds a guard must go without touching a hauler before touching it again counts as a new catch. */
+const CATCH_GAP = 3;
+
+/**
+ * Camouflage: a guard caught a hauler. It keeps a search image of the coat, renewed on every push; the record
+ * counts the encounter once, however many ticks the guard stays on it.
+ */
+function caughtBy(s: Sim, guard: Agent, prey: Agent) {
+  const camo = s.level.camo;
+  if (!camo || prey.coat === null) return;
+  guard.image = { coat: prey.coat, until: s.tick + camo.image * TPS };
+  const last = s.trace.lastCatch[guard.id];
+  s.trace.lastCatch[guard.id] = { prey: prey.id, t: s.tick };
+  if (last && last.prey === prey.id && s.tick - last.t <= CATCH_GAP * TPS) return;
+  const c = s.trace.caught;
+  if (hidden(s, prey)) c.hidden++;
+  else c.shown++;
+  if (prey.coat) c.dark++;
+  else c.pale++;
 }
 
 /** The player-set part of a config, as saved between runs. */
@@ -579,7 +636,7 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     lead: null, known: new Map(), pace: 1, cap: 1, gene: null, limit: ROLES[role].capacity,
     worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, movedAt: 0, closest: Infinity, closestTo: null, closerAt: 0, putOff: null, putOffUntil: -1, hurt: 0, mind: newMind(s, role), synced: -1, stash: null,
     headway: { route: null, best: 0, at: 0, since: 0, seen: -1 }, detour: null, yielding: null, aside: -1, fleet: f.id, rivals: new Map(),
-    born: s.tick, dies: Infinity, doubtUntil: -1, fooled: false, forge: null,
+    born: s.tick, dies: Infinity, doubtUntil: -1, fooled: false, forge: null, coat: null, image: null,
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * f.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
@@ -2536,7 +2593,7 @@ function actGuard(s: Sim, a: Agent) {
     const seen = s.byId.get(targetId);
     if (
       seen?.fleet !== a.fleet && seen?.role === 'hauler' && seen.x === targetReport.x && seen.y === targetReport.y &&
-      Math.hypot(seen.x - a.x, seen.y - a.y) <= vision(a) && !(seen.carry > 0 && !hostile)
+      Math.hypot(seen.x - a.x, seen.y - a.y) <= sightOf(s, a, seen) && !(seen.carry > 0 && !hostile)
     ) prey = seen;
   }
   if (!targetReport) {
@@ -2563,6 +2620,8 @@ function actGuard(s: Sim, a: Agent) {
     for (const o of opts) if (tryMove(s, a, o.dx, o.dy).ok) return;
     return;
   }
+  // Pushed or knocked, it was caught: on camouflage missions the guard now looks for its coat.
+  caughtBy(s, a, prey);
   if (hostile && prey.carry > 0) {
     // Where colonies breed guards, a blow knocks out only so much: a heavy load loses part of it, a light one all.
     const force = fleetOf(s, a).cfg.breed?.force;
@@ -2677,7 +2736,7 @@ function senseRivals(s: Sim, a: Agent) {
   const vr = vision(a);
   for (const r of s.agents) {
     if (r.fleet === a.fleet || Math.hypot(r.x - a.x, r.y - a.y) > vr) continue;
-    if (r.role === 'hauler') {
+    if (r.role === 'hauler' && Math.hypot(r.x - a.x, r.y - a.y) <= sightOf(s, a, r)) {
       const report = { x: r.x, y: r.y, t: s.tick, hop: 0, carrying: r.carry > 0 };
       a.mind.intruders.set(r.id, report);
       if (cfgOf(s, a).comm === 'radio') broadcastIntruder(s, a, r.id, { ...report, hop: 1 });
@@ -4110,6 +4169,10 @@ export function step(s: Sim) {
       s.trace.richGuards[k] = s.agents.filter((g) => g.role === 'guard' && !!g.target && live.includes(g.target)).length;
     }
     if (s.level.route) sampleRoute(s);
+    if (s.level.camo) {
+      s.trace.caughtHidden[k] = s.trace.caught.hidden;
+      s.trace.caughtShown[k] = s.trace.caught.shown;
+    }
     if (s.level.lure) {
       s.trace.onLure[k] = onLure(s);
       s.trace.lost[k] = s.trace.lureTicks / TPS;
@@ -4141,6 +4204,24 @@ function phaseLines(s: Sim): string[] {
       `By then up to ${last.guards} guards held the ${last.left === 1 ? 'last rich deposit' : `last ${last.left} rich deposits`}: each guard whose deposit ran dry moved on to one that still had ore, so the guards gathered where the ore was` +
         (fell ? ', and so did every hauler that wanted any. Guards make most difference where ore is scarce and in few places.' : '.'),
     );
+  return out;
+}
+
+/** Hidden in Plain Sight: what to try next, from the colony's coats and how its haulers were caught. */
+function camoObservations(s: Sim): string[] {
+  const c = s.trace.caught;
+  const haulers = s.agents.filter((a) => a.coat !== null);
+  const dark = haulers.filter((a) => a.coat === 1).length;
+  const total = s.fleets.reduce((n, f) => n + f.delivered, 0);
+  const share = total ? Math.round((100 * player(s).delivered) / total) : 50;
+  const out: string[] = [];
+  if (dark === 0 || dark === haulers.length)
+    out.push(
+      `Every hauler wore one coat, so a guard that caught one was hunting all of them: ${c.hidden} of ${c.hidden + c.shown} catches were of haulers that matched the ground. You took ${share}% of the field. Try half dark, half pale.`,
+    );
+  else
+    out.push(`With ${dark} of ${haulers.length} haulers dark, a guard hunting one coat still missed the other wherever it matched the ground. You took ${share}% of the field. Try all of one coat, and compare.`);
+  out.push('Camouflage works only against the ground under a hauler, and a predator that has learned a coat sees through it: a coat is safest while it is rare.');
   return out;
 }
 
@@ -4295,6 +4376,7 @@ function observations(s: Sim): string[] {
   if (player(s).cfg.evolve && s.fleets.length === 1) return evolutionObservations(s);
   if (s.level.growth && s.fleets.length === 1) return growthObservations(s);
   if (s.level.lure) return lureObservations(s);
+  if (s.level.camo) return camoObservations(s);
   if (s.fleets.length > 1) return fleetObservations(s);
   if (s.level.switching) return switchObservations(s);
   if (s.level.endsMinedOut) return openObservations(s);

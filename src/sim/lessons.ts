@@ -90,6 +90,7 @@ const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth' | 'evolve' | 
   pick: 'deposit selection rule',
   doubt: 'trail doubt',
   trailPick: 'which branch haulers take at a fork',
+  dark: 'the share of dark coats',
   forgers: 'the number of forgers',
 };
 const ROLE_NAMES: Record<Role, string> = {
@@ -477,6 +478,18 @@ export const LESSONS: Record<string, Lesson> = {
     measure: SHARE,
     caveat:
       'Haulers that doubt trails for 20 s after one led them to nothing win back what the forgers took. Which branch they take at a fork matters little: a forged trail is louder than any real one, so it draws haulers either way. And a rival that makes too many of its agents forgers has too few haulers left to take the ore your haulers miss: past about 6 of 16 its share falls.',
+  },
+  'hidden-in-plain-sight': {
+    concept: 'Camouflage',
+    idea:
+      'Camouflage sends nothing. A hauler that matches the ground under it is simply hard to see, as a peppered moth is on bark of its own shade. But a background is only half of it: predators learn. A guard that has just caught a dark hauler looks for dark ones, and sees through their camouflage, so a coat is safest while it is rare. A colony of one coat hands the guards an easy search image; a mix keeps them guessing.',
+    claim: 'A colony with a mix of coats takes a larger share of the field than one all of one coat.',
+    other: (c) =>
+      (c.dark ?? 0.5) > 0 && (c.dark ?? 0.5) < 1
+        ? { label: 'all dark coats', patch: { dark: 1 }, mineBetter: true }
+        : { label: 'half dark, half pale', patch: { dark: 0.5 }, mineBetter: false },
+    measure: SHARE,
+    caveat: 'Which mix is best depends on where the deposits and the guards are: a field mostly of one shade favours that coat.',
   },
   'two-fleets': {
     concept: 'Competing approaches',

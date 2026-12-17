@@ -1,4 +1,4 @@
-import { DIG, DIRS, PING_TICKS, cfgOf, fleetLetter, misled, played, reach, rivalFleet, vision, player } from '../sim';
+import { DIG, DIRS, PING_TICKS, cfgOf, fleetLetter, hidden, misled, played, reach, rivalFleet, vision, player } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -28,6 +28,11 @@ export interface Palette {
   fleetB: string;
   /** A colony that evolves: its hauler types, light to heavy. */
   types: string[];
+  /** Camouflage: pale sand and dark ground, and the coats that match them. */
+  sand: string;
+  shade: string;
+  coatPale: string;
+  coatDark: string;
 }
 
 /** Read the canvas palette from the CSS custom properties, so the page and the map share one set of tokens. */
@@ -39,6 +44,7 @@ export function readPalette(el: Element): Palette {
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'), fleetB: v('--fleet-b'),
     types: [0, 1, 2, 3].map((k) => v(`--type-${k}`)),
+    sand: v('--sand'), shade: v('--shade'), coatPale: v('--coat-pale'), coatDark: v('--coat-dark'),
   };
 }
 
@@ -74,7 +80,7 @@ export class TerrainLayer {
 
   /** `seen` is the fog mask to draw (every fleet's sightings, or one fleet's), `seenKey` changes whenever it does. */
   update(s: Sim, P: Palette, seen: Uint8Array = s.shown, seenKey = String(s.shownCount)) {
-    const key = `${seenKey}:${s.terrainV}:${P.fog}${P.rock}${P.ground}${P.rubble}`;
+    const key = `${seenKey}:${s.terrainV}:${P.fog}${P.rock}${P.ground}${P.rubble}${P.sand}${P.shade}`;
     if (s === this.sim && key === this.key) return;
     this.sim = s;
     this.key = key;
@@ -88,9 +94,13 @@ export class TerrainLayer {
     const rock = rgb(P.rock);
     const ground = rgb(P.ground);
     const rubble = rgb(P.rubble);
+    // Camouflage: open ground is pale sand or dark ground.
+    const sand = rgb(P.sand);
+    const dark = rgb(P.shade);
+    const open = (i: number) => (s.shade ? (s.shade[i] ? dark : sand) : ground);
     for (let i = 0; i < size; i++) {
       // Rubble that has been dug into is redrawn by the main view, shrunk to what is left of it.
-      const c = !seen[i] ? fog : s.rock[i] === 2 ? rubble : s.rock[i] ? rock : ground;
+      const c = !seen[i] ? fog : s.rock[i] === 2 ? rubble : s.rock[i] ? rock : open(i);
       const o = i * 4;
       img.data[o] = c[0];
       img.data[o + 1] = c[1];
@@ -368,6 +378,16 @@ export function drawMap(
     if (!detailed) {
       // Zoomed out: one dot per agent, colored by what it is doing (another fleet's, by its fleet).
       const r = Math.max(2.5, c * 0.8);
+      // Camouflage: a coated hauler is a square of its coat, its doing at the center, drawn faint while it matches the ground.
+      if (a.coat !== null) {
+        cx.globalAlpha = hidden(s, a) ? 0.4 : 1;
+        cx.fillStyle = a.coat ? P.coatDark : P.coatPale;
+        cx.fillRect(px - r / 2 - 1, py - r / 2 - 1, r + 2, r + 2);
+        cx.fillStyle = a.blocked >= 8 ? P.danger : agentColor(a, P);
+        cx.fillRect(px - r / 4, py - r / 4, r / 2, r / 2);
+        cx.globalAlpha = 1;
+        continue;
+      }
       cx.fillStyle = a.blocked >= 8 ? P.danger : a.fleet ? P.fleetB : agentColor(a, P);
       cx.fillRect(px - r / 2, py - r / 2, r, r);
       // Led astray by a false trail: the false trail's red speck, at the agent's center.
@@ -447,13 +467,26 @@ export function drawMap(
       // A colony that evolves draws each hauler its type's color and size: light ones small, heavy ones large.
       cx.fillStyle = a.role === 'hauler' ? haulerColor(a, P) : P[a.role];
       const rad = c * (a.role === 'hauler' && a.gene !== null ? 0.26 + 0.05 * a.gene : 0.34);
+      // Camouflage: a coated hauler wears its coat as a ring around it, and is drawn faint while it matches the ground,
+      // hidden from every guard not hunting its coat. Only the observer sees the difference.
+      const hid = a.coat !== null && hidden(s, a);
+      if (hid) cx.globalAlpha = 0.4;
+      if (a.coat !== null) {
+        const fill = cx.fillStyle;
+        cx.fillStyle = a.coat ? P.coatDark : P.coatPale;
+        cx.beginPath();
+        cx.arc(px, py, c * 0.5, 0, TAU);
+        cx.fill();
+        cx.fillStyle = fill;
+      }
       cx.beginPath();
-      cx.arc(px, py, rad, 0, TAU);
+      cx.arc(px, py, a.coat !== null ? rad * 0.8 : rad, 0, TAU);
       cx.fill();
       if (a.carry) {
         cx.fillStyle = P.ore;
         cx.fillRect(px - c * 0.2, py - c * 0.2, c * 0.4, c * 0.4);
       }
+      cx.globalAlpha = 1;
       if (misled(a)) {
         // Led astray by a false trail, on it or searching after its dead end: the false trail's red stripe, across
         // the hauler, and a red outline, until it next has ore in mind. Only the observer sees it; the hauler does not know.
@@ -468,6 +501,35 @@ export function drawMap(
         cx.beginPath();
         cx.arc(px, py, rad + cx.lineWidth, 0, TAU);
         cx.stroke();
+      }
+    }
+  }
+
+  // Camouflage: each line runs from a guard to a hauler of yours it saw this moment; a guard hunting a coat wears a ring
+  // of it. For the observer only.
+  if (s.level.camo && detailed) {
+    cx.strokeStyle = P.danger;
+    for (const g of s.agents) {
+      if (g.role !== 'guard' || !s.fleets[g.fleet].opponent || !seen[s.grid.idx(g.x, g.y)]) continue;
+      const gx = (g.rx + 0.5) * c;
+      const gy = (g.ry + 0.5) * c;
+      cx.globalAlpha = 0.55;
+      cx.lineWidth = 1;
+      for (const [id, rep] of g.mind.intruders) {
+        if (rep.hop || s.tick - rep.t > 2 || s.byId.get(id)?.fleet !== 0) continue;
+        cx.beginPath();
+        cx.moveTo(gx, gy);
+        cx.lineTo((rep.x + 0.5) * c, (rep.y + 0.5) * c);
+        cx.stroke();
+      }
+      cx.globalAlpha = 1;
+      if (g.image && s.tick < g.image.until) {
+        cx.strokeStyle = g.image.coat ? P.coatDark : P.coatPale;
+        cx.lineWidth = Math.max(1.5, c * 0.14);
+        cx.beginPath();
+        cx.arc(gx, gy, c * 0.72, 0, TAU);
+        cx.stroke();
+        cx.strokeStyle = P.danger;
       }
     }
   }

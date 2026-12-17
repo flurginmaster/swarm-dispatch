@@ -729,6 +729,58 @@ export const LEVELS: Level[] = [
       g.dep(33, 9, 1, 170); g.dep(33, 21, 1, 170); g.dep(33, 33, 1, 170);
     },
   },
+  {
+    id: 'hidden-in-plain-sight',
+    name: 'Hidden in Plain Sight',
+    concept: 'Camouflage',
+    complexity: {
+      rank: 4,
+      profile: {
+        environment: { level: 2, note: 'One field shared with a hostile rival, on two shades of ground: dark rock and pale sand.' },
+        agents: { level: 3, note: 'Your scouts and haulers, dark-coated or pale; the rival\'s guards, which learn what to look for.' },
+        purpose: { level: 2, note: 'No quota: your share of the field.' },
+        connectivity: { level: 3, note: 'Scent trails, and guards that see a hauler from further off when it stands out from the ground.' },
+        time: { level: 2, note: 'Seven minutes, or until the field is mined out.' },
+      },
+    },
+    goal: 'An experiment, with no quota. A hostile rival\'s guards knock loads out of your haulers, but a guard cannot see a hauler that matches the ground under it, unless it is looking for that coat. Choose how many of your haulers wear dark coats and how many pale.',
+    brief: 'Two colonies mine one field until it is gone. The rival\'s five guards hold its deposits, push your haulers away and knock the load out of any loaded one they catch. The ground is in two shades, dark rock and pale sand. A guard sees a hauler whose coat stands out from the ground from 7 cells, but cannot see one that matches the ground at all. A guard that has just caught a hauler looks for that coat for 30 s, and spots it on any ground. Set the share of your haulers with dark coats.',
+    quota: 0,
+    time: 420,
+    budget: 16,
+    size: 'medium',
+    roles: ['scout', 'hauler'],
+    // The rival is your equal (it follows your rules), but for its guards, which knock loads loose.
+    fleets: [{ name: 'Rival', base: [60, 21], opponent: true, roles: ['scout', 'hauler', 'guard'], defaults: { crew: { guard: 5 }, contest: 'share' } }],
+    camo: { near: 0, image: 30 },
+    rivalOnly: true,
+    endsMinedOut: true,
+    experiment: {
+      question: 'Which coats should your haulers wear, when guards cannot see a hauler that matches the ground, but look hardest for the coat they last caught?',
+      look: [
+        'The two shades of ground: where do the deposits lie, and where do the guards wait?',
+        'Your haulers drawn faint while they match the ground: hidden from every guard not hunting their coat.',
+        'Loads lost by haulers that matched the ground, and by haulers that stood out.',
+        'Run it all dark, all pale, and half and half. Which takes the larger share, and why not the coat that matches the most ground?',
+      ],
+    },
+    fixed: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, rival: 'hostile', contest: 'share' },
+    defaults: {
+      comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40,
+      collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'hostile',
+      contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread', dark: 0.5,
+    },
+    // Contested Ground's field, the same from either side, on two shades of ground.
+    build(g) {
+      g.setBase(6, 21);
+      g.blob(12, 14, 2); g.blob(12, 28, 2); g.blob(22, 9, 2); g.blob(22, 33, 2);
+      g.blob(44, 9, 2); g.blob(44, 33, 2); g.blob(54, 14, 2); g.blob(54, 28, 2);
+      g.blob(26, 21, 1); g.blob(40, 21, 1); g.blob(33, 3, 1); g.blob(33, 39, 1);
+      g.shade(33, 9, 6); g.shade(33, 33, 6);
+      g.dep(16, 21, 1, 12); g.dep(50, 21, 1, 12);
+      g.dep(33, 9, 1, 70); g.dep(33, 21, 1, 70); g.dep(33, 33, 1, 70);
+    },
+  },
 ];
 
 /**

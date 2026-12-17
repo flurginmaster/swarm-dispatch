@@ -215,6 +215,22 @@ function knownLeft(s: Sim) {
 
 /** A plain-language account of the run, a few sentences long, built from what was recorded. */
 /** Lure: what the forgeries cost, in the observer's terms; no hauler knew which trails were forged. */
+/** Hidden in Plain Sight: the colony's coats, and how its haulers were caught. */
+function camoStory(s: Sim): string[] {
+  const c = s.trace.caught;
+  const haulers = s.agents.filter((a) => a.coat !== null);
+  const dark = haulers.filter((a) => a.coat === 1).length;
+  const coats = dark === 0 ? 'Every hauler wore a pale coat' : dark === haulers.length ? 'Every hauler wore a dark coat' : `${dark} of ${haulers.length} haulers wore dark coats and the rest pale`;
+  const all = c.hidden + c.shown;
+  const out = [`${coats}. The rival's guards caught your haulers ${all} times, pushing them away or knocking their loads loose, and ${player(s).lost} ore fell.`];
+  if (all)
+    out.push(
+      `${c.shown} of those catches were of haulers that stood out from the ground. The other ${c.hidden} were of haulers that matched it, caught by a guard that had caught one of that coat in the last ${s.level.camo!.image} s and was hunting it.`,
+    );
+  if (dark && dark < haulers.length && all) out.push(`By coat: ${c.dark} catches of dark-coated haulers, ${c.pale} of pale.`);
+  return out;
+}
+
 function lureStory(s: Sim): string[] {
   const tr = s.trace;
   const forgers = s.agents.filter((a) => a.role === 'forger').length;
@@ -262,6 +278,7 @@ export function story(s: Sim): string[] {
   }
   if (s.level.route) out.push(...roadStory(s));
   if (s.level.lure) out.push(...lureStory(s));
+  if (s.level.camo) out.push(...camoStory(s));
   if (s.level.growth) out.push(...colonyStory(s));
 
   // Finding the ore. On a surveyed map everyone knew where it was from the start, so there is no news story.
@@ -463,6 +480,11 @@ export function variantsFor(s: Sim): Variant[] {
     for (const forgers of [0, 1, 6]) if (forgers !== f) out.push({ label: forgers ? `${forgers} of the rival's ${s.level.budget} are forgers` : 'No forgers: the rival all scouts and haulers', patch: { forgers } });
     if (c.trailPick === 'always') out.push({ label: 'At a fork, haulers usually take the stronger branch', patch: { trailPick: 'likely' } });
     else out.push({ label: 'At a fork, haulers always take the strongest branch', patch: { trailPick: 'always' } });
+  } else if (s.level.camo) {
+    // Hidden in Plain Sight: the share of dark coats.
+    const d = c.dark ?? 0.5;
+    const NAME: Record<string, string> = { 0: 'Every hauler in a pale coat', 0.25: 'A quarter of the haulers in dark coats', 0.5: 'Half the haulers in dark coats', 0.75: 'Three quarters of the haulers in dark coats', 1: 'Every hauler in a dark coat' };
+    for (const dark of [0, 0.25, 0.5, 0.75, 1]) if (Math.abs(dark - d) > 0.03) out.push({ label: NAME[dark], patch: { dark } });
   } else if (hasRival(s.level)) {
     const STANCE = { passive: 'A passive rival', pushy: 'A pushy rival', hostile: 'A hostile rival' } as const;
     out.push({ label: c.contest === 'share' ? 'Haulers that keep clear of the rival' : 'Haulers that work alongside the rival', patch: { contest: c.contest === 'share' ? 'avoid' : 'share' } });
