@@ -545,27 +545,27 @@ export function RivalPanel({ sim, fleet = 0, configure }: ConfigProps) {
 }
 
 const TRAIL_PICK_NOTE: Record<TrailPick, string> = {
-  strongest: 'A hauler on a trail always steps to the neighbouring cell with the most scent that leads away from base. Haulers crowd onto one route, and a strong false branch always wins.',
-  weighted: 'A hauler on a trail picks among the scented cells leading away from base at random, each in proportion to its scent, as ants are usually modelled. Stronger trails draw more haulers, but not all of them.',
+  likely: 'A hauler at a fork picks at random, more likely the stronger-smelling branch: twice the scent, twice as likely. This is how ants are usually modelled. Most haulers follow the busy trail, and a few try the others.',
+  always: 'A hauler at a fork always takes the strongest-smelling branch. Haulers crowd onto one route, and a strong trail always wins, false or not.',
 };
 
-/** How a hauler on trails picks its next step: always the strongest scent, or in proportion to scent. */
+/** How a hauler on trails picks a branch at a fork: usually the stronger, or always the strongest. */
 function TrailPickCtl({ sim, fleet = 0, configure }: ConfigProps) {
   const c = sim.fleets[fleet].cfg;
-  const pick = c.trailPick ?? 'strongest';
+  const pick = c.trailPick ?? 'likely';
   return (
     <Ctl dim={c.comm !== 'trails'} fixed={isFixed(sim, 'trailPick')}>
       <div className="row">
-        <span>Trail choice</span>
-        <b>{pick === 'weighted' ? 'in proportion' : 'strongest'}</b>
+        <span>At a fork in the trail</span>
+        <b>{pick === 'always' ? 'always the strongest' : 'usually the stronger'}</b>
       </div>
       <Segmented<TrailPick>
-        label="How a hauler picks among trails"
+        label="Which branch a hauler takes at a fork in the trail"
         value={pick}
         onChange={(trailPick) => configure({ trailPick })}
         options={[
-          { value: 'strongest', label: 'Strongest' },
-          { value: 'weighted', label: 'In proportion' },
+          { value: 'likely', label: 'Usually the stronger' },
+          { value: 'always', label: 'Always the strongest' },
         ]}
       />
       <div className="note">{TRAIL_PICK_NOTE[pick]}</div>

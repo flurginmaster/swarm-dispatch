@@ -34,7 +34,7 @@ export type LogKind = 's' | 'h' | 'w' | 'g' | 'b' | 'd' | 'r';
 /** How many of each non-filler agent type to field. The filler type (haulers) takes the rest of the budget. */
 export type Crew = Partial<Record<Role, number>>;
 
-export type TrailPick = 'strongest' | 'weighted';
+export type TrailPick = 'likely' | 'always';
 
 export interface Config {
   comm: Comm;
@@ -47,9 +47,9 @@ export interface Config {
   /** Per-tick multiplier applied to scent, derived from memory. */
   decay: number;
   /**
-   * How a hauler on trails picks its next step among the scented cells leading away from base: always the strongest
-   * ('strongest', the default when unset), or at random, each in proportion to its scent ('weighted'), as ant
-   * trail-following is usually modelled.
+   * How a hauler on trails picks its next step among the scented cells leading away from base, at a fork: usually the
+   * stronger ('likely', the default when unset), at random with each cell's chance in proportion to its scent, as ant
+   * trail-following is usually modelled; or always the strongest ('always').
    */
   trailPick?: TrailPick;
   /**
@@ -135,6 +135,11 @@ export interface Lure {
   smell: number;
   /** Seconds a forger waits after laying one false trail before it looks for the next. */
   rest: number;
+  /**
+   * The most forged scent a cell holds. Real scent stops at 8; a forger may lay more, louder than any real trail (a
+   * supernormal stimulus, as many mimics exaggerate the signal they copy), so the false branch is likelier at a fork.
+   */
+  cap: number;
 }
 
 /**

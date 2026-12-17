@@ -89,7 +89,7 @@ const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth' | 'evolve' | 
   aggression: 'guard stance',
   pick: 'deposit selection rule',
   doubt: 'trail doubt',
-  trailPick: 'trail choice',
+  trailPick: 'which branch haulers take at a fork',
   forgers: 'the number of forgers',
 };
 const ROLE_NAMES: Record<Role, string> = {
@@ -476,7 +476,7 @@ export const LESSONS: Record<string, Lesson> = {
         : { label: 'a rival with 3 forgers', patch: { forgers: 3 }, mineBetter: true },
     measure: SHARE,
     caveat:
-      'Haulers that doubt trails for 20 s after one led them to nothing win back what the forgers took; haulers that pick among trails in proportion to scent, not always the strongest, only a little of it. And a rival that makes too many of its agents forgers has too few haulers left to take the ore your haulers miss: past about 6 of 16 its share falls.',
+      'Haulers that doubt trails for 20 s after one led them to nothing win back what the forgers took. Which branch they take at a fork matters little: a forged trail is louder than any real one, so it draws haulers either way. And a rival that makes too many of its agents forgers has too few haulers left to take the ore your haulers miss: past about 6 of 16 its share falls.',
   },
   'two-fleets': {
     concept: 'Competing approaches',

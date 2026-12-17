@@ -19,7 +19,7 @@ A fleet of scouts and haulers works a fogged grid to bring ore back to base befo
 - **How the colony grows,** on Boom and Bust: ore home goes into a store that pays for new agents and feeds every agent, and agents wear out. Set the most agents the colony may have, what a birth costs, upkeep, working life, and how fast the deposits grow back and seep back. It is the only thing to set on that mission. See [docs/growth.md](docs/growth.md).
 - **How the colony evolves,** on Evolution: how often a newborn differs from its parent, and when the ore near base starts to run short. See [docs/evolution.md](docs/evolution.md).
 - **How readily colonies take alarm,** on Co-evolution: how much hurt stirs a colony into breeding guards, how fast the alarm fades, the most guards it may have, and the mutation rate. The rival follows the same settings. See [docs/coevolution.md](docs/coevolution.md).
-- **Trail choice,** wherever there are trails: a hauler steps to the strongest scent leading away from base (the default), or picks among scented cells in proportion to their scent, as ants are usually modelled.
+- **At a fork in the trail,** wherever there are trails: a hauler usually takes the stronger-smelling branch, picking at random with twice the scent twice as likely, as ants are usually modelled (the default); or always takes the strongest.
 - **Trust and the forgers,** on Lure: how long a hauler ignores every trail after one led it to nothing, and how many of the rival's agents are forgers rather than haulers (a setting of the world). With trail choice they are the only settings on that mission. See [docs/lure.md](docs/lure.md).
 - **Diggers, the drop rule, worn paths and cave-ins,** on Shifting Ground: diggers (slow, see 4 cells, carry 4 units) work the biggest pile in sight and take from its thinnest cell. The drop rule sets where a load goes. **Clear out** (the default) takes only rubble where the rock closes in and carries it to open ground, such as the spoil chambers off the canyon, where spoil heaps may pile high. The older rules drop a load a few cells away, never onto or next to a pile bigger than the pile limit: heaped on the biggest pile nearby, spread where rubble is thinnest, or carried off until the rubble around thins out. Diggers can also keep off ground haulers have worn into a path. You also set how often the canyon caves in.
 
@@ -107,7 +107,7 @@ npx vitest run --config studies/vitest.config.ts studies/growth.study.ts  # a co
 npx vitest run --config studies/vitest.config.ts studies/evolution.study.ts  # Evolution: how the colony's make-up turns, across seeds
 npx vitest run --config studies/vitest.config.ts studies/coevolution.study.ts  # Co-evolution: whether the two guard counts race, against a control
 npx vitest run --config studies/vitest.config.ts studies/boom.study.ts  # Boom and Bust: each growth setting's shape and ore, and the lesson check over 40 seeds
-npx vitest run --config studies/vitest.config.ts studies/lure.study.ts  # Lure: the rival's number of forgers against doubt, share of the field over 40 seeds (PICK=weighted for trail choice)
+npx vitest run --config studies/vitest.config.ts studies/lure.study.ts  # Lure: the rival's number of forgers against doubt, share of the field over 40 seeds (PICK=always: haulers always take the strongest branch)
 npm run study:switching  # All Hands: threshold, spread, gap and radio across seeds (GRID=spread,gap,threshold,radio,both,fair)
 ```
 
