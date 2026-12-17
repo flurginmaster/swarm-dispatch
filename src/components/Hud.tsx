@@ -94,6 +94,17 @@ export function Hud({ sim }: { sim: Sim }) {
           </output>
         </div>
       )}
+      {sim.level.camo && (
+        <div className="stat wide">
+          <span className="stat-label">Caught by guards</span>
+          <output>
+            {sim.trace.caught.shown + sim.trace.caught.hidden}{' '}
+            <small>
+              {sim.trace.caught.shown} standing out · {sim.trace.caught.hidden} matching · {sim.fleets[0].lost} ore knocked loose
+            </small>
+          </output>
+        </div>
+      )}
       {lure && (
         <div className={`stat wide${onLure(sim) ? ' warn' : ''}`}>
           <span className="stat-label">On false trails</span>

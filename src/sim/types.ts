@@ -116,6 +116,11 @@ export interface Config {
    * `rival` is; it sets the rival fleet's crew, and no agent of the player's reads it.
    */
   forgers?: number;
+  /**
+   * Missions with camouflage (`Level.camo`): the share of your haulers with a dark coat, 0 to 1; the rest are pale.
+   * How your colony is built, set by the player. A coat informs nobody: it only decides what a guard can see.
+   */
+  dark?: number;
 }
 
 /**
@@ -124,6 +129,17 @@ export interface Config {
  * another species' flash code. A forger knows the other fleet's base before the run (stated in the mission's
  * brief) and smells that fleet's scent within its own sight; it knows nothing else of that fleet.
  */
+/**
+ * Camouflage: how well a guard sees a hauler against the ground. A hauler whose coat matches the ground under it is
+ * seen only from `near` cells (0: not at all); one that stands out, from the guard's full sight. A guard that has just caught a hauler
+ * (pushed it or knocked its load loose) holds a search image of its coat for `image` seconds, and sees that coat from
+ * its full sight on any ground: its own memory of its own catch.
+ */
+export interface Camo {
+  near: number;
+  image: number;
+}
+
 export interface Lure {
   /** Scent a forger lays per cell of a false trail: more than a scout's 2.5, so the false branch wins at a fork. */
   lay: number;
@@ -523,6 +539,10 @@ export interface Agent {
   fooled: boolean;
   /** Forgers: the fleet it forges for, false-trail cells still to lay (0 when not laying one), and the cell it last branched off. */
   forge: { victim: number; left: number; fork: number } | null;
+  /** Camouflage: a hauler's coat, 1 dark or 0 pale, or null where there are no coats. Set with the fleet (`Config.dark`). */
+  coat: 0 | 1 | null;
+  /** Guards where there is camouflage: the coat it last caught, which it sees from full sight until `until` (a tick). */
+  image: { coat: 0 | 1; until: number } | null;
 }
 
 /**
@@ -653,6 +673,8 @@ export interface MapBuilder {
   buried(x: number, y: number, r: number, amt: number, units: number): void;
   /** Fill a box with rubble, `units` per cell. */
   rubble(x0: number, y0: number, x1: number, y1: number, units: number): void;
+  /** Dark ground in a disc (camouflage missions); the rest stays pale. */
+  shade(cx: number, cy: number, r: number): void;
   nearDep(x: number, y: number, d: number): boolean;
   reach(): Int16Array;
 }
@@ -786,6 +808,8 @@ export interface Level {
   growthOnly?: boolean;
   /** Forgers in the rival fleet (Lure): how they lay false trails. The player sets only `doubt`. */
   lure?: Lure;
+  /** Camouflage (Hidden in Plain Sight): the ground has two shades, and your haulers dark or pale coats. */
+  camo?: Camo;
   /**
    * The colony grows and dies (docs/growth.md): ore home pays for new agents, every agent eats from the
    * store, and agents die of age and of hunger. The rules are each fleet's `Config.growth`. The budget is
@@ -892,6 +916,15 @@ export interface Trace {
    * spent following false trails, false trails followed to their end, and trails of any kind followed to nothing.
    */
   lureTicks: number;
+  /**
+   * Camouflage, for the record only (no agent reads it): your haulers a guard caught (pushed or knocked), by whether
+   * their coat matched the ground under them, so far, and sampled over the run; and by coat (dark, pale). A catch is
+   * one encounter, not one tick of it: `lastCatch` holds, by guard id, the hauler it last touched and the tick.
+   */
+  caught: { hidden: number; shown: number; dark: number; pale: number };
+  caughtHidden: number[];
+  caughtShown: number[];
+  lastCatch: Record<number, { prey: number; t: number }>;
   misled: number;
   deadEnds: number;
   /** Missions with forgers, sampled with `delivered`: the player's haulers on a false trail, and hauler-seconds spent on false trails so far. */
@@ -951,6 +984,8 @@ export interface Sim {
   rock: Uint8Array;
   /** The map has rubble. */
   hasRubble: boolean;
+  /** Camouflage: each cell's ground, 1 dark or 0 pale; null where the ground is all one. */
+  shade: Uint8Array | null;
   /** Rubble units in each cell (0 = none), and what each cell started with. Rock is 2 while rubble is there. */
   rubble: Uint16Array;
   rubble0: Uint16Array;

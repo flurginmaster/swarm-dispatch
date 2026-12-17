@@ -51,6 +51,13 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       },
       { icon: <Icon>{dot('var(--hauler)', 'var(--ore)')}</Icon>, label: 'Hauler carrying ore home' },
     );
+  const camo = !!sim.level.camo;
+  if (camo)
+    yours.push(
+      { icon: <Icon><circle cx="8" cy="8" r="7" fill="var(--coat-dark)" stroke="var(--mute)" strokeWidth="0.6" /><circle cx="8" cy="8" r="3.5" fill="var(--hauler)" /></Icon>, label: 'Hauler in a dark coat (the ring around it)' },
+      { icon: <Icon><circle cx="8" cy="8" r="7" fill="var(--coat-pale)" /><circle cx="8" cy="8" r="3.5" fill="var(--hauler)" /></Icon>, label: 'Hauler in a pale coat' },
+      { icon: <Icon><g opacity="0.4"><circle cx="8" cy="8" r="7" fill="var(--coat-pale)" /><circle cx="8" cy="8" r="3.5" fill="var(--hauler)" /></g></Icon>, label: 'Drawn faint: its coat matches the ground under it, so no guard can see it, unless the guard is hunting that coat' },
+    );
   if (sim.level.lure)
     yours.push({
       icon: (
@@ -115,6 +122,12 @@ export function AgentLegend({ sim }: { sim: Sim }) {
   const rivals: Item[] = hasRival(sim.level)
     ? [
         ...(lure ? [{ icon: forgerIcon, label: 'Rival forger: lays scent that looks like your trail' }] : []),
+        ...(camo
+          ? [
+              { icon: <Icon><line x1="2" y1="14" x2="14" y2="2" stroke="var(--danger)" strokeWidth="1" opacity="0.6" /></Icon>, label: 'Red line: a rival guard seeing one of your haulers' },
+              { icon: <Icon><polygon points="5,5 11,5 11,9 8,12 5,9" fill="var(--danger)" /><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--coat-pale)" strokeWidth="1.6" /></Icon>, label: 'Ringed in a coat: a guard hunting that coat, which it now sees on any ground' },
+            ]
+          : []),
         { icon: <Icon><circle cx="8" cy="8" r="5" fill="none" stroke="var(--danger)" strokeWidth="2" /></Icon>, label: 'Rival hauler, empty' },
         {
           icon: (
@@ -154,6 +167,11 @@ export function AgentLegend({ sim }: { sim: Sim }) {
     },
   ];
   if (trails) map.push({ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--trail)" opacity="0.5" /></Icon>, label: 'Scent trail' });
+  if (camo)
+    map.push(
+      { icon: <Icon><rect x="1" y="1" width="14" height="14" fill="var(--sand)" /></Icon>, label: 'Pale sand' },
+      { icon: <Icon><rect x="1" y="1" width="14" height="14" fill="var(--shade)" stroke="var(--line)" /></Icon>, label: 'Dark ground' },
+    );
   if (lure) map.push({ icon: falseTrailIcon, label: 'False trail: your scent, forged by the rival (red stripe). Your haulers cannot tell.' });
   if (radio) map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeWidth="1.5" opacity="0.7" /></Icon>, label: 'Radio ring: someone heard news' });
   if (sim.hasRubble)
@@ -209,7 +227,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
         {group('The fleets', fleets)}
         {group('The map', map)}
       </div>
-      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival ? 'a rival, or ' : ''}one of yours blocked for a while{lure ? '; a red square with a trail-colored center is a forger, a red speck on a trail marks forged scent, and a red speck on one of your haulers marks one led astray' : ''}.</p>
+      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival ? 'a rival, or ' : ''}one of yours blocked for a while{camo ? '; your haulers are a square of their coat with their doing at the center, faint while hidden' : ''}{lure ? '; a red square with a trail-colored center is a forger, a red speck on a trail marks forged scent, and a red speck on one of your haulers marks one led astray' : ''}.</p>
     </details>
   );
 }

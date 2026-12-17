@@ -661,6 +661,50 @@ export function TypeYield({ sim, compact, fleet = 0 }: { sim: Sim; compact?: boo
  * Each fleet's ore home over the run, on one scale (Contested Ground, Two Fleets). Where one line pulls away
  * from the other, that fleet is taking the larger share of what is left.
  */
+/**
+ * Camouflage: your haulers a rival guard caught (pushed away or knocked loose), so far, by whether their coat matched
+ * the ground under them at the time. A match is caught only by a guard hunting that coat.
+ */
+export function CaughtChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const hid = sim.trace.caughtHidden;
+  const shown = sim.trace.caughtShown;
+  const n = Math.min(hid.length, shown.length);
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const ks = samples(n, compact);
+  const top = niceTop(Math.max(10, shown[n - 1] ?? 0, hid[n - 1] ?? 0));
+  const H = compact ? 110 : 140;
+  const y = (v: number) => H - PAD.b - (v / top) * (H - PAD.t - PAD.b);
+  const line = (v: number[]) => ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(v[k] ?? 0).toFixed(1)}`).join(' ');
+  const read = (k: number) => `${shown[k] ?? 0} caught standing out · ${hid[k] ?? 0} caught while matching the ground`;
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Your haulers caught by guards: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, top]} y={y} />
+        <polyline className="caught-shown" points={line(shown)} />
+        <polyline className="caught-hidden" points={line(hid)} />
+        <ChangeMarks sim={sim} x={x} h={H} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        <li><i className="caught-shown-key" /> standing out from the ground</li>
+        <li><i className="caught-hidden-key" /> matching it: caught by a guard hunting that coat</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? (
+          <>
+            <b>{clock(ht)}</b>
+            <span> · {read(hover)}</span>
+          </>
+        ) : (
+          <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Each time a guard pushed one of your haulers or knocked its load loose, so far. Hover to read it.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Below this much ore home in all, a share is mostly the luck of the first loads, so the line waits. */
 const SHARE_FROM = 10;
 

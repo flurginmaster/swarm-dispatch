@@ -9,7 +9,7 @@ import type { Job } from '../sim/jobs';
 import { runJobs } from '../game/replayPool';
 import type { DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, pct1, starString } from '../game/format';
-import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, ShareChart, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, ShareChart, CaughtChart, TypeMix, TypeYield } from './Dynamics';
 
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
 
@@ -60,7 +60,19 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           )}
         </header>
 
-        {sim.level.lure ? (
+        {sim.level.camo ? (
+          <div className="tiles">
+            {sim.fleets.map((f) => (
+              <Tile
+                key={f.id}
+                label={f.opponent ? `The rival, with ${sim.agents.filter((a) => a.role === 'guard').length} guards` : `Your colony, ${sim.agents.filter((a) => a.coat === 1).length} of ${sim.agents.filter((a) => a.coat !== null).length} haulers dark`}
+                value={`${f.delivered} ore, ${pct1(f.delivered / (sim.fleets.reduce((n, g) => n + g.delivered, 0) || 1))}`}
+              />
+            ))}
+            <Tile label="Caught standing out / while matching" value={`${sim.trace.caught.shown} / ${sim.trace.caught.hidden}`} />
+            <Tile label="Ore knocked out of your haulers" value={`${sim.fleets[0].lost}`} />
+          </div>
+        ) : sim.level.lure ? (
           <div className="tiles">
             {sim.fleets.map((f) => (
               <Tile
@@ -186,6 +198,15 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           <section>
             <h3>Hauling and digging, over time</h3>
             <RoleTimeline sim={sim} />
+          </section>
+        )}
+
+        {sim.level.camo && (
+          <section>
+            <h3>Your share of the field, over time</h3>
+            <ShareChart sim={sim} />
+            <h3>Your haulers caught by guards, over time</h3>
+            <CaughtChart sim={sim} />
           </section>
         )}
 

@@ -831,7 +831,7 @@ describe('Stigmergy', () => {
       // All Hands has no quota: the ore home only stands for how quickly the crew turns to digging and back.
       // Boom and Bust, Evolution and Co-evolution have no quota: the colony lives on what it brings home, and the run ends at the storm.
       // Free Play and Sandbox have no quota: the run goes on until every unit of ore is home.
-      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution', 'co-evolution', 'lure'].includes(level.id)) expect(level.experiment).toBeUndefined();
+      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution', 'co-evolution', 'lure', 'hidden-in-plain-sight'].includes(level.id)) expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
@@ -1534,6 +1534,84 @@ describe('Fleets', () => {
     }
     expect(Math.abs(a - b) / (a + b)).toBeLessThan(0.05);
   }, 60_000);
+});
+
+describe('Hidden in Plain Sight', () => {
+  const i = at('hidden-in-plain-sight');
+  const level = LEVELS[i];
+  const sim = (patch: Partial<Config> = {}, seed = levelSeed(i)) => createSim(level, withDefaults(level, { ...level.defaults, ...patch }), seed);
+
+  it('has two shades of ground and coats only where there is camouflage, and only on your haulers', () => {
+    for (const l of LEVELS) {
+      const s = createSim(l, withDefaults(l), 1);
+      expect(!!s.shade, l.id).toBe(!!l.camo);
+      for (const a of s.agents) expect(a.coat !== null, `${l.id} ${a.role} ${a.fleet}`).toBe(!!l.camo && a.role === 'hauler' && a.fleet === 0);
+    }
+    const s = sim();
+    expect(s.shade!.some((v) => v === 1)).toBe(true);
+    expect(s.shade!.some((v, k) => v === 0 && !s.rock[k])).toBe(true);
+  });
+
+  it('deals the share of dark coats the player sets, and deals them again when it changes', () => {
+    const s = sim({ dark: 0.5 });
+    const coats = () => s.agents.filter((a) => a.coat !== null).map((a) => a.coat);
+    expect(coats().filter((c) => c === 1).length).toBe(Math.round(coats().length / 2));
+    applyConfig(s, { dark: 1 });
+    expect(coats().every((c) => c === 1)).toBe(true);
+    applyConfig(s, { dark: 0 });
+    expect(coats().every((c) => c === 0)).toBe(true);
+  });
+
+  it('no guard sees a hauler that matches the ground, until it has caught one of that coat', () => {
+    // All the ground dark and every hauler dark: no guard ever sees one, so none is ever caught.
+    const s = createSim({ ...level, camo: { ...level.camo!, image: 0 } }, withDefaults(level, { ...level.defaults, dark: 1 }), levelSeed(i));
+    s.shade!.fill(1);
+    runToEnd(s);
+    expect(s.trace.caught.hidden + s.trace.caught.shown).toBe(0);
+    // All pale on dark ground stands out everywhere, and is caught.
+    const t = createSim(level, withDefaults(level, { ...level.defaults, dark: 0 }), levelSeed(i));
+    t.shade!.fill(1);
+    runToEnd(t);
+    expect(t.trace.caught.shown).toBeGreaterThan(0);
+  });
+
+  it('a colony of one coat is caught while it matches the ground, by guards hunting its coat', () => {
+    const s = runToEnd(sim({ dark: 1 }));
+    expect(s.trace.caught.hidden).toBeGreaterThan(0);
+    expect(s.trace.caught.pale).toBe(0);
+  });
+
+  it('counts a guard staying on a hauler as one catch, not one per tick', () => {
+    const s = sim();
+    let touches = 0;
+    const pairs = new Set<string>();
+    while (!s.over) {
+      const t0 = s.tick;
+      step(s);
+      for (const [g, last] of Object.entries(s.trace.lastCatch)) {
+        if (last.t < t0) continue;
+        touches++;
+        pairs.add(`${g}:${last.prey}`);
+      }
+    }
+    const caught = s.trace.caught.shown + s.trace.caught.hidden;
+    expect(caught).toBe(s.trace.caught.dark + s.trace.caught.pale);
+    // Every guard-hauler pair met at least once; most meetings last several ticks.
+    expect(caught).toBeGreaterThanOrEqual(pairs.size);
+    expect(caught).toBeLessThan(touches / 2);
+  });
+
+  it('a mix of coats takes a larger share of the field than all dark on the mission\'s own seed', () => {
+    const share = (s: Sim) => player(s).delivered / (player(s).delivered + rivalFleet(s)!.delivered);
+    expect(share(runToEnd(sim({ dark: 0.5 })))).toBeGreaterThan(share(runToEnd(sim({ dark: 1 }))));
+  });
+
+  it('offers what-if rows for the share of dark coats', () => {
+    const labels = variantsFor(runToEnd(sim())).map((v) => v.label);
+    expect(labels).toContain('Every hauler in a dark coat');
+    expect(labels).toContain('Every hauler in a pale coat');
+    expect(labels).not.toContain('Half the haulers in dark coats');
+  });
 });
 
 describe('Lure', () => {

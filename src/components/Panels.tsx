@@ -620,6 +620,42 @@ export function LurePanel({ sim, configure }: ConfigProps) {
   );
 }
 
+/**
+ * Hidden in Plain Sight: how many of your haulers wear dark coats, the rest pale. How the colony is built: a coat tells
+ * nobody anything, it only decides what a guard can see against the ground.
+ */
+export function CoatPanel({ sim, configure }: ConfigProps) {
+  const c = sim.fleets[0].cfg;
+  const r = rivalFleet(sim);
+  const count = (fleet: number, role: string) => sim.agents.filter((a) => a.fleet === fleet && a.role === role).length;
+  const n = count(0, 'hauler');
+  const dark = Math.round((c.dark ?? 0.5) * n);
+  const camo = sim.level.camo!;
+  return (
+    <section className="panel">
+      <h3>
+        <em>L</em>Coats and the ground
+      </h3>
+      <div className="note">
+        Your colony: {count(0, 'scout')} scouts and {n} haulers. The rival: {r ? count(r.id, 'scout') : 0} scouts, {r ? count(r.id, 'hauler') : 0} haulers and{' '}
+        {r ? count(r.id, 'guard') : 0} guards, which knock the load out of any hauler of yours they catch.
+      </div>
+      <div className="ctl">
+        <div className="row">
+          <label htmlFor="coat-dark">Dark coats</label>
+          <b>{dark} of {n} haulers</b>
+        </div>
+        <input type="range" id="coat-dark" min={0} max={n} step={1} value={dark} onChange={(e) => configure({ dark: n ? Number(e.target.value) / n : 0.5 })} />
+        <div className="note">
+          {dark === 0 ? 'Every hauler wears a pale coat.' : dark === n ? 'Every hauler wears a dark coat.' : `${dark} haulers wear dark coats and ${n - dark} pale.`} A guard
+          cannot see a hauler whose coat matches the ground under it{camo.near ? ` from more than ${camo.near} cells` : ''}, unless it caught one of that coat in
+          the last {camo.image} s and is looking for it. One that stands out it sees from 7 cells.
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function PolicyPanel({ sim, fleet = 0, configure }: ConfigProps) {
   const p = sim.fleets[fleet].cfg.policy;
   return (
