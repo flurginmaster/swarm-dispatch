@@ -9,7 +9,7 @@ import type { Job } from '../sim/jobs';
 import { runJobs } from '../game/replayPool';
 import type { DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, pct1, starString } from '../game/format';
-import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, ShareChart, TypeMix, TypeYield } from './Dynamics';
 
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
 
@@ -191,6 +191,8 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
 
         {sim.level.lure && (
           <section>
+            <h3>Your share of the field, over time</h3>
+            <ShareChart sim={sim} />
             <h3>False trails, over time</h3>
             <LureChart sim={sim} />
           </section>
