@@ -1550,13 +1550,13 @@ describe('Lure', () => {
     }
   });
 
-  it('trail choice in proportion to scent changes where haulers go, and they still bring ore home', () => {
-    const strong = runToEnd(sim({ forgers: 0 }));
-    const weighted = runToEnd(sim({ forgers: 0, trailPick: 'weighted' }));
-    expect(player(weighted).delivered).toBeGreaterThan(0);
-    expect(weighted.agents.map((a) => `${a.x},${a.y}`)).not.toEqual(strong.agents.map((a) => `${a.x},${a.y}`));
-    // The default is the strongest scent, as every mission played before the setting existed.
-    expect(runToEnd(sim({ forgers: 0, trailPick: 'strongest' })).tick).toBe(strong.tick);
+  it('at a fork, always the strongest changes where haulers go, and they still bring ore home', () => {
+    const likely = runToEnd(sim({ forgers: 0 }));
+    const always = runToEnd(sim({ forgers: 0, trailPick: 'always' }));
+    expect(player(always).delivered).toBeGreaterThan(0);
+    expect(always.agents.map((a) => `${a.x},${a.y}`)).not.toEqual(likely.agents.map((a) => `${a.x},${a.y}`));
+    // The default is usually the stronger branch, as ants are usually modelled.
+    expect(runToEnd(sim({ forgers: 0, trailPick: 'likely' })).tick).toBe(likely.tick);
   });
 
   it('a few forgers cost your colony the larger share of a scarce field', () => {

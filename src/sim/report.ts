@@ -461,8 +461,8 @@ export function variantsFor(s: Sim): Variant[] {
     for (const doubt of [0, 10, 20, 60]) if (doubt !== d) out.push({ label: doubt ? `Haulers doubt trails for ${doubt} s` : 'Haulers always trust a trail', patch: { doubt } });
     const f = c.forgers ?? 0;
     for (const forgers of [0, 1, 6]) if (forgers !== f) out.push({ label: forgers ? `${forgers} of the rival's ${s.level.budget} are forgers` : 'No forgers: the rival all scouts and haulers', patch: { forgers } });
-    if (c.trailPick !== 'weighted') out.push({ label: 'Haulers pick among trails in proportion to scent', patch: { trailPick: 'weighted' } });
-    else out.push({ label: 'Haulers always take the strongest scent', patch: { trailPick: 'strongest' } });
+    if (c.trailPick === 'always') out.push({ label: 'At a fork, haulers usually take the stronger branch', patch: { trailPick: 'likely' } });
+    else out.push({ label: 'At a fork, haulers always take the strongest branch', patch: { trailPick: 'always' } });
   } else if (hasRival(s.level)) {
     const STANCE = { passive: 'A passive rival', pushy: 'A pushy rival', hostile: 'A hostile rival' } as const;
     out.push({ label: c.contest === 'share' ? 'Haulers that keep clear of the rival' : 'Haulers that work alongside the rival', patch: { contest: c.contest === 'share' ? 'avoid' : 'share' } });

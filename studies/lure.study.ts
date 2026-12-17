@@ -22,13 +22,13 @@ test('lure', () => {
   const list = (k: string, d: number[]) => (process.env[k] ? process.env[k]!.split(',').map(Number) : d);
   const DOUBTS = list('DOUBTS', [0, 10, 20, 40]);
   const FORGERS = list('FORGERS', [0, 1, 2, 3, 4, 6, 8]);
-  // PICK: how the player's haulers pick among trails ('strongest', the default, or 'weighted').
-  const trailPick = (process.env.PICK ?? 'strongest') as TrailPick;
+  // PICK: which branch the player's haulers take at a fork ('likely', the default: usually the stronger; or 'always': the strongest).
+  const trailPick = (process.env.PICK ?? 'likely') as TrailPick;
   const run = (forgers: number, doubt: number, seed: number) => runToEnd(createSim(level, withDefaults(level, { ...level.defaults, forgers, doubt, trailPick }), seed));
   const share = (s: Sim) => player(s).delivered / (player(s).delivered + rivalFleet(s)!.delivered || 1);
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const lines = [
-    `Seeds: ${N}, and the mission's own seed (${own}). Run ${level.time} s, budget ${level.budget} each, trail choice ${trailPick}. Lure ${JSON.stringify(level.lure)}.`,
+    `Seeds: ${N}, and the mission's own seed (${own}). Run ${level.time} s, budget ${level.budget} each, at a fork ${trailPick}. Lure ${JSON.stringify(level.lure)}.`,
     '',
     'Each cell: your share of all ore home (own seed in brackets); your ore and the rival\'s; hauler-minutes yours lost to false trails.',
     '',

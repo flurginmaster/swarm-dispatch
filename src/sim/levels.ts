@@ -100,7 +100,8 @@ export const LEVELS: Level[] = [
     quota: 42,
     time: 100,
     budget: 14,
-    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.15, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
+    // Curiosity 0.1: with haulers that usually take the stronger branch, 0.15 left the mission's own seed even.
+    defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     build(g) {
       g.setBase(4, 14);
       g.blob(12, 8, 3); g.blob(14, 20, 3); g.blob(24, 10, 2); g.blob(28, 20, 3); g.blob(34, 12, 2); g.blob(20, 14, 2);
@@ -124,7 +125,9 @@ export const LEVELS: Level[] = [
     goal: 'Deliver 40 ore. Everything valuable is on the far side of a narrow gap in the rock.',
     brief: 'Two agents meeting head-on at the gap both want the same cell. Shuffle makes a held agent yield for a while; Priority gives loaded haulers precedence over empty agents.',
     quota: 40,
-    time: 170,
+    // 210 s: with haulers that usually take the stronger branch, Shuffle needs longer to bring 40 ore through the gap
+    // (the mission's own seed at 206 s); Priority still finishes in about 110.
+    time: 210,
     budget: 14,
     defaults: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, spacing: 10, pileLimit: 40, collapse: 0, avoidPaths: true, drop: 'heap', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive', contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread' },
     build(g) {
@@ -695,7 +698,7 @@ export const LEVELS: Level[] = [
     // The rival is your equal (it follows your rules), but for its forgers, which take haulers' places, and its own trust:
     // nobody forges its trails, so it never doubts.
     fleets: [{ name: 'Rival', base: [60, 21], opponent: true, roles: ['scout', 'hauler', 'forger'], defaults: { crew: { forger: 3 }, doubt: 0 } }],
-    lure: { lay: 8, length: [50, 70], near: 8, smell: 0.6, rest: 0 },
+    lure: { lay: 16, length: [50, 70], near: 8, smell: 0.6, rest: 0, cap: 16 },
     rivalOnly: true,
     endsMinedOut: true,
     experiment: {
@@ -705,7 +708,7 @@ export const LEVELS: Level[] = [
         'Each colony\'s ore, over time: when does the rival pull ahead, and how much of your haulers\' time do the false trails take?',
         'Run it with no doubt, a little, and a lot. Which wins the larger share of the field, and why not the most doubt?',
         'Now try no forgers, and then 8. Do more forgers always help the rival, and does doubt still pay?',
-        'Set trail choice to in proportion: are your haulers harder to lure when they do not always take the strongest scent?',
+        'Set haulers to always take the strongest branch at a fork: are they easier to lure?',
       ],
     },
     fixed: { comm: 'trails', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 12, hops: 0, rival: 'passive', contest: 'share' },

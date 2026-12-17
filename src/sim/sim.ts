@@ -2826,7 +2826,7 @@ function actForger(s: Sim, a: Agent) {
   const here = g.idx(a.x, a.y);
   const out = outField(s, a, v);
   if (a.state === 'recruit') {
-    v.forged![here] = Math.min(8, v.forged![here] + L.lay);
+    v.forged![here] = Math.min(L.cap, v.forged![here] + L.lay);
     if (--a.forge.left <= 0 || !forgeStep(s, a, v, out)) {
       a.forge.left = 0;
       a.state = 'explore';
@@ -2840,7 +2840,7 @@ function actForger(s: Sim, a: Agent) {
       a.forge.left = L.length[0] + Math.floor(roll(s, a) * (L.length[1] - L.length[0] + 1));
       a.forge.fork = here;
       a.goal = -1;
-      v.forged![here] = Math.min(8, v.forged![here] + L.lay);
+      v.forged![here] = Math.min(L.cap, v.forged![here] + L.lay);
       return;
     }
     if (a.goal < 0 || travel(s, a, (force) => cellField(s, a.goal, force)) === 'none') {
@@ -3289,7 +3289,8 @@ function oreInSight(s: Sim, a: Agent) {
 }
 
 /**
- * Follow the strongest scent that leads away from base. Clears dead-end trails. Where forgers work (Lure), the
+ * Follow scent that leads away from base: at a fork, usually the stronger branch, each step's chance in proportion to
+ * its scent, or always the strongest where the fleet's rules say so (`Config.trailPick`). Clears dead-end trails. Where forgers work (Lure), the
  * scent a hauler smells is its fleet's own and any forged in its flavour, added: it cannot tell them apart.
  */
 function followTrail(s: Sim, a: Agent): boolean {
@@ -3299,8 +3300,8 @@ function followTrail(s: Sim, a: Agent): boolean {
   const forged = f.forged;
   let best: [number, number] | null = null;
   let bv = 0.08;
-  // Picking in proportion to scent: every scented cell leading away from base is a candidate.
-  const weighted = cfgOf(s, a).trailPick === 'weighted';
+  // Usually the stronger: every scented cell leading away from base is a candidate, its chance in proportion to its scent.
+  const weighted = cfgOf(s, a).trailPick !== 'always';
   const options: [number, number, number][] = [];
   for (const [dx, dy] of DIRS) {
     if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
@@ -4147,7 +4148,7 @@ function phaseLines(s: Sim): string[] {
 function lureObservations(s: Sim): string[] {
   const c = player(s).cfg;
   const doubt = c.doubt ?? 0;
-  const weighted = c.trailPick === 'weighted';
+  const always = c.trailPick === 'always';
   const forgers = s.agents.filter((a) => a.role === 'forger').length;
   const total = s.fleets.reduce((n, f) => n + f.delivered, 0);
   const share = total ? Math.round((100 * player(s).delivered) / total) : 50;
@@ -4159,7 +4160,7 @@ function lureObservations(s: Sim): string[] {
       `${forgers} forger${forgers === 1 ? '' : 's'} led your haulers to nothing ${s.trace.misled} times and cost them ${lost} hauler-minute${lost === 1 ? '' : 's'}: time they did not spend hauling, on a field the rival could take instead. You took ${share}% of it.`,
     );
     if (forgers >= 6) out.push(`With ${forgers} of its ${s.level.budget} agents forging, the rival has few haulers left to take the ore yours miss. Try 3: do fewer forgers help it more?`);
-    if (!doubt && !weighted) out.push('Your haulers trusted every trail and always took the strongest scent. Try 20 s of doubt after a dead end, or trail choice in proportion.');
+    if (!doubt) out.push(`Your haulers trusted every trail${always ? ' and always took the strongest branch' : ''}. Try 20 s of doubt after a dead end${always ? ', or haulers that usually take the stronger branch' : ''}.`);
     else if (doubt >= 60) out.push(`${doubt} s is a long time to ignore every trail. Try less: most of what doubt saves, it saves in the first 20 s.`);
   }
   out.push('A mimic does well only while it is rare: a few forgers tip the field, but each one is a hauler the rival does without.');
