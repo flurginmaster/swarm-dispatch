@@ -661,6 +661,71 @@ export function TypeYield({ sim, compact, fleet = 0 }: { sim: Sim; compact?: boo
  * Each fleet's ore home over the run, on one scale (Contested Ground, Two Fleets). Where one line pulls away
  * from the other, that fleet is taking the larger share of what is left.
  */
+/** Below this much ore home in all, a share is mostly the luck of the first loads, so the line waits. */
+const SHARE_FROM = 10;
+
+/**
+ * Your share of all the ore home, over the run, against the even split two equal colonies would keep. A gap that the
+ * ore chart hides while the totals are small shows here from the first minutes. Shaded red where you are behind.
+ */
+export function ShareChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const n = Math.min(...sim.fleets.map((f) => f.series.length));
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const ks = samples(n, compact);
+  const total = (k: number) => sim.fleets.reduce((a, f) => a + f.series[k], 0);
+  const share = (k: number) => (total(k) >= SHARE_FROM ? sim.fleets[0].series[k] / total(k) : null);
+  const even = 1 / sim.fleets.length;
+  // 20% to 80%: a few points either side of even must be easy to see.
+  const lo = 0.2, hi = 0.8;
+  const H = compact ? 110 : 140;
+  const y = (v: number) => H - PAD.b - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - PAD.t - PAD.b);
+  const pts = ks.flatMap((k) => { const s = share(k); return s === null ? [] : [[x(tickOf(sim, k)), y(s)] as const]; });
+  const line = pts.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
+  const ye = y(even);
+  // The gap between your line and the even split, closed back along the even line.
+  const gap = pts.length > 1 ? `${line} ${pts[pts.length - 1][0].toFixed(1)},${ye.toFixed(1)} ${pts[0][0].toFixed(1)},${ye.toFixed(1)}` : '';
+  const last = (() => { for (let k = n - 1; k >= 0; k--) { const s = share(k); if (s !== null) return s; } return null; })();
+  const read = (k: number) => { const s = share(k); return s === null ? 'too little ore home yet to say' : `your share ${pct(s)} of ${total(k)} ore`; };
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Your share of all ore home over the run${last === null ? '' : `: now ${pct(last)}`}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <defs>
+          <clipPath id={`share-below-${compact ? 'c' : 'f'}`}><rect x={0} y={ye} width={CW} height={H} /></clipPath>
+          <clipPath id={`share-above-${compact ? 'c' : 'f'}`}><rect x={0} y={0} width={CW} height={ye} /></clipPath>
+        </defs>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[]} y={y} />
+        {[lo, hi].map((v) => (
+          <g key={v}>
+            <line className="grid" x1={PAD.l} x2={CW - PAD.r} y1={y(v)} y2={y(v)} />
+            <text className="axis" x={PAD.l - 6} y={y(v) + 4} textAnchor="end">{pct(v)}</text>
+          </g>
+        ))}
+        <line className="even-line" x1={PAD.l} x2={CW - PAD.r} y1={ye} y2={ye} />
+        <text className="axis" x={PAD.l - 6} y={ye + 4} textAnchor="end">{pct(even)}</text>
+        {gap && <polygon className="share-behind" points={gap} clipPath={`url(#share-below-${compact ? 'c' : 'f'})`} />}
+        {gap && <polygon className="share-ahead" points={gap} clipPath={`url(#share-above-${compact ? 'c' : 'f'})`} />}
+        {pts.length > 1 && <polyline className="series" points={line} />}
+        <ChangeMarks sim={sim} x={x} h={H} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? (
+          <>
+            <b>{clock(ht)}</b>
+            <span> · {read(hover)}</span>
+          </>
+        ) : (
+          <span>
+            {compact && last !== null ? `Now: ${pct(last)}. ` : ''}Your share of all the ore home. The dashed line is an even split; red where the rival is ahead. Hover to read it.
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function FleetOre({ sim, compact }: { sim: Sim; compact?: boolean }) {
   const n = Math.min(...sim.fleets.map((f) => f.series.length));
   const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
