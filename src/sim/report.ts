@@ -215,14 +215,16 @@ function knownLeft(s: Sim) {
 
 /** A plain-language account of the run, a few sentences long, built from what was recorded. */
 /** Lure: what the forgeries cost, in the observer's terms; no hauler knew which trails were forged. */
-/** Hidden in Plain Sight: the colony's coats, and how its haulers were caught. */
+/** Hidden in Plain Sight: the colony's coats, how often its haulers slipped past the guards, and how they were caught. */
 function camoStory(s: Sim): string[] {
   const c = s.trace.caught;
   const haulers = s.agents.filter((a) => a.coat !== null);
   const dark = haulers.filter((a) => a.coat === 1).length;
   const coats = dark === 0 ? 'Every hauler wore a pale coat' : dark === haulers.length ? 'Every hauler wore a dark coat' : `${dark} of ${haulers.length} haulers wore dark coats and the rest pale`;
   const all = c.hidden + c.shown;
-  const out = [`${coats}. The rival's guards caught your haulers ${all} times, pushing them away or knocking their loads loose, and ${player(s).lost} ore fell.`];
+  const out = [
+    `${coats}. Your haulers slipped past a guard unseen ${s.trace.evaded} times, their coat matching the ground. The guards caught them ${all} times, pushing them away or knocking their loads loose, and ${player(s).lost} ore fell.`,
+  ];
   if (all)
     out.push(
       `${c.shown} of those catches were of haulers that stood out from the ground. The other ${c.hidden} were of haulers that matched it, caught by a guard that had caught one of that coat in the last ${s.level.camo!.image} s and was hunting it.`,

@@ -283,7 +283,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       moved: 0, fresh: 0, cleared: 0, newPiles: 0, digging: { search: 0, dig: 0, carry: 0, wait: 0 },
       route: [], caveIns: 0, fell: 0, onPath: 0, drops: 0, carryDist: 0,
       fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
-      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, lureTicks: 0, caught: { hidden: 0, shown: 0, dark: 0, pale: 0 }, caughtHidden: [], caughtShown: [], lastCatch: {}, misled: 0, deadEnds: 0, onLure: [], lost: [], growth: [],
+      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, lureTicks: 0, caught: { hidden: 0, shown: 0, dark: 0, pale: 0 }, caughtHidden: [], caughtShown: [], lastCatch: {}, evaded: 0, evadedSeries: [], lastSight: {}, misled: 0, deadEnds: 0, onLure: [], lost: [], growth: [],
     },
     grid,
     rand,
@@ -530,8 +530,33 @@ function sightOf(s: Sim, watcher: Agent, r: Agent) {
   return Math.min(vision(watcher), camo.near);
 }
 
-/** Seconds a guard must go without touching a hauler before touching it again counts as a new catch. */
+/**
+ * Seconds a guard must go without touching a hauler before touching it again counts as a new catch; and without the
+ * hauler in its sight before sighting it again counts as a new encounter.
+ */
 const CATCH_GAP = 3;
+
+/**
+ * Camouflage, for the record only: your haulers that came within a rival guard's sight and went unseen, their coat
+ * matching the ground under them and the guard not hunting that coat. An encounter that begins unseen counts once.
+ */
+function watchEvasions(s: Sim) {
+  const tr = s.trace;
+  for (const g of s.agents) {
+    if (g.role !== 'guard') continue;
+    const vr = vision(g);
+    for (const h of s.agents) {
+      if (h.coat === null || h.fleet === g.fleet) continue;
+      const d = Math.hypot(h.x - g.x, h.y - g.y);
+      if (d > vr) continue;
+      const key = `${g.id}:${h.id}`;
+      const last = tr.lastSight[key];
+      tr.lastSight[key] = s.tick;
+      if (last !== undefined && s.tick - last <= CATCH_GAP * TPS) continue;
+      if (d > sightOf(s, g, h)) tr.evaded++;
+    }
+  }
+}
 
 /**
  * Camouflage: a guard caught a hauler. It keeps a search image of the coat, renewed on every push; the record
@@ -4153,6 +4178,7 @@ export function step(s: Sim) {
     }
   }
   if (s.level.lure) s.trace.lureTicks += astray(s);
+  if (s.level.camo) watchEvasions(s);
   if (stuck >= 2 && s.peakStuck < 2) moment(s, 'deadlock', `${stuck} agents stuck facing each other`);
   s.stuck = stuck;
   s.peakStuck = Math.max(s.peakStuck, stuck);
@@ -4172,6 +4198,7 @@ export function step(s: Sim) {
     if (s.level.camo) {
       s.trace.caughtHidden[k] = s.trace.caught.hidden;
       s.trace.caughtShown[k] = s.trace.caught.shown;
+      s.trace.evadedSeries[k] = s.trace.evaded;
     }
     if (s.level.lure) {
       s.trace.onLure[k] = onLure(s);
@@ -4217,10 +4244,10 @@ function camoObservations(s: Sim): string[] {
   const out: string[] = [];
   if (dark === 0 || dark === haulers.length)
     out.push(
-      `Every hauler wore one coat, so a guard that caught one was hunting all of them: ${c.hidden} of ${c.hidden + c.shown} catches were of haulers that matched the ground. You took ${share}% of the field. Try half dark, half pale.`,
+      `Every hauler wore one coat, so a guard that caught one was hunting all of them: ${c.hidden} of ${c.hidden + c.shown} catches were of haulers that matched the ground, and your haulers slipped past unseen only ${s.trace.evaded} times. You took ${share}% of the field. Try half dark, half pale.`,
     );
   else
-    out.push(`With ${dark} of ${haulers.length} haulers dark, a guard hunting one coat still missed the other wherever it matched the ground. You took ${share}% of the field. Try all of one coat, and compare.`);
+    out.push(`With ${dark} of ${haulers.length} haulers dark, a guard hunting one coat still missed the other wherever it matched the ground: your haulers slipped past unseen ${s.trace.evaded} times. You took ${share}% of the field. Try all of one coat, and compare.`);
   out.push('Camouflage works only against the ground under a hauler, and a predator that has learned a coat sees through it: a coat is safest while it is rare.');
   return out;
 }

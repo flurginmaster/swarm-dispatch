@@ -925,6 +925,15 @@ export interface Trace {
   caughtHidden: number[];
   caughtShown: number[];
   lastCatch: Record<number, { prey: number; t: number }>;
+  /**
+   * Camouflage, for the record only (no agent reads it): times one of your haulers came within a rival guard's sight
+   * and the guard missed it, its coat matching the ground, so far, and sampled over the run. One per encounter: an
+   * encounter that begins unseen counts once. `lastSight` holds, by `guard:hauler`, the tick that guard last had the
+   * hauler within its sight.
+   */
+  evaded: number;
+  evadedSeries: number[];
+  lastSight: Record<string, number>;
   misled: number;
   deadEnds: number;
   /** Missions with forgers, sampled with `delivered`: the player's haulers on a false trail, and hauler-seconds spent on false trails so far. */

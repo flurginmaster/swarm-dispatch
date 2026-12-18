@@ -469,10 +469,10 @@ input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 .logbox li.rival span { color: var(--danger); }
 
 /* Lure: haulers on a false trail, drawn as the map draws one (trail color, red stripe), and the time lost to them. */
-.chart .caught-shown { fill: none; stroke: var(--danger); stroke-width: 2; }
-.chart .caught-hidden { fill: none; stroke: var(--coat-pale); stroke-width: 2; stroke-dasharray: 4 3; }
-.legend-row .caught-shown-key { background: var(--danger); }
-.legend-row .caught-hidden-key { background: var(--coat-pale); }
+.chart .camo-caught { fill: none; stroke: var(--danger); stroke-width: 2; stroke-linejoin: round; }
+.chart .camo-evaded { fill: none; stroke: var(--hauler); stroke-width: 2; stroke-linejoin: round; }
+.legend-row .camo-caught-key { background: var(--danger); }
+.legend-row .camo-evaded-key { background: var(--hauler); }
 .chart .even-line { stroke: var(--mute); stroke-width: 1; stroke-dasharray: 4 3; }
 .chart .share-behind { fill: var(--danger); opacity: 0.28; }
 .chart .share-ahead { fill: var(--s1); opacity: 0.22; }

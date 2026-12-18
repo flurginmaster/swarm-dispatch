@@ -96,11 +96,11 @@ export function Hud({ sim }: { sim: Sim }) {
       )}
       {sim.level.camo && (
         <div className="stat wide">
-          <span className="stat-label">Caught by guards</span>
+          <span className="stat-label">Slipped past guards / caught</span>
           <output>
-            {sim.trace.caught.shown + sim.trace.caught.hidden}{' '}
+            {sim.trace.evaded} / {sim.trace.caught.shown + sim.trace.caught.hidden}{' '}
             <small>
-              {sim.trace.caught.shown} standing out · {sim.trace.caught.hidden} matching · {sim.fleets[0].lost} ore knocked loose
+              caught {sim.trace.caught.shown} standing out · {sim.trace.caught.hidden} matching · {sim.fleets[0].lost} ore knocked loose
             </small>
           </output>
         </div>

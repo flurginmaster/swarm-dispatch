@@ -662,34 +662,52 @@ export function TypeYield({ sim, compact, fleet = 0 }: { sim: Sim; compact?: boo
  * from the other, that fleet is taking the larger share of what is left.
  */
 /**
- * Camouflage: your haulers a rival guard caught (pushed away or knocked loose), so far, by whether their coat matched
- * the ground under them at the time. A match is caught only by a guard hunting that coat.
+ * Camouflage: your haulers that slipped past a rival guard unseen, their coat matching the ground, and those a guard
+ * caught (pushed away or knocked loose), so far. Each encounter counts once. One scale: the gap between the lines is
+ * what the coats bought.
  */
-export function CaughtChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
-  const hid = sim.trace.caughtHidden;
-  const shown = sim.trace.caughtShown;
-  const n = Math.min(hid.length, shown.length);
+export function CamoChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const tr = sim.trace;
+  const n = Math.min(tr.caughtHidden.length, tr.caughtShown.length, tr.evadedSeries.length);
   const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
   if (n < 2) return null;
   const ks = samples(n, compact);
-  const top = niceTop(Math.max(10, shown[n - 1] ?? 0, hid[n - 1] ?? 0));
+  const caught = (k: number) => (tr.caughtHidden[k] ?? 0) + (tr.caughtShown[k] ?? 0);
+  const evaded = (k: number) => tr.evadedSeries[k] ?? 0;
+  const top = niceTop(Math.max(10, caught(n - 1), evaded(n - 1)));
   const H = compact ? 110 : 140;
   const y = (v: number) => H - PAD.b - (v / top) * (H - PAD.t - PAD.b);
-  const line = (v: number[]) => ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(v[k] ?? 0).toFixed(1)}`).join(' ');
-  const read = (k: number) => `${shown[k] ?? 0} caught standing out · ${hid[k] ?? 0} caught while matching the ground`;
+  const line = (of: (k: number) => number) => ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(of(k)).toFixed(1)}`).join(' ');
+  const read = (k: number) =>
+    `${evaded(k)} slipped past unseen · ${caught(k)} caught (${tr.caughtShown[k] ?? 0} standing out, ${tr.caughtHidden[k] ?? 0} matching the ground)`;
   const ht = hover != null ? tickOf(sim, hover) : 0;
+  // Direct labels just above the ends of the lines, anchored at the end so they stay inside the chart, kept apart.
+  const ex = x(tickOf(sim, n - 1));
+  const ends = [
+    { key: 'caught', text: `${caught(n - 1)} caught`, v: caught(n - 1) },
+    { key: 'evaded', text: `${evaded(n - 1)} slipped past`, v: evaded(n - 1) },
+  ].sort((a, b) => b.v - a.v);
+  let below = -Infinity;
+  const placed = ends.map((l) => {
+    const py = Math.max(y(l.v) - 5, below + 11, PAD.t + 8);
+    below = py;
+    return { ...l, py };
+  });
   return (
     <div className="chart timeline">
-      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Your haulers caught by guards: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Your haulers and the rival's guards: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
         <Axis h={H} x={x} minutes={minutes} yTicks={[0, top]} y={y} />
-        <polyline className="caught-shown" points={line(shown)} />
-        <polyline className="caught-hidden" points={line(hid)} />
+        <polyline className="camo-evaded" points={line(evaded)} />
+        <polyline className="camo-caught" points={line(caught)} />
+        {placed.map((l) => (
+          <text key={l.key} className="axis end-label" x={ex - 4} y={l.py} textAnchor="end">{l.text}</text>
+        ))}
         <ChangeMarks sim={sim} x={x} h={H} />
         {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
       </svg>
       <ul className="legend-row">
-        <li><i className="caught-shown-key" /> standing out from the ground</li>
-        <li><i className="caught-hidden-key" /> matching it: caught by a guard hunting that coat</li>
+        <li><i className="camo-evaded-key" /> slipped past a guard unseen, its coat matching the ground</li>
+        <li><i className="camo-caught-key" /> caught: pushed away or knocked loose</li>
       </ul>
       <div className="chart-read" aria-live="polite">
         {hover != null ? (
@@ -698,7 +716,7 @@ export function CaughtChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
             <span> · {read(hover)}</span>
           </>
         ) : (
-          <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Each time a guard pushed one of your haulers or knocked its load loose, so far. Hover to read it.</span>
+          <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Each time one of your haulers came within a guard's sight, so far: counted once per encounter, however long it lasted. Hover to read it.</span>
         )}
       </div>
     </div>
