@@ -1601,6 +1601,28 @@ describe('Hidden in Plain Sight', () => {
     expect(caught).toBeLessThan(touches / 2);
   });
 
+  it('counts a hauler as slipping past a guard only when its coat hid it', () => {
+    // Every hauler pale on ground all dark: each stands out everywhere, so none slips past unseen.
+    const s = sim({ dark: 0 });
+    s.shade!.fill(1);
+    runToEnd(s);
+    expect(s.trace.evaded).toBe(0);
+    // Every hauler dark on ground all dark, and no search images: every guard that comes near misses it.
+    const t = createSim({ ...level, camo: { ...level.camo!, image: 0 } }, withDefaults(level, { ...level.defaults, dark: 1 }), levelSeed(i));
+    t.shade!.fill(1);
+    runToEnd(t);
+    expect(t.trace.evaded).toBeGreaterThan(0);
+    expect(t.trace.evadedSeries[t.trace.evadedSeries.length - 1]).toBe(t.trace.evaded);
+  });
+
+  it('catches a hauler that matches the ground only with a search image of its coat', () => {
+    // With search images off, a guard never sees a matching hauler, so every catch is of one standing out.
+    const s = createSim({ ...level, camo: { ...level.camo!, image: 0 } }, withDefaults(level, { ...level.defaults, dark: 0.5 }), levelSeed(i));
+    runToEnd(s);
+    expect(s.trace.caught.shown).toBeGreaterThan(0);
+    expect(s.trace.caught.hidden).toBe(0);
+  });
+
   it('a mix of coats takes a larger share of the field than all dark on the mission\'s own seed', () => {
     const share = (s: Sim) => player(s).delivered / (player(s).delivered + rivalFleet(s)!.delivered);
     expect(share(runToEnd(sim({ dark: 0.5 })))).toBeGreaterThan(share(runToEnd(sim({ dark: 1 }))));

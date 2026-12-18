@@ -12,9 +12,9 @@ Camouflage sends nothing. Where a mimic copies a signal (Lure's forgers, [mimicr
 - **Coats** (`Agent.coat`, `Config.dark`): only the player's haulers wear them. `dress` deals `dark` of them dark, spread evenly through the crew in the order they joined, at the start and whenever the setting changes. A coat informs nobody: it is how the hauler is built.
 - **A guard's sight** (`sightOf`, used by `senseRivals` and the guard's chase): a hauler that stands out from the ground under it is seen from the guard's full vision (7 cells). One that matches it is seen from `Camo.near` cells: 0, not at all.
 - **Search images** (`Agent.image`, `caughtBy`): a guard that catches a hauler (pushes it, or knocks its load loose) holds an image of its coat for `Camo.image` seconds (30), and sees that coat from full vision on any ground. It is the guard's own memory of its own catch: nothing passes between guards.
-- **For the record only**, read by no decision: `Trace.caught` (catches, one per encounter, by whether the hauler matched the ground, and by coat; `Trace.lastCatch` tells a new encounter from the same one going on) and its samples `caughtHidden` and `caughtShown`.
+- **For the record only**, read by no decision: `Trace.caught` (catches, one per encounter, by whether the hauler matched the ground, and by coat; `Trace.lastCatch` tells a new encounter from the same one going on) and its samples `caughtHidden` and `caughtShown`; `Trace.evaded` (`watchEvasions`: times a hauler came within a guard's sight and the guard missed it, its coat matching the ground; an encounter that begins unseen counts once, `Trace.lastSight` telling a new one from one going on) and its samples `evadedSeries`.
 - **On the map**: the two shades of ground; each hauler of the player's as a ring of its coat around its usual dot, drawn faint while it matches the ground; a thin red line from a guard to each hauler it sees; a ring in a coat's colour round a guard hunting that coat. Zoomed out, a hauler is a square of its coat with its doing at the centre.
-- **Charts**: your share of the field, each colony's ore, and your haulers caught, standing out or matching.
+- **Charts**: your share of the field, each colony's ore, and your haulers and the guards: how often they slipped past unseen and how often they were caught, on one scale, each line labelled with its count.
 
 ## The study
 
@@ -22,15 +22,16 @@ Camouflage sends nothing. Where a mimic copies a signal (Lure's forgers, [mimicr
 
 | Dark coats | Search images (as set) | No search images |
 |---|---|---|
-| 0% | 42% (36%); 446 / 89; 52 ore | 51% (50%); 125 / 0; 19 ore |
-| 25% | 45% (47%); 303 / 39; 31 ore | 51% (48%); 133 / 0; 16 ore |
-| 50% | 47% (49%); 252 / 37; 26 ore | 50% (47%); 132 / 0; 15 ore |
-| 75% | 46% (46%); 230 / 89; 32 ore | 50% (53%); 174 / 0; 16 ore |
-| 100% | 42% (40%); 242 / 284; 49 ore | 51% (51%); 243 / 0; 23 ore |
+| 0% | 42% (36%); 98; 446 / 89; 52 ore | 51% (50%); 352; 125 / 0; 19 ore |
+| 25% | 45% (47%); 180; 303 / 39; 31 ore | 51% (48%); 296; 133 / 0; 16 ore |
+| 50% | 47% (49%); 187; 252 / 37; 26 ore | 50% (47%); 264; 132 / 0; 15 ore |
+| 75% | 46% (46%); 137; 230 / 89; 32 ore | 50% (53%); 183; 174 / 0; 16 ore |
+| 100% | 42% (40%); 25; 242 / 284; 49 ore | 51% (51%); 105; 243 / 0; 23 ore |
 
-Each cell: share of the field (own seed); catches standing out / while matching, a run on average; ore knocked loose. A catch is one encounter: a guard that stays on a hauler, pushing it tick after tick, catches it once, and touching it again within 3 s does not count anew.
+Each cell: share of the field (own seed); times a hauler slipped past a guard unseen; catches standing out / while matching; ore knocked loose. Counts are a run on average. A slip is one encounter that began with the guard missing the hauler; a catch is one encounter: a guard that stays on a hauler, pushing it tick after tick, catches it once, and touching it again within 3 s does not count anew.
 
 - With search images, one coat for every hauler is worst: a guard that catches one is hunting them all, and sees them even where they match the ground (284 catches while matching when every coat is dark). Half and half is caught least, 289 times against 535 all pale and 526 all dark. Half and half takes the most of the field, 47% against 42% for either extreme.
+- Slipping past follows the share: with search images, haulers slip past guards most often with a mix (187 a run at half and half, 180 at a quarter dark) and least with one coat (98 all pale, 25 all dark), because a guard hunting one coat still misses the other wherever it matches the ground.
 - Without search images, the guards are blind to any hauler that matches the ground, catch fewer, and the coats hardly matter: about half the field whatever the mix. The search image is what makes camouflage a gamble, and variety the answer.
 - The field is not symmetric in shade: more of it is pale, so a little more dark than pale does not cost much (75% dark: 46%).
 

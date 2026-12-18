@@ -9,7 +9,7 @@ import type { Job } from '../sim/jobs';
 import { runJobs } from '../game/replayPool';
 import type { DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, pct1, starString } from '../game/format';
-import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, ShareChart, CaughtChart, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, ShareChart, CamoChart, TypeMix, TypeYield } from './Dynamics';
 
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
 
@@ -69,6 +69,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
                 value={`${f.delivered} ore, ${pct1(f.delivered / (sim.fleets.reduce((n, g) => n + g.delivered, 0) || 1))}`}
               />
             ))}
+            <Tile label="Slipped past guards unseen" value={`${sim.trace.evaded}`} />
             <Tile label="Caught standing out / while matching" value={`${sim.trace.caught.shown} / ${sim.trace.caught.hidden}`} />
             <Tile label="Ore knocked out of your haulers" value={`${sim.fleets[0].lost}`} />
           </div>
@@ -205,8 +206,8 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           <section>
             <h3>Your share of the field, over time</h3>
             <ShareChart sim={sim} />
-            <h3>Your haulers caught by guards, over time</h3>
-            <CaughtChart sim={sim} />
+            <h3>Your haulers and the guards, over time</h3>
+            <CamoChart sim={sim} />
           </section>
         )}
 
