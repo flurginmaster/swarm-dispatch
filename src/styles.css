@@ -188,6 +188,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .profile-table caption { text-align: left; font: 500 10px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); padding-bottom: 6px; }
 .profile-table th, .profile-table td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
 .profile-table thead th { font: 500 11px var(--font-display); color: var(--mute); }
+.profile-table .sort-btn { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px; font: inherit; color: inherit; }
+.profile-table .sort-btn:hover, .profile-table th[aria-sort] .sort-btn { color: var(--ink); }
+.profile-table .sort-btn:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.profile-table .sort-mark { display: inline-block; width: 1em; font-size: 9px; }
+.profile-table .mission-no { display: inline-block; min-width: 2.2ch; color: var(--mute); font: 500 11px var(--font-mono); }
 .profile-table tbody th { font: 600 13px var(--font-display); }
 .profile-table tbody tr[aria-current='true'] th { color: var(--scout); }
 .profile-table td { cursor: help; }
