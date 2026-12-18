@@ -333,6 +333,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .v-shown .lesson-tag { color: var(--good); }
 .v-against .lesson-tag { color: var(--ore); }
 .lesson-check .note { margin: 0; }
+/* The research behind the idea: findings, each with its sources linked. */
+.research h4 { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mute); font-weight: 600; margin: 4px 0 6px; }
+.research > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-width: 68ch; }
+.research p { margin: 0; font-size: 13.5px; line-height: 1.5; }
+.research .sources { list-style: none; margin: 3px 0 0; padding: 0; color: var(--mute); font-size: 12px; line-height: 1.45; }
+.research a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--mute); text-underline-offset: 2px; }
+.research a:hover, .research a:focus-visible { text-decoration-color: var(--ink); }
 .mission .st.lab { font: 500 10px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
 
 .table-scroll { overflow-x: auto; }

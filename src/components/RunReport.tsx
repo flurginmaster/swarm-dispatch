@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   GENE,
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TPS, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
-  allHome, changedSettings, cycles, fleetLetter, judgeScores, lessonFor, observeText, routeOpen, runBaseOf, scoreOf, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
+  RESEARCH, allHome, changedSettings, cycles, fleetLetter, judgeScores, lessonFor, observeText, routeOpen, runBaseOf, scoreOf, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
 import type { Job } from '../sim/jobs';
 import { runJobs } from '../game/replayPool';
@@ -397,7 +397,37 @@ function Lesson({ sim }: { sim: Sim }) {
           </p>
         </div>
       )}
+      <Research id={sim.level.id} />
     </section>
+  );
+}
+
+/** What the research says about the mission's idea, each finding with its sources. */
+function Research({ id }: { id: string }) {
+  const findings = RESEARCH[id];
+  if (!findings?.length) return null;
+  return (
+    <div className="research">
+      <h4>In the research</h4>
+      <ul>
+        {findings.map((f) => (
+          <li key={f.text}>
+            <p>{f.text}</p>
+            <ul className="sources">
+              {f.sources.map((src) => (
+                <li key={src.url}>
+                  {src.authors} ({src.year}).{' '}
+                  <a href={src.url} target="_blank" rel="noreferrer">
+                    {src.title}
+                  </a>
+                  . <i>{src.where}</i>.
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

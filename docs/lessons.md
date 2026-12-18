@@ -86,3 +86,11 @@ For Running Dry and Echo Canyon, the first measure tried was how soon news reach
 - **Echo Canyon:** a hauler already deep in the canyon often hears a scout directly.
 
 What radio and relay hops change is how many haulers hear, not how soon the first one does. The report does not record that yet, so those two missions are judged on how the run ended. This is a cruder measure, but it holds over many dice.
+
+## The research behind each lesson
+
+Under the lesson, the report lists **In the research**: two to four findings from the research on the mission's idea, each with its sources linked. They live in `src/sim/research.ts`, keyed by mission as the lessons are.
+
+- **Every source was opened before it went in.** That means the abstract, the publisher's page, or the text itself, and each title, year and page range was checked against Crossref. A source that could not be read was left out, however well known it is.
+- **Each note says no more than its source does.** Most follow the paper's own abstract. Where the game differs from the research, the note sticks to what the research found and says nothing about the game.
+- **The test checks the shape, not the links.** `src/sim/research.test.ts` requires at least two findings for every mission, a source for every finding, an https link for every source, and no source cited under two missions. CI does not reach out to the web, so the links were checked by hand when they went in: every DOI resolved.
