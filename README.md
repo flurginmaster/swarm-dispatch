@@ -125,7 +125,7 @@ npm run ship -- --no-merge    # open the PR but leave the merge to you
 npm run ship -- --skip-checks # skip the local test and build
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs every test and `npm run build` on every pull request and every push to main. The slow lesson checks (`*.slow.test.ts`) each get a job of their own, and the `build` check passes only when all the jobs do. When a pull request carries the `automerge` label and `build` passes, CI squash-merges it and deletes the branch. To stop a merge, remove the label before CI finishes. Pull requests from forks never merge this way: the maintainer reviews and merges them by hand.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs every test and `npm run build` on every pull request and every push to main. The slow lesson checks (`*.slow.test.ts`) each get a job of their own, and the `build` check passes only when all the jobs do. When a pull request carries the `automerge` label and `build` passes, CI squash-merges it and deletes the branch. To stop a merge, remove the label before CI finishes. Adding the label by hand starts no run of its own: CI checks for it when its tests finish, so to merge a PR whose run has already finished, push a commit, rerun its latest CI run, or use `npm run ship`. Pull requests from forks never merge this way: the maintainer reviews and merges them by hand.
 
 The game is published at <https://flurginmaster.github.io/swarm-dispatch/> by [.github/workflows/pages.yml](.github/workflows/pages.yml), which builds and deploys `main` after every merge.
 
