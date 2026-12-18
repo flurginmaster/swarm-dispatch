@@ -168,6 +168,16 @@ scripts/ship.mjs  push, open a PR and label it for CI to merge
 
 The tests assert each mission's lesson over many seeds (for example, Stubborn deadlocks in The Gap and Priority wins), so a change that breaks what a mission teaches fails `npm test`. Balance claims are checked over many seeds and on the mission's own seed (`levelSeed`), never on one run.
 
+## References
+
+Each mission's run report lists the research behind its idea, with links (see [docs/lessons.md](docs/lessons.md#the-research-behind-each-lesson)). For the field as a whole:
+
+- Bonabeau, Dorigo & Theraulaz (1999). [Swarm Intelligence: From Natural to Artificial Systems](https://doi.org/10.1093/oso/9780195131581.001.0001). Oxford University Press.
+- Camazine, Deneubourg, Franks, Sneyd, Theraulaz & Bonabeau (2001). [Self-Organization in Biological Systems](https://doi.org/10.2307/j.ctvzxx9tx). Princeton University Press.
+- Seeley (1995). [The Wisdom of the Hive](https://doi.org/10.4159/9780674043404). Harvard University Press.
+- Theraulaz & Bonabeau (1999). [A brief history of stigmergy](https://doi.org/10.1162/106454699568700). *Artificial Life* 5: 97–116.
+- Reynolds (1987). [Flocks, herds and schools: a distributed behavioral model](https://doi.org/10.1145/37402.37406). *Computer Graphics* 21(4): 25–34.
+
 ## Stack
 
 Vite, React, TypeScript and Vitest. Fonts are self-hosted through Fontsource.
