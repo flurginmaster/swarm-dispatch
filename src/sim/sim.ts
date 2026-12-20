@@ -283,7 +283,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       moved: 0, fresh: 0, cleared: 0, newPiles: 0, digging: { search: 0, dig: 0, carry: 0, wait: 0 },
       route: [], caveIns: 0, fell: 0, onPath: 0, drops: 0, carryDist: 0,
       fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
-      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, lureTicks: 0, caught: { hidden: 0, shown: 0, dark: 0, pale: 0 }, caughtHidden: [], caughtShown: [], lastCatch: {}, evaded: 0, evadedSeries: [], lastSight: {}, misled: 0, deadEnds: 0, onLure: [], lost: [], growth: [],
+      switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, lureTicks: 0, caught: { hidden: 0, shown: 0, dark: 0, pale: 0 }, caughtHidden: [], caughtShown: [], lastCatch: {}, evaded: 0, evadedSeries: [], lastSight: {}, hunts: [], misled: 0, deadEnds: 0, onLure: [], lost: [], growth: [],
     },
     grid,
     rand,
@@ -518,6 +518,16 @@ function dress(s: Sim, f: Fleet) {
 /** Camouflage: whether a hauler's coat matches the ground under it. Haulers with no coat never do. */
 export const hidden = (s: Sim, a: Agent) => a.coat !== null && !!s.shade && s.shade[s.grid.idx(a.x, a.y)] === a.coat;
 
+/** Camouflage: the coat a guard holds a search image of, or null when it has none or has forgotten it. */
+export const huntedCoat = (s: Sim, g: Agent) => (g.image && s.tick < g.image.until ? g.image.coat : null);
+
+/**
+ * Camouflage, for the map only (no agent reads it): a hauler that matches the ground, yet is within sight of a guard
+ * hunting its coat, which sees it all the same.
+ */
+export const coverBlown = (s: Sim, a: Agent) =>
+  hidden(s, a) && s.agents.some((g) => g.role === 'guard' && g.fleet !== a.fleet && huntedCoat(s, g) === a.coat && Math.hypot(a.x - g.x, a.y - g.y) <= vision(g));
+
 /**
  * How far an agent of another fleet sees a hauler: its full sight, or on camouflage missions only `Camo.near` when the
  * hauler matches the ground, unless the watcher is a guard holding a search image of that coat. The watcher's own eyes
@@ -526,7 +536,7 @@ export const hidden = (s: Sim, a: Agent) => a.coat !== null && !!s.shade && s.sh
 function sightOf(s: Sim, watcher: Agent, r: Agent) {
   const camo = s.level.camo;
   if (!camo || !hidden(s, r)) return vision(watcher);
-  if (watcher.image && watcher.image.coat === r.coat && s.tick < watcher.image.until) return vision(watcher);
+  if (huntedCoat(s, watcher) === r.coat) return vision(watcher);
   return Math.min(vision(watcher), camo.near);
 }
 
@@ -4199,6 +4209,12 @@ export function step(s: Sim) {
       s.trace.caughtHidden[k] = s.trace.caught.hidden;
       s.trace.caughtShown[k] = s.trace.caught.shown;
       s.trace.evadedSeries[k] = s.trace.evaded;
+      for (const g of s.agents) {
+        if (g.role !== 'guard' || !s.fleets[g.fleet].opponent) continue;
+        let row = s.trace.hunts.find((h) => h.n === g.n);
+        if (!row) s.trace.hunts.push((row = { n: g.n, coats: [] }));
+        row.coats[k] = huntedCoat(s, g);
+      }
     }
     if (s.level.lure) {
       s.trace.onLure[k] = onLure(s);

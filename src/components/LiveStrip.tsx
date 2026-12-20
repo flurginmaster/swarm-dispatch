@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ACTIVITY_LABEL } from '../sim';
 import type { Sim } from '../sim';
-import { ACTIVITY_SLOT, ActivityTimeline, FleetOre, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, RoleTimeline, ShareChart, CamoChart, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FleetOre, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, RoleTimeline, ShareChart, CamoChart, HuntChart, TypeMix, TypeYield } from './Dynamics';
 
 /** The charts that carry a mission's lesson, as the run goes, each under its heading. */
 function chartsFor(sim: Sim): ReactNode {
@@ -66,6 +66,8 @@ function chartsFor(sim: Sim): ReactNode {
         <FleetOre sim={sim} compact />
         <h3>Your haulers and the guards</h3>
         <CamoChart sim={sim} compact />
+        <h3>What the guards are looking for</h3>
+        <HuntChart sim={sim} compact />
       </>
     );
   if (level.lure)

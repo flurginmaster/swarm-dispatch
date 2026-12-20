@@ -1,4 +1,4 @@
-import { DIG, DIRS, PING_TICKS, cfgOf, fleetLetter, hidden, misled, played, reach, rivalFleet, vision, player } from '../sim';
+import { DIG, DIRS, PING_TICKS, TPS, cfgOf, coverBlown, fleetLetter, hidden, huntedCoat, misled, played, reach, rivalFleet, vision, player } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -378,9 +378,15 @@ export function drawMap(
     if (!detailed) {
       // Zoomed out: one dot per agent, colored by what it is doing (another fleet's, by its fleet).
       const r = Math.max(2.5, c * 0.8);
-      // Camouflage: a coated hauler is a square of its coat, its doing at the center, drawn faint while it matches the ground.
+      // Camouflage: a coated hauler is a square of its coat, its doing at the center, drawn faint while it matches the ground,
+      // but solid and edged in red while a guard hunting its coat has it in sight.
       if (a.coat !== null) {
-        cx.globalAlpha = hidden(s, a) ? 0.4 : 1;
+        const blown = coverBlown(s, a);
+        if (blown) {
+          cx.fillStyle = P.danger;
+          cx.fillRect(px - r / 2 - 2, py - r / 2 - 2, r + 4, r + 4);
+        }
+        cx.globalAlpha = hidden(s, a) && !blown ? 0.4 : 1;
         cx.fillStyle = a.coat ? P.coatDark : P.coatPale;
         cx.fillRect(px - r / 2 - 1, py - r / 2 - 1, r + 2, r + 2);
         cx.fillStyle = a.blocked >= 8 ? P.danger : agentColor(a, P);
@@ -468,8 +474,10 @@ export function drawMap(
       cx.fillStyle = a.role === 'hauler' ? haulerColor(a, P) : P[a.role];
       const rad = c * (a.role === 'hauler' && a.gene !== null ? 0.26 + 0.05 * a.gene : 0.34);
       // Camouflage: a coated hauler wears its coat as a ring around it, and is drawn faint while it matches the ground,
-      // hidden from every guard not hunting its coat. Only the observer sees the difference.
-      const hid = a.coat !== null && hidden(s, a);
+      // hidden from every guard not hunting its coat. While one that is has it in sight, its cover is blown: drawn solid,
+      // in a dashed red ring. Only the observer sees the difference.
+      const blown = a.coat !== null && coverBlown(s, a);
+      const hid = a.coat !== null && !blown && hidden(s, a);
       if (hid) cx.globalAlpha = 0.4;
       if (a.coat !== null) {
         const fill = cx.fillStyle;
@@ -478,6 +486,15 @@ export function drawMap(
         cx.arc(px, py, c * 0.5, 0, TAU);
         cx.fill();
         cx.fillStyle = fill;
+      }
+      if (blown) {
+        cx.strokeStyle = P.danger;
+        cx.lineWidth = Math.max(1.2, c * 0.11);
+        cx.setLineDash([c * 0.24, c * 0.16]);
+        cx.beginPath();
+        cx.arc(px, py, c * 0.6, 0, TAU);
+        cx.stroke();
+        cx.setLineDash([]);
       }
       cx.beginPath();
       cx.arc(px, py, a.coat !== null ? rad * 0.8 : rad, 0, TAU);
@@ -506,7 +523,7 @@ export function drawMap(
   }
 
   // Camouflage: each line runs from a guard to a hauler of yours it saw this moment; a guard hunting a coat wears a ring
-  // of it. For the observer only.
+  // of it, which runs down, clockwise from the top, as the guard forgets and fills again at each catch. For the observer only.
   if (s.level.camo && detailed) {
     cx.strokeStyle = P.danger;
     for (const g of s.agents) {
@@ -523,12 +540,20 @@ export function drawMap(
         cx.stroke();
       }
       cx.globalAlpha = 1;
-      if (g.image && s.tick < g.image.until) {
-        cx.strokeStyle = g.image.coat ? P.coatDark : P.coatPale;
-        cx.lineWidth = Math.max(1.5, c * 0.14);
-        cx.beginPath();
-        cx.arc(gx, gy, c * 0.72, 0, TAU);
-        cx.stroke();
+      const hunted = huntedCoat(s, g);
+      if (hunted !== null) {
+        const left = Math.min(1, (g.image!.until - s.tick) / (s.level.camo.image * TPS));
+        const ring = (color: string, width: number) => {
+          cx.strokeStyle = color;
+          cx.lineWidth = width;
+          cx.beginPath();
+          cx.arc(gx, gy, c * 0.8, -Math.PI / 2 + TAU * (1 - left), -Math.PI / 2 + TAU);
+          cx.stroke();
+        };
+        // Edged in ink, or a dark coat's ring would be lost on dark ground.
+        const width = Math.max(2, c * 0.2);
+        ring(P.ink, width + 2);
+        ring(hunted ? P.coatDark : P.coatPale, width);
         cx.strokeStyle = P.danger;
       }
     }

@@ -934,6 +934,11 @@ export interface Trace {
   evaded: number;
   evadedSeries: number[];
   lastSight: Record<string, number>;
+  /**
+   * Camouflage, for the record only: each rival guard's search image, sampled over the run: the coat it was hunting
+   * (1 dark, 0 pale), or null when it was hunting none. One entry per guard, in the order of `Agent.n`.
+   */
+  hunts: { n: number; coats: (0 | 1 | null)[] }[];
   misled: number;
   deadEnds: number;
   /** Missions with forgers, sampled with `delivered`: the player's haulers on a false trail, and hauler-seconds spent on false trails so far. */

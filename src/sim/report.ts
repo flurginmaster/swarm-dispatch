@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, runBaseOf, fleetLetter, rolesOf, routeOpen, runFrom, starsFor, player, hasRival, rivalFleet } from './sim';
+import { TRACE_EVERY, runBaseOf, fleetLetter, rolesOf, routeOpen, runFrom, starsFor, player, hasRival, rivalFleet, isRich } from './sim';
 import type { RunBase } from './sim';
 import { cycles } from './cycles';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
@@ -213,6 +213,82 @@ function knownLeft(s: Sim) {
   return ore;
 }
 
+/**
+ * Hidden in Plain Sight: how many times each hauler was caught, on average, by coat. null with only one coat, or where
+ * the coats changed mid-run, as the catches before then were of another mix.
+ */
+export function catchesPerHauler(s: Sim): { dark: number; pale: number } | null {
+  if (!s.level.camo || s.changeLog.some((c) => c.keys.includes('dark'))) return null;
+  const haulers = s.agents.filter((a) => a.coat !== null);
+  const dark = haulers.filter((a) => a.coat === 1).length;
+  if (!dark || dark === haulers.length) return null;
+  return { dark: s.trace.caught.dark / dark, pale: s.trace.caught.pale / (haulers.length - dark) };
+}
+
+/** Hidden in Plain Sight: each rich deposit that has run dry so far, in order: when, where on the field, and on which ground. */
+export function dryDeposits(s: Sim): { t: number; place: 'north' | 'middle' | 'south'; ground: 'pale sand' | 'dark ground' }[] {
+  if (!s.level.camo || !s.shade) return [];
+  const { h } = s.grid;
+  return s.trace.deposits
+    .filter((d) => d.emptied >= 0 && isRich(s.trace.deposits, d))
+    .sort((a, b) => a.emptied - b.emptied)
+    .map((d) => ({
+      t: d.emptied,
+      place: d.y < h / 3 ? 'north' : d.y > (2 * h) / 3 ? 'south' : 'middle',
+      ground: s.shade![s.grid.idx(d.x, d.y)] ? 'dark ground' : 'pale sand',
+    }));
+}
+
+/** Where the last of the ore lay, and what it did to a colony's camouflage (`lastOre`). Rates are per minute. */
+export interface LastOre {
+  /** The tick the last rich deposit on ground matching most of the coats ran dry. */
+  t: number;
+  /** The ground it lay on, and so most of the coats: 1 dark, 0 pale. The rich deposits left lay on the other. */
+  shade: 0 | 1;
+  /** Rich deposits on that ground. */
+  dried: number;
+  before: { evaded: number; caught: number };
+  after: { evaded: number; caught: number };
+}
+
+/** Shortest stretch of a run, in ticks, worth reading a rate from. */
+const RATE_SPAN = 30 * TPS;
+
+/**
+ * Hidden in Plain Sight: the moment the rich ore left lay only on ground that most of the coats stand out from, and how
+ * often haulers slipped past guards and were caught on either side of it. null where it never came, or where slipping
+ * past did not at least halve. Read from the trace, from the last change of coats until the rich ore was gone.
+ */
+export function lastOre(s: Sim): LastOre | null {
+  if (!s.level.camo || !s.shade) return null;
+  const haulers = s.agents.filter((a) => a.coat !== null);
+  const dark = haulers.filter((a) => a.coat === 1).length;
+  if (dark * 2 === haulers.length) return null;
+  const shade = dark * 2 > haulers.length ? 1 : 0;
+  const tr = s.trace;
+  const rich = tr.deposits.filter((d) => isRich(tr.deposits, d));
+  const on = (d: (typeof rich)[number]) => s.shade![s.grid.idx(d.x, d.y)];
+  const matching = rich.filter((d) => on(d) === shade);
+  const others = rich.filter((d) => on(d) !== shade);
+  if (!matching.length || !others.length) return null;
+  const dry = (ds: typeof rich) => Math.max(...ds.map((d) => (d.emptied >= 0 ? d.emptied : Infinity)));
+  const t = dry(matching);
+  const from = Math.max(0, ...s.changeLog.filter((c) => c.keys.includes('dark')).map((c) => c.t));
+  const to = Math.min(s.tick, dry(others));
+  if (t - from < RATE_SPAN || to - t < RATE_SPAN) return null;
+  const rates = (a: number, b: number) => {
+    const [i, j] = [Math.ceil(a / TRACE_EVERY), Math.ceil(b / TRACE_EVERY)];
+    const min = ((j - i) * TRACE_EVERY) / TPS / 60;
+    const caught = (k: number) => (tr.caughtHidden[k] ?? 0) + (tr.caughtShown[k] ?? 0);
+    return { evaded: ((tr.evadedSeries[j] ?? 0) - (tr.evadedSeries[i] ?? 0)) / min, caught: (caught(j) - caught(i)) / min };
+  };
+  const before = rates(from, t);
+  const after = rates(t, to);
+  // Too few slips to have fallen, or no real fall.
+  if (before.evaded < 4 || after.evaded * 2 > before.evaded) return null;
+  return { t, shade, dried: matching.length, before, after };
+}
+
 /** A plain-language account of the run, a few sentences long, built from what was recorded. */
 /** Lure: what the forgeries cost, in the observer's terms; no hauler knew which trails were forged. */
 /** Hidden in Plain Sight: the colony's coats, how often its haulers slipped past the guards, and how they were caught. */
@@ -230,6 +306,16 @@ function camoStory(s: Sim): string[] {
       `${c.shown} of those catches were of haulers that stood out from the ground. The other ${c.hidden} were of haulers that matched it, caught by a guard that had caught one of that coat in the last ${s.level.camo!.image} s and was hunting it.`,
     );
   if (dark && dark < haulers.length && all) out.push(`By coat: ${c.dark} catches of dark-coated haulers, ${c.pale} of pale.`);
+  const last = lastOre(s);
+  if (last) {
+    const [coat, dry, left] = last.shade ? ['dark', 'dark ground', 'pale sand'] : ['pale', 'pale sand', 'dark ground'];
+    const often = (v: number) => (v < 0.5 ? 'less than once a minute' : Math.round(v) === 1 ? 'once a minute' : `${Math.round(v)} times a minute`);
+    out.push(
+      `Until the ${last.dried === 1 ? 'rich deposit' : 'last rich deposit'} on ${dry} ran dry at ${clock(last.t)}, your haulers slipped past ${often(last.before.evaded)} and were caught ${often(last.before.caught)}. ` +
+        `After that, the rich ore left lay on ${left}, where ${coat} coats stand out: they slipped past ${often(last.after.evaded)} and were caught ${often(last.after.caught)}. ` +
+        `Each catch also set a guard hunting that coat for another ${s.level.camo!.image} s, on any ground.`,
+    );
+  }
   return out;
 }
 

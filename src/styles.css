@@ -229,6 +229,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chart .series { fill: none; stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .series-end { fill: var(--s1); stroke: var(--panel); stroke-width: 2; }
 .chart .moment { stroke: var(--mute); stroke-width: 1.5; }
+.chart .phase-edge { stroke: var(--panel); stroke-width: 2.5; }
 .chart .phase-mark { stroke: var(--mute); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.8; }
 .chart .moment.on { stroke: var(--ink); stroke-width: 2.5; }
 .chart .cross { stroke: var(--ink); stroke-width: 1; opacity: 0.6; }
@@ -485,6 +486,11 @@ input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 .chart .camo-evaded { fill: none; stroke: var(--hauler); stroke-width: 2; stroke-linejoin: round; }
 .legend-row .camo-caught-key { background: var(--danger); }
 .legend-row .camo-evaded-key { background: var(--hauler); }
+/* What the guards are hunting: the coats' own colours. A dark coat is nearly the panel's colour, so its area is outlined. */
+.chart .hunt-pale { fill: var(--coat-pale); }
+.chart .hunt-dark { fill: var(--coat-dark); stroke: var(--ink); stroke-width: 1; }
+.legend-row .hunt-pale-key { background: var(--coat-pale); }
+.legend-row .hunt-dark-key { background: var(--coat-dark); box-shadow: inset 0 0 0 1px var(--ink); }
 .chart .even-line { stroke: var(--mute); stroke-width: 1; stroke-dasharray: 4 3; }
 .chart .share-behind { fill: var(--danger); opacity: 0.28; }
 .chart .share-ahead { fill: var(--s1); opacity: 0.22; }

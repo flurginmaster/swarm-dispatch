@@ -13,8 +13,8 @@ Camouflage sends nothing. Where a mimic copies a signal (Lure's forgers, [mimicr
 - **A guard's sight** (`sightOf`, used by `senseRivals` and the guard's chase): a hauler that stands out from the ground under it is seen from the guard's full vision (7 cells). One that matches it is seen from `Camo.near` cells: 0, not at all.
 - **Search images** (`Agent.image`, `caughtBy`): a guard that catches a hauler (pushes it, or knocks its load loose) holds an image of its coat for `Camo.image` seconds (30), and sees that coat from full vision on any ground. It is the guard's own memory of its own catch: nothing passes between guards.
 - **For the record only**, read by no decision: `Trace.caught` (catches, one per encounter, by whether the hauler matched the ground, and by coat; `Trace.lastCatch` tells a new encounter from the same one going on) and its samples `caughtHidden` and `caughtShown`; `Trace.evaded` (`watchEvasions`: times a hauler came within a guard's sight and the guard missed it, its coat matching the ground; an encounter that begins unseen counts once, `Trace.lastSight` telling a new one from one going on) and its samples `evadedSeries`.
-- **On the map**: the two shades of ground; each hauler of the player's as a ring of its coat around its usual dot, drawn faint while it matches the ground; a thin red line from a guard to each hauler it sees; a ring in a coat's colour round a guard hunting that coat. Zoomed out, a hauler is a square of its coat with its doing at the centre.
-- **Charts**: your share of the field, each colony's ore, and your haulers and the guards: how often they slipped past unseen and how often they were caught, on one scale, each line labelled with its count.
+- **On the map**: the two shades of ground; each hauler of the player's as a ring of its coat around its usual dot, drawn faint while it matches the ground, but solid in a dashed red ring (zoomed out, edged in red) while a guard hunting its coat has it in sight, its cover blown (`coverBlown`); a thin red line from a guard to each hauler it sees; a ring in a coat's colour round a guard hunting that coat, which runs down as the guard forgets and fills again at each catch. Zoomed out, a hauler is a square of its coat with its doing at the centre.
+- **Charts**: your share of the field, each colony's ore, and your haulers and the guards: how often they slipped past unseen and how often they were caught, on one scale, each line labelled with its count; and what the guards were looking for (`Trace.hunts`), how many hunted pale coats drawn up from the middle and how many dark drawn down. The report also gives catches for each hauler by coat, with a mix of coats that did not change mid-run. A dashed line on each chart marks where a rich deposit ran dry, named by its place (`dryDeposits`).
 
 ## The study
 
@@ -36,6 +36,45 @@ Each cell: share of the field (own seed); times a hauler slipped past a guard un
 - The field is not symmetric in shade: more of it is pale, so a little more dark than pale does not cost much (75% dark: 46%).
 
 **Claim:** a colony with a mix of coats takes a larger share of the field than one all of one coat. Judged against all dark, with a 3-point tolerance on 40 pairs: shown 27, against 1, even 12; on the mission's own seed shown (49% against 40%). Against all pale: shown 30, against 2, even 8. Checked by `lessons.slow.test.ts` from both sides.
+
+## The guards learn, and a rare coat is safer
+
+No guard tells another anything: each learns from its own catches and forgets in 30 s. Together they still make a rare coat the safer one, over 100 seeds a row:
+
+| Dark haulers | Catches for each dark hauler | Catches for each pale hauler | Switches from one coat to the other, a run |
+|---|---|---|---|
+| none | - | 38.4 | 0 |
+| 14% | 12.5 | 33.8 | 13 |
+| 29% | 12.7 | 28.9 | 19 |
+| 50% | 14.8 | 24.9 | 25 |
+| 79% | 22.0 | 19.3 | 21 |
+| 86% | 26.1 | 19.0 | 17 |
+| all | 36.5 | - | 0 |
+
+With one coat, a guard typically hunts it for 3 to 4 minutes without a break (median 222 s all pale, 171 s all dark), each catch renewing the last. With half and half the median is 23 s.
+
+They also turn together when the field changes. Where the middle deposit, on pale sand, was the first rich one to run dry, the share of the guards' hunting time spent on pale coats, over 120 seeds a row:
+
+| Dark haulers | Runs where it dried first | The minute before | The minute from 15 s after |
+|---|---|---|---|
+| 15% | 92 | 69% | 99% |
+| 25% | 77 | 56% | 98% |
+| 50% | 62 | 49% | 92% |
+| 75% | 53 | 28% | 70% |
+
+The ore left lies on dark ground, where pale haulers stand out, so each guard's own catches teach it the same coat.
+
+## Why the gap widens
+
+With pale coats, the chart of catches and slips often opens out as the run goes on. Scarcity is behind it, but through where the last ore lies rather than how little is left. Measured over 120 to 200 seeds a setting, every hauler pale unless stated:
+
+- **The ground under the last ore.** The middle rich deposit is on pale sand, the north and south ones on dark ground. The middle one ran dry first in 75% of runs, at 3:16 on average. Before it did, haulers slipped past 28 times a minute and were caught 60 times; after, 2 and 95.
+- **It is the ground, not the place.** With one rich deposit that never runs down, the middle one on its pale sand: no catches. The same deposit with the ground there made dark: 102 a minute.
+- **Not the number of deposits.** With rich ore only on dark ground that never runs down, catches were about the same with one deposit (106 a minute) as with two (103).
+- **The guards learn as well.** With all three rich deposits never running down, slips still fell from 31 a minute in the second minute to 13 in the sixth: each catch renews a guard's search image, and every hauler wears the coat it looks for.
+- **A mix mostly escapes it.** Half and half, after the middle deposit ran dry: catches 47 a minute to 42, slips 31 to 25.
+
+The report says so (`lastOre` in report.ts) when the rich deposits on ground matching most of the coats have run dry, others still hold ore, and slips at least halved. It reads each side over at least 30 s, from the last change of coats until the rich ore is gone. Over 100 seeds it shows in 86 runs all pale, 50 a quarter dark, none half and half, 3 three-quarters dark and 6 all dark.
 
 ## Tuning history
 
