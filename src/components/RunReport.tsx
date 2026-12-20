@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
-  GENE,
+  catchesPerHauler, GENE,
   ACTIVITY_LABEL, DIG_ACTIVITY_LABEL, MINE, TPS, TRACE_EVERY, activityShares, checkText, clock, debrief, digShares, extraSeeds,
   RESEARCH, allHome, changedSettings, cycles, fleetLetter, judgeScores, lessonFor, observeText, routeOpen, runBaseOf, scoreOf, starsFor, stats, story, variantsFor, player, played, rivalFleet, richPhases,
 } from '../sim';
@@ -9,7 +9,7 @@ import type { Job } from '../sim/jobs';
 import { runJobs } from '../game/replayPool';
 import type { DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, pct1, starString } from '../game/format';
-import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, ShareChart, CamoChart, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, ShareChart, CamoChart, HuntChart, TypeMix, TypeYield } from './Dynamics';
 
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
 
@@ -40,6 +40,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
   const { explored, waitFrac } = stats(sim);
   const lines = useMemo(() => story(sim), [sim]);
   const tips = useMemo(() => debrief(sim), [sim]);
+  const perCoat = catchesPerHauler(sim);
   // The player's own rules on new dice, from the what-if replays, drawn behind this run's ore line.
   const [others, setOthers] = useState<Replay[]>([]);
   // On a task-switching mission both activity charts are the same workers, on one scale.
@@ -71,6 +72,7 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
             ))}
             <Tile label="Slipped past guards unseen" value={`${sim.trace.evaded}`} />
             <Tile label="Caught standing out / while matching" value={`${sim.trace.caught.shown} / ${sim.trace.caught.hidden}`} />
+            {perCoat && <Tile label="Catches for each dark / pale hauler" value={`${perCoat.dark.toFixed(1)} / ${perCoat.pale.toFixed(1)}`} />}
             <Tile label="Ore knocked out of your haulers" value={`${sim.fleets[0].lost}`} />
           </div>
         ) : sim.level.lure ? (
@@ -208,6 +210,8 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
             <ShareChart sim={sim} />
             <h3>Your haulers and the guards, over time</h3>
             <CamoChart sim={sim} />
+            <h3>What the guards were looking for, over time</h3>
+            <HuntChart sim={sim} />
           </section>
         )}
 

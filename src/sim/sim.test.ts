@@ -3,10 +3,10 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, KNOW, TRACE_EVERY, VARY, WORN, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, routeOpen, runToEnd, starsFor, player, step, withDefaults, settingsOf, fleetDefaults, played, rivalFleet, richPhases, radioCost, stats,
+  DIG, KNOW, TRACE_EVERY, VARY, WORN, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, coverBlown, hidden, huntedCoat, routeOpen, runToEnd, starsFor, player, step, withDefaults, settingsOf, fleetDefaults, played, rivalFleet, richPhases, radioCost, stats,
 } from './sim';
 import type { Config, Sim } from './types';
-import { fallResponses, replay, replayMine, story, variantsFor } from './report';
+import { catchesPerHauler, dryDeposits, fallResponses, lastOre, replay, replayMine, story, variantsFor } from './report';
 import { allHome, changedSettings, LESSONS, checkText, judge, lessonFor, runWith } from './lessons';
 
 const at = (id: string) => LEVELS.findIndex((l) => l.id === id);
@@ -1626,6 +1626,98 @@ describe('Hidden in Plain Sight', () => {
   it('a mix of coats takes a larger share of the field than all dark on the mission\'s own seed', () => {
     const share = (s: Sim) => player(s).delivered / (player(s).delivered + rivalFleet(s)!.delivered);
     expect(share(runToEnd(sim({ dark: 0.5 })))).toBeGreaterThan(share(runToEnd(sim({ dark: 1 }))));
+  });
+
+  it('the report says when the rich ore left lay only where most coats stand out, and slipping past fell', () => {
+    const s = runToEnd(sim({ dark: 0 }));
+    const r = lastOre(s)!;
+    const pale = s.trace.deposits.find((d) => d.x === 33 && d.y === 21)!;
+    expect(s.shade![s.grid.idx(pale.x, pale.y)]).toBe(0);
+    expect(r).toMatchObject({ t: pale.emptied, shade: 0, dried: 1 });
+    expect(r.after.evaded).toBeLessThanOrEqual(r.before.evaded / 2);
+    expect(story(s).join(' ')).toMatch(/Until the rich deposit on pale sand ran dry at \d+:\d\d, .* lay on dark ground, where pale coats stand out/);
+  });
+
+  it('the report says nothing of it with half of each coat, off camouflage, or where the coats changed after', () => {
+    const half = runToEnd(sim({ dark: 0.5 }));
+    expect(lastOre(half)).toBeNull();
+    expect(story(half).join(' ')).not.toMatch(/ran dry at .* stand out/);
+    expect(lastOre(play(at('contested-ground')))).toBeNull();
+    // All pale only from a moment after the pale deposit ran dry: the fall is not down to the ground alone.
+    const t = sim({ dark: 1 });
+    const pale = t.trace.deposits.find((d) => d.x === 33 && d.y === 21)!;
+    while (!t.over && pale.emptied < 0) step(t);
+    expect(t.over).toBeFalsy();
+    step(t);
+    applyConfig(t, { dark: 0 });
+    expect(lastOre(runToEnd(t))).toBeNull();
+  });
+
+  it('records the coat each guard was hunting, sample by sample', () => {
+    const s = sim({ dark: 0.5 });
+    const coats = new Set<0 | 1 | null>();
+    while (!s.over) {
+      step(s);
+      if (s.tick % TRACE_EVERY && !s.over) continue;
+      const k = Math.ceil(s.tick / TRACE_EVERY);
+      for (const g of s.agents) {
+        if (g.role !== 'guard') continue;
+        const now = s.trace.hunts.find((h) => h.n === g.n)!.coats[k];
+        expect(now).toBe(huntedCoat(s, g));
+        coats.add(now);
+      }
+    }
+    expect(s.trace.hunts.length).toBe(5);
+    expect(coats).toEqual(new Set([0, 1, null]));
+    // Guards learn only from what they catch: with every hauler pale, none ever looks for dark.
+    const pale = runToEnd(sim({ dark: 0 }));
+    expect(pale.trace.hunts.some((h) => h.coats.includes(0))).toBe(true);
+    expect(pale.trace.hunts.some((h) => h.coats.includes(1))).toBe(false);
+    expect(runToEnd(createSim(LEVELS[0], withDefaults(LEVELS[0]), 1)).trace.hunts).toEqual([]);
+  });
+
+  it('a hauler that matches the ground has its cover blown only near a guard hunting its coat', () => {
+    const s = sim({ dark: 1 });
+    const g = s.agents.find((a) => a.role === 'guard')!;
+    const h = s.agents.find((a) => a.coat === 1)!;
+    s.shade!.fill(1);
+    [g.x, g.y] = [h.x + 3, h.y];
+    expect(hidden(s, h)).toBe(true);
+    expect(coverBlown(s, h)).toBe(false);
+    g.image = { coat: 1, until: s.tick + 10 };
+    expect(coverBlown(s, h)).toBe(true);
+    g.image = { coat: 0, until: s.tick + 10 };
+    expect(coverBlown(s, h)).toBe(false);
+    g.image = { coat: 1, until: s.tick };
+    expect(coverBlown(s, h)).toBe(false);
+    g.image = { coat: 1, until: s.tick + 10 };
+    g.x = h.x + 8;
+    expect(coverBlown(s, h)).toBe(false);
+    // Standing out, it has no cover to blow.
+    g.x = h.x + 3;
+    s.shade!.fill(0);
+    expect(coverBlown(s, h)).toBe(false);
+  });
+
+  it('catches for each hauler, by coat, are given only for a mix that stayed the same', () => {
+    const s = runToEnd(sim({ dark: 0.5 }));
+    const n = (c: 0 | 1) => s.agents.filter((a) => a.coat === c).length;
+    expect(catchesPerHauler(s)).toEqual({ dark: s.trace.caught.dark / n(1), pale: s.trace.caught.pale / n(0) });
+    expect(catchesPerHauler(runToEnd(sim({ dark: 0 })))).toBeNull();
+    const t = sim({ dark: 0.5 });
+    for (let k = 0; k < 100; k++) step(t);
+    applyConfig(t, { dark: 0.25 });
+    expect(catchesPerHauler(runToEnd(t))).toBeNull();
+  });
+
+  it('names each rich deposit as it runs dry, and the ground it was on', () => {
+    const s = sim({ dark: 0.5 });
+    expect(dryDeposits(s)).toEqual([]);
+    runToEnd(s);
+    const dry = dryDeposits(s);
+    expect(dry.map((d) => d.t)).toEqual(s.trace.richOut.map((r) => r.t));
+    expect(new Map(dry.map((d) => [d.place, d.ground]))).toEqual(new Map([['north', 'dark ground'], ['middle', 'pale sand'], ['south', 'dark ground']]));
+    expect(dryDeposits(play(at('contested-ground')))).toEqual([]);
   });
 
   it('offers what-if rows for the share of dark coats', () => {

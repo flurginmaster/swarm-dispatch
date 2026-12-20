@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { GENE, ROLES, TPS, TRACE_EVERY, clock, faultFlows, fleetLetter } from '../sim';
+import { GENE, ROLES, TPS, TRACE_EVERY, clock, dryDeposits, faultFlows, fleetLetter } from '../sim';
 import type { Activity, Fleet, GrowthSample, Role, Sim } from '../sim';
 import { pct } from '../game/format';
 
@@ -61,6 +61,7 @@ const SETTING_NAMES: Record<string, string> = {
   comm: 'communication', crew: 'the crew', policy: 'right of way', threshold: 'the digging threshold', spread: 'the threshold spread',
   gap: 'the switch-back gap', evolve: 'mutation or the fade', growth: "the colony's growth", range: 'radio range', hops: 'relay hops',
   memory: 'trail memory', curiosity: 'scout curiosity', drop: 'the drop rule', pileLimit: 'the pile limit', contest: 'how haulers meet the rival',
+  dark: 'the share of dark coats',
 };
 
 /** A small mark at the top of a chart wherever the player changed the rules mid-run; hover it to see what changed. */
@@ -77,6 +78,39 @@ function ChangeMarks({ sim, x, h }: { sim: Sim; x: (t: number) => number; h: num
     </>
   );
 }
+
+/** Room a dry deposit's label needs beside its line. */
+const DRY_LABEL = 60;
+
+/**
+ * Hidden in Plain Sight: a dashed line where each rich deposit ran dry, as the report's ore chart draws them, named in
+ * the margin above the plot. A label goes left of its line, or right where that would run into the one before; with
+ * room on neither side the line stands alone, and hovering still names it.
+ */
+function DryMarks({ sim, x, h }: { sim: Sim; x: (t: number) => number; h: number }) {
+  let taken = PAD.l;
+  return (
+    <>
+      {dryDeposits(sim).map((d) => {
+        const px = x(d.t);
+        const side = px - DRY_LABEL >= taken ? 'end' : px >= taken && px + DRY_LABEL <= CW ? 'start' : null;
+        if (side) taken = side === 'end' ? px : px + DRY_LABEL;
+        return (
+          <g key={d.place}>
+            <title>{`${clock(d.t)}: the ${d.place} deposit, on ${d.ground}, ran dry`}</title>
+            <line className="phase-edge" x1={px} x2={px} y1={PAD.t} y2={h - PAD.b} />
+            <line className="phase-mark" x1={px} x2={px} y1={PAD.t} y2={h - PAD.b} />
+            {side && <text className="axis phase-label" x={px + (side === 'end' ? -3 : 3)} y={PAD.t - 3} textAnchor={side}>{d.place} dry</text>}
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+/** For a chart's readout: the rich deposit that ran dry about the moment hovered, if one did. */
+const dryNote = (sim: Sim, t: number) =>
+  dryDeposits(sim).filter((d) => Math.abs(d.t - t) <= 2 * TPS).map((d) => ` · the ${d.place} deposit, on ${d.ground}, ran dry`).join('');
 
 // ---------------------------------------------------------------- stock and flow
 
@@ -697,6 +731,7 @@ export function CamoChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
     <div className="chart timeline">
       <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Your haulers and the rival's guards: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
         <Axis h={H} x={x} minutes={minutes} yTicks={[0, top]} y={y} />
+        <DryMarks sim={sim} x={x} h={H} />
         <polyline className="camo-evaded" points={line(evaded)} />
         <polyline className="camo-caught" points={line(caught)} />
         {placed.map((l) => (
@@ -713,10 +748,74 @@ export function CamoChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
         {hover != null ? (
           <>
             <b>{clock(ht)}</b>
-            <span> · {read(hover)}</span>
+            <span> · {read(hover)}{dryNote(sim, ht)}</span>
           </>
         ) : (
           <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Each time one of your haulers came within a guard's sight, so far: counted once per encounter, however long it lasted. Hover to read it.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Height of one guard in the search-image chart. */
+const GUARD_H = 11;
+
+/**
+ * Camouflage: what the rival's guards were looking for between them, moment by moment: how many were hunting pale coats,
+ * drawn up from the middle, and how many dark, drawn down. Each guard learns from its own catches and forgets on its own,
+ * so when they all turn to one coat at once, it is the field that changed, not an order given.
+ */
+export function HuntChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const rows = sim.trace.hunts;
+  const all = rows.length;
+  const n = all ? Math.min(...rows.map((r) => r.coats.length)) : 0;
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const H = PAD.t + 2 * all * GUARD_H + PAD.b;
+  const y = (v: number) => PAD.t + (all - v) * GUARD_H;
+  const of = (k: number, c: 0 | 1) => rows.filter((r) => r.coats[k] === c).length;
+  // Steps, as a guard is hunting a coat or it is not: each sample's count holds until the next.
+  const area = (c: 0 | 1) => {
+    let d = `M${x(0).toFixed(1)},${y(0)}`;
+    let was = 0;
+    for (let k = 0; k < n; k++) {
+      const v = of(k, c) * (c ? -1 : 1);
+      if (v !== was) d += ` H${x(tickOf(sim, k)).toFixed(1)} V${y(v)}`;
+      was = v;
+    }
+    return `${d} H${x(tickOf(sim, n - 1)).toFixed(1)} V${y(0)} Z`;
+  };
+  const read = (k: number) => `${of(k, 0)} of ${all} guards hunting pale coats, ${of(k, 1)} hunting dark, ${all - of(k, 0) - of(k, 1)} neither`;
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`What the rival's guards are looking for. At ${clock(tickOf(sim, n - 1))}: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[]} y={y} />
+        {[all, 0, -all].map((v) => (
+          <g key={v}>
+            <line className="grid" x1={PAD.l} x2={CW - PAD.r} y1={y(v)} y2={y(v)} />
+            <text className="axis" x={PAD.l - 6} y={y(v) + 4} textAnchor="end">{Math.abs(v)}</text>
+          </g>
+        ))}
+        <path className="hunt-pale" d={area(0)} />
+        <path className="hunt-dark" d={area(1)} />
+        <DryMarks sim={sim} x={x} h={H} />
+        <ChangeMarks sim={sim} x={x} h={H} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        <li><i className="hunt-pale-key" /> up: guards hunting pale coats</li>
+        <li><i className="hunt-dark-key" /> down: guards hunting dark coats</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? (
+          <>
+            <b>{clock(ht)}</b>
+            <span> · {read(hover)}{dryNote(sim, ht)}</span>
+          </>
+        ) : (
+          <span>{compact ? `Now: ${read(n - 1)}. ` : ''}A catch sets a guard hunting that coat, on any ground, for {sim.level.camo!.image} s; the next catch starts that again. No guard tells another. Hover to read it.</span>
         )}
       </div>
     </div>
@@ -758,6 +857,7 @@ export function ShareChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
           <clipPath id={`share-above-${compact ? 'c' : 'f'}`}><rect x={0} y={0} width={CW} height={ye} /></clipPath>
         </defs>
         <Axis h={H} x={x} minutes={minutes} yTicks={[]} y={y} />
+        <DryMarks sim={sim} x={x} h={H} />
         {[lo, hi].map((v) => (
           <g key={v}>
             <line className="grid" x1={PAD.l} x2={CW - PAD.r} y1={y(v)} y2={y(v)} />
@@ -776,7 +876,7 @@ export function ShareChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
         {hover != null ? (
           <>
             <b>{clock(ht)}</b>
-            <span> · {read(hover)}</span>
+            <span> · {read(hover)}{dryNote(sim, ht)}</span>
           </>
         ) : (
           <span>
@@ -822,6 +922,7 @@ export function FleetOre({ sim, compact }: { sim: Sim; compact?: boolean }) {
     <div className="chart timeline">
       <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Each fleet's ore home over the run: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
         <Axis h={H} x={x} minutes={minutes} yTicks={[0, top]} y={y} />
+        <DryMarks sim={sim} x={x} h={H} />
         {sim.fleets.slice(1).map((f) => (
           <polyline key={f.id} className={cls(f)} points={line(f)} />
         ))}
@@ -841,7 +942,7 @@ export function FleetOre({ sim, compact }: { sim: Sim; compact?: boolean }) {
         {hover != null ? (
           <>
             <b>{clock(ht)}</b>
-            <span> · {read(hover)}</span>
+            <span> · {read(hover)}{dryNote(sim, ht)}</span>
           </>
         ) : (
           <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Each fleet's ore home, on one scale. Hover to read it.</span>

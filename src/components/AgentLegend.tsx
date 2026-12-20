@@ -57,6 +57,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       { icon: <Icon><circle cx="8" cy="8" r="7" fill="var(--coat-dark)" stroke="var(--mute)" strokeWidth="0.6" /><circle cx="8" cy="8" r="3.5" fill="var(--hauler)" /></Icon>, label: 'Hauler in a dark coat (the ring around it)' },
       { icon: <Icon><circle cx="8" cy="8" r="7" fill="var(--coat-pale)" /><circle cx="8" cy="8" r="3.5" fill="var(--hauler)" /></Icon>, label: 'Hauler in a pale coat' },
       { icon: <Icon><g opacity="0.4"><circle cx="8" cy="8" r="7" fill="var(--coat-pale)" /><circle cx="8" cy="8" r="3.5" fill="var(--hauler)" /></g></Icon>, label: 'Drawn faint: its coat matches the ground under it, so no guard can see it, unless the guard is hunting that coat' },
+      { icon: <Icon><circle cx="8" cy="8" r="5.5" fill="var(--coat-pale)" /><circle cx="8" cy="8" r="2.8" fill="var(--hauler)" /><circle cx="8" cy="8" r="7.2" fill="none" stroke="var(--danger)" strokeWidth="1.3" strokeDasharray="2.6 1.8" /></Icon>, label: 'Dashed red ring: cover blown. Its coat matches the ground, but a guard hunting that coat has it in sight' },
     );
   if (sim.level.lure)
     yours.push({
@@ -125,7 +126,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
         ...(camo
           ? [
               { icon: <Icon><line x1="2" y1="14" x2="14" y2="2" stroke="var(--danger)" strokeWidth="1" opacity="0.6" /></Icon>, label: 'Red line: a rival guard seeing one of your haulers' },
-              { icon: <Icon><polygon points="5,5 11,5 11,9 8,12 5,9" fill="var(--danger)" /><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--coat-pale)" strokeWidth="1.6" /></Icon>, label: 'Ringed in a coat: a guard hunting that coat, which it now sees on any ground' },
+              { icon: <Icon><polygon points="5,5 11,5 11,9 8,12 5,9" fill="var(--danger)" /><path d="M14.5 8 A6.5 6.5 0 1 1 8 1.5" fill="none" stroke="var(--ink)" strokeWidth="2.8" /><path d="M14.5 8 A6.5 6.5 0 1 1 8 1.5" fill="none" stroke="var(--coat-pale)" strokeWidth="1.6" /></Icon>, label: `Ringed in a coat: a guard hunting that coat, which it now sees on any ground. The ring runs down over ${sim.level.camo!.image} s as the guard forgets, and fills again at each catch` },
             ]
           : []),
         { icon: <Icon><circle cx="8" cy="8" r="5" fill="none" stroke="var(--danger)" strokeWidth="2" /></Icon>, label: 'Rival hauler, empty' },
@@ -227,7 +228,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
         {group('The fleets', fleets)}
         {group('The map', map)}
       </div>
-      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival ? 'a rival, or ' : ''}one of yours blocked for a while{camo ? '; your haulers are a square of their coat with their doing at the center, faint while hidden' : ''}{lure ? '; a red square with a trail-colored center is a forger, a red speck on a trail marks forged scent, and a red speck on one of your haulers marks one led astray' : ''}.</p>
+      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival ? 'a rival, or ' : ''}one of yours blocked for a while{camo ? '; your haulers are a square of their coat with their doing at the center, faint while hidden, edged in red when a guard sees through its coat' : ''}{lure ? '; a red square with a trail-colored center is a forger, a red speck on a trail marks forged scent, and a red speck on one of your haulers marks one led astray' : ''}.</p>
     </details>
   );
 }
