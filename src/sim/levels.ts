@@ -781,6 +781,67 @@ export const LEVELS: Level[] = [
       g.dep(33, 9, 1, 70); g.dep(33, 21, 1, 70); g.dep(33, 33, 1, 70);
     },
   },
+  {
+    id: 'mimic',
+    name: 'Mimic',
+    concept: 'Parasitism',
+    complexity: {
+      rank: 5,
+      profile: {
+        environment: { level: 3, note: 'Boom and Bust\'s field: deposits that grow back in place, starting half full, with a mimic nest beside your roads.' },
+        agents: { level: 3, note: 'Your growing colony, and a colony of mimics that carry nothing and live only on ore your haulers give them.' },
+        purpose: { level: 3, note: 'No quota: both colonies live on what your haulers bring in.' },
+        connectivity: { level: 3, note: 'Radio between your agents, and false trails that smell like the way home.' },
+        time: { level: 3, note: 'Twenty-five minutes: long enough for a colony drained too hard to die out, and the mimics after it.' },
+      },
+    },
+    goal: 'An experiment, with no quota. A colony of mimics nests beside your roads. They never mine: they lay trails that smell like the way home, and your loaded haulers that follow one hand their ore to the mimics instead. Set how suspicious your haulers are of a trail that disagrees with their own memory of the way home, and see what becomes of both colonies.',
+    brief: 'Your colony grows as in Boom and Bust: ore home pays for new agents, every agent eats from the store, and agents wear out. The mimics walk out to deposits near their nest and lay the scent of your home all the way back into their own nest. A mimic that finds no ore lays it home from as far out as it got, and ranges further next time; now and then one lays it from nowhere in particular. Such a trail still crosses the way home of haulers coming in loaded. They know that scent before the run; they know of deposits only what they see. A loaded hauler goes home by its own map, but where it crosses the scent of home it follows it, and gives up its load at the nest it leads to: it cannot tell the scent from the smell of its own home. Before each step on the trail it checks the trail against its own map, and a step that brings it no nearer home may make it doubt the trail. Then it goes home on its own and ignores the scent for 30 s. The mimics live only on the ore they are given: if they take too much, your colony starves, and so do they. The run ends when either colony dies out: if your colony goes, there is nothing left to watch; if the mimics go, from then on your colony is on its own, as in Boom and Bust.',
+    quota: 0,
+    time: 1500,
+    budget: 30,
+    size: 'medium',
+    roles: ['scout', 'hauler'],
+    growth: true,
+    growthOnly: true,
+    ore: { rule: 'regrow', seep: 0.06 },
+    // The mimic colony: its own growth, dearer and longer-lived than yours, and nothing else of yours.
+    fleets: [{
+      name: 'Mimics', base: [16, 30], opponent: true, roles: ['mimic'], budget: 40,
+      defaults: { crew: { mimic: 4, scout: 0 }, growth: { cost: 6, upkeep: 0.3, life: 300, cap: 1000, start: 6, regrow: 0 } },
+    }],
+    mimic: {
+      lay: 4, cap: 20, decay: 0.997, smell: 0.3, rest: 15, range: 16, far: 28, crowd: 6, wary: 30, walk: 0.02, blind: 0.25, widen: 4,
+      sites: [
+        { name: 'By your roads', at: [16, 30], studied: true },
+        { name: 'Beside your home', at: [12, 12] },
+        { name: 'Mid-field', at: [38, 22] },
+      ],
+    },
+    experiment: {
+      question: 'How suspicious should your haulers be of a trail home, when the mimics that lay it live on what your colony brings in?',
+      look: [
+        'The false trails, in your trail colour with red stripes: which deposits do they reach, and whose way home passes the nest?',
+        'The colonies chart: do the two colonies settle side by side, or does one crash and take the other with it?',
+        'Run it at suspicion 0, 0.1 and 1. In which do both colonies live the whole run, which fed the mimics the most, and why not the most trusting one?',
+        'Move the nest, or start no mimics at all, and compare what your colony brings home.',
+      ],
+    },
+    fixed: { comm: 'radio', crew: { scout: 2 }, range: 10, hops: 1, memory: 60, curiosity: 0.1, policy: 1, rival: 'passive', contest: 'share' },
+    defaults: {
+      comm: 'radio', crew: { scout: 2 }, curiosity: 0.1, memory: 60, policy: 1, range: 10, hops: 1, spacing: 10, pileLimit: 40,
+      collapse: 0, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive',
+      contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread',
+      growth: { cost: 3, upkeep: 0.4, life: 150, cap: 1000, start: 20, regrow: 3, seep: 0.06 },
+      suspicion: 0.2, mimics: 4, nest: 0,
+    },
+    // Boom and Bust's field, its deposits half full at the start.
+    build(g) {
+      g.setBase(5, 21);
+      for (const [x, y, r] of [[20, 10, 2], [24, 30, 3], [36, 18, 2], [46, 8, 2], [50, 32, 3], [58, 20, 2]]) g.blob(x, y, r);
+      for (const [x, y] of [[16, 20], [28, 8], [30, 32], [42, 26], [52, 14], [60, 30]]) g.dep(x, y, 1, 60, { fill: 0.5 });
+    },
+  },
 ];
 
 /**

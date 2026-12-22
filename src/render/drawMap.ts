@@ -15,6 +15,8 @@ export interface Palette {
   guard: string;
   /** A forger wears the scent of the fleet it fools: drawn in that fleet's trail color. */
   forger: string;
+  /** A mimic too: the scent of the home it fakes. */
+  mimic: string;
   ore: string;
   trail: string;
   danger: string;
@@ -40,7 +42,7 @@ export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (n: string) => css.getPropertyValue(n).trim();
   return {
-    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), guard: v('--guard'), forger: v('--trail'),
+    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), guard: v('--guard'), forger: v('--trail'), mimic: v('--trail'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'), fleetB: v('--fleet-b'),
     types: [0, 1, 2, 3].map((k) => v(`--type-${k}`)),
@@ -49,13 +51,14 @@ export function readPalette(el: Element): Palette {
 }
 
 /** How each agent type is drawn. New agent types add a shape here. */
-const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square' | 'shield' | 'hook'> = {
+const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square' | 'shield' | 'hook' | 'house'> = {
   scout: 'triangle',
   hauler: 'circle',
   beacon: 'diamond',
   digger: 'square',
   guard: 'shield',
   forger: 'hook',
+  mimic: 'house',
 };
 
 const TAU = Math.PI * 2;
@@ -207,6 +210,34 @@ export function drawMap(
       }
     cx.fillStyle = hue(f.id, P.trail);
   }
+  // Where mimics live (Mimic), the scent of home they lay: the fooled colony's trail color, as its haulers smell it,
+  // with the same red tell as a forged trail.
+  for (const f of s.fleets) {
+    const home = f.homeScent;
+    if (!home || (viewFleet != null && f.id !== viewFleet)) continue;
+    cx.lineWidth = Math.max(1, c * 0.18);
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const i = y * gw + x;
+        const v = home[i];
+        if (v <= 0.05 || !seen[i] || s.rock[i]) continue;
+        cx.globalAlpha = Math.min(0.75, 0.15 + v / 8);
+        cx.fillStyle = hue(f.id, P.trail);
+        cx.fillRect(x * c + inset, y * c + inset, c - inset * 2, c - inset * 2);
+        cx.globalAlpha = Math.min(1, 0.5 + v / 10);
+        cx.strokeStyle = P.danger;
+        cx.fillStyle = P.danger;
+        if (c >= STRIPE_CELL) {
+          cx.beginPath();
+          cx.moveTo(x * c + inset + 1, (y + 1) * c - inset - 1);
+          cx.lineTo((x + 1) * c - inset - 1, y * c + inset + 1);
+          cx.stroke();
+        } else {
+          const k = Math.max(1, c * 0.4);
+          cx.fillRect((x + 0.5) * c - k / 2, (y + 0.5) * c - k / 2, k, k);
+        }
+      }
+  }
   cx.globalAlpha = 1;
 
   // Ground worn by haulers' feet: a faint lightening, so the path diggers keep off is visible.
@@ -262,7 +293,8 @@ export function drawMap(
   }
 
   // The rival fleet's base (Contested Ground), once the fleet in view has seen it.
-  const rb = rival?.base;
+  // A mimic colony set to start with no mimics is no colony: no nest is drawn.
+  const rb = rival && !(s.level.mimic && !rival.startCfg.crew.mimic) ? rival.base : undefined;
   if (rb && seen[s.grid.idx(rb.x, rb.y)]) {
     cx.strokeStyle = P.danger;
     cx.lineWidth = 1.5;
@@ -272,7 +304,7 @@ export function drawMap(
     if (c >= 10) {
       cx.fillStyle = P.danger;
       cx.font = `500 ${Math.max(8, c * 0.42)}px "IBM Plex Mono", monospace`;
-      cx.fillText('RIVAL', (rb.x + 0.5) * c, (rb.y + 0.5) * c + c * 0.15);
+      cx.fillText(s.level.mimic ? 'MIMICS' : 'RIVAL', (rb.x + 0.5) * c, (rb.y + 0.5) * c + c * 0.15);
     }
   }
 
@@ -519,6 +551,16 @@ export function drawMap(
         cx.arc(px, py, rad + cx.lineWidth, 0, TAU);
         cx.stroke();
       }
+      // Lately suspicious of a trail home (Mimic): a pale ring that fades as it comes to take up the scent again.
+      if (s.level.mimic && a.waryUntil > s.tick) {
+        cx.strokeStyle = P.ink;
+        cx.globalAlpha = 0.25 + 0.65 * ((a.waryUntil - s.tick) / (s.level.mimic.wary * TPS));
+        cx.lineWidth = Math.max(1.2, c * 0.1);
+        cx.beginPath();
+        cx.arc(px, py, rad + c * 0.24, 0, TAU);
+        cx.stroke();
+        cx.globalAlpha = 1;
+      }
     }
   }
 
@@ -567,6 +609,36 @@ export function drawMap(
     const py = (a.ry + 0.5) * c;
     cx.fillStyle = P.danger;
     cx.strokeStyle = P.danger;
+    if (a.role === 'mimic') {
+      // A house: what a mimic fakes is home. Outlined red, the fooled colony's trail color inside; small and faint
+      // while it putters by its nest, full size when it is out or laying a false trail home.
+      const resting = a.state === 'putter';
+      const core = hue(0, P.trail);
+      if (!detailed) {
+        const r = Math.max(2.5, c * 0.8) * (resting ? 0.7 : 1);
+        cx.fillRect(px - r / 2, py - r / 2, r, r);
+        cx.fillStyle = core;
+        cx.fillRect(px - r / 4, py - r / 4, r / 2, r / 2);
+        continue;
+      }
+      const k = c * (resting ? 0.3 : 0.44);
+      cx.globalAlpha = resting ? 0.6 : 1;
+      cx.beginPath();
+      cx.moveTo(px, py - k * 1.1);
+      cx.lineTo(px + k, py - k * 0.15);
+      cx.lineTo(px + k, py + k);
+      cx.lineTo(px - k, py + k);
+      cx.lineTo(px - k, py - k * 0.15);
+      cx.closePath();
+      cx.fillStyle = core;
+      cx.fill();
+      cx.lineWidth = Math.max(1.5, c * 0.12);
+      cx.lineJoin = 'round';
+      cx.stroke();
+      cx.lineJoin = 'miter';
+      cx.globalAlpha = 1;
+      continue;
+    }
     // A forger wears the scent of the fleet it fools: that fleet's trail color, inside red.
     const mimic = a.role === 'forger' ? hue(a.forge?.victim ?? 0, P.trail) : null;
     if (!detailed) {

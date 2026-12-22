@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, runBaseOf, fleetLetter, rolesOf, routeOpen, runFrom, starsFor, player, hasRival, rivalFleet, isRich } from './sim';
+import { TRACE_EVERY, runBaseOf, fleetLetter, rolesOf, routeOpen, runFrom, starsFor, player, hasRival, rivalFleet, isRich, mimicFleet } from './sim';
 import type { RunBase } from './sim';
 import { cycles } from './cycles';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
@@ -26,21 +26,50 @@ export function colonyStory(s: Sim): string[] {
   const top = peaks[0] ?? { t: 0, v: r.peak };
   const cap = player(s).cfg.growth?.cap ?? 0;
   const out: string[] = [];
-  if (r.shape === 'extinct') out.push(`The colony grew to ${r.peak} agents by ${at(top.t)}, then died out at ${clock(s.tick)}.`);
+  // Beside the mimics there are two colonies, and the run goes on after yours dies out, until the mimics starve too.
+  const who = s.level.mimic ? 'Your colony' : 'The colony';
+  const gone = s.level.mimic ? s.trace.mimicSeries.findIndex((x) => x.host === 0) : -1;
+  const diedAt = gone >= 0 ? clock(Math.min(gone * TRACE_EVERY, s.tick)) : clock(s.tick);
+  if (r.shape === 'extinct') out.push(`${who} grew to ${r.peak} agents by ${at(top.t)}, then died out at ${diedAt}.`);
   else if (r.shape === 'cycles') {
     const low = Math.min(...lows.map((x) => x.v));
     const booms = peaks.map((p) => `${p.v} at ${at(p.t)}`).join(', ');
     out.push(
-      `The colony boomed ${r.booms} times, to ${booms}, and crashed after each, once to as few as ${low}. ` +
+      `${who} boomed ${r.booms} times, to ${booms}, and crashed after each, once to as few as ${low}. ` +
         `A boom and its bust took about ${Math.round((r.period ?? 0) / 60)} minutes.`,
     );
-  } else if (r.shape === 'collapse') out.push(`The colony grew to ${r.peak} agents by ${at(top.t)}, then fell to ${r.end} and never grew back.`);
-  else if (r.peak >= cap && r.end >= cap * 0.9) out.push(`The colony grew to its limit of ${cap} agents and held there.`);
-  else out.push(`The colony settled at about ${r.end} agents, after peaking at ${r.peak}.`);
+  } else if (r.shape === 'collapse') out.push(`${who} grew to ${r.peak} agents by ${at(top.t)}, then fell to ${r.end} and never grew back.`);
+  else if (r.peak >= cap && r.end >= cap * 0.9) out.push(`${who} grew to its limit of ${cap} agents and held there.`);
+  else out.push(`${who} settled at about ${r.end} agents, after peaking at ${r.peak}.`);
   const last = g[g.length - 1];
   out.push(
     `${last.born} agents were built, ${last.aged} wore out and ${last.starved} died of hunger. ` +
       `${Math.round(last.ground)} ore was left in the deposits, of ${Math.round(g[0].ground)} at the start.`,
+  );
+  return out;
+}
+
+/** Mimic (docs/mimic.md): how the mimics rose and fell beside your colony, read off the samples the colony charts show. */
+export function mimicStory(s: Sim): string[] {
+  const ser = s.trace.mimicSeries;
+  if (ser.length < 2 || !ser[0].mimics) return [];
+  const tAt = (k: number) => clock(Math.min(k * TRACE_EVERY, s.tick));
+  let top = 0;
+  for (let k = 1; k < ser.length; k++) if (ser[k].mimics > ser[top].mimics) top = k;
+  const last = ser[ser.length - 1];
+  // Starved out once none was left for good: after the last sample with a mimic alive (one may be born from the store).
+  let gone = ser.length - 1;
+  while (gone > 0 && !ser[gone - 1].mimics) gone--;
+  const out: string[] = [];
+  out.push(
+    `The mimics started ${ser[0].mimics} strong, grew to ${ser[top].mimics} by ${tAt(top)}, and ` +
+      (last.mimics ? `were ${last.mimics} at the end.` : `starved out at ${tAt(gone)}.`),
+  );
+  const over = ser.filter((x) => x.mimics > x.host).length;
+  out.push(
+    over
+      ? `For ${Math.max(1, Math.round((100 * over) / ser.length))}% of the run the mimics outnumbered your colony.`
+      : 'Your colony outnumbered the mimics the whole run.',
   );
   return out;
 }
@@ -352,14 +381,22 @@ export function story(s: Sim): string[] {
     const remaining = s.deposits.reduce((n, d) => n + d.amt, 0);
     const remainingText = remaining < 1 ? 'less than 1' : String(Math.round(remaining));
     const extinct = !!s.level.growth && cycles(s).shape === 'extinct';
-    const end =
-      extinct && remaining > 0
+    const mimicsOut = !!s.level.mimic && !extinct && s.tick < s.limit && !s.agents.some((a) => a.role === 'mimic');
+    const end = mimicsOut
+      ? `The mimics starved out at ${clock(s.tick)} and your colony outlived them, so the run ended there`
+      : s.level.mimic && extinct && s.tick < s.limit
+        ? s.agents.some((a) => a.role === 'mimic')
+          ? `Your colony died out at ${clock(s.tick)}, so the run ended there`
+          : `Both colonies were gone by ${clock(s.tick)}, with ${remainingText} ore still in the deposits`
+        : extinct && remaining > 0
         ? `The colony died out at ${clock(s.tick)} with ${remainingText} ore still in the deposits`
         : s.tick < s.limit
           ? `The field was mined out at ${clock(s.tick)}`
           : `The storm ended the experiment at ${clock(s.tick)}`;
     out.push(
-      s.fleets.length > 1
+      s.level.mimic
+        ? `${end}, with ${player(s).delivered} ore home and ${s.trace.mimicry.given} handed to the mimics.`
+        : s.fleets.length > 1
         ? `${end}, with ${s.fleets.map((f, i) => `${f.delivered}${i ? '' : ' ore home'} for ${f.opponent ? 'the rival' : `fleet ${fleetLetter(f.id)}`}`).join(' and ')}: ${Math.round(shareOf(s) * 100)}% of the field to you.`
         : `${end}, with ${player(s).delivered} ore home.`,
     );
@@ -368,6 +405,7 @@ export function story(s: Sim): string[] {
   if (s.level.lure) out.push(...lureStory(s));
   if (s.level.camo) out.push(...camoStory(s));
   if (s.level.growth) out.push(...colonyStory(s));
+  if (s.level.mimic) out.push(...mimicStory(s));
 
   // Finding the ore. On a surveyed map everyone knew where it was from the start, so there is no news story.
   const deps = s.level.surveyed ? [] : tr.deposits.filter((d) => !d.dropped);
@@ -486,6 +524,28 @@ export interface Replay extends Variant {
   series: number[];
   /** On a colony that evolves, its mean hauler type over the last minute (0 all light, GENE.types - 1 all heavy); NaN elsewhere. */
   endType: number;
+  /**
+   * Ore the player's colony brought home a minute, over the run. A colony that died out counts to the full run, so
+   * only a run cut short with the colony alive (Mimic, when the mimics starve) counts over less.
+   */
+  rate: number;
+}
+
+/**
+ * How a Mimic run ended, as the report's headline: both colonies lived to the end, or which one died out and when.
+ * Plain words with no verdict in them: a collapse is as much a result as living side by side.
+ */
+export function mimicOutcome(s: Sim): string | null {
+  const v = s.level.mimic ? mimicFleet(s) : undefined;
+  if (!v?.startCfg.crew.mimic || !s.over) return null;
+  if (s.tick >= s.limit) return `Both colonies lived the full ${Math.round(s.limit / TPS / 60)} minutes`;
+  return s.agents.some((a) => !a.fleet && a.role !== 'beacon') ? `The mimics starved out at ${clock(s.tick)}` : `Your colony died out at ${clock(s.tick)}`;
+}
+
+/** Ore home a minute (`Replay.rate`). */
+export function oreRate(s: Sim): number {
+  const alive = s.agents.some((a) => !a.fleet && a.role !== 'beacon');
+  return player(s).delivered / (Math.max(1, alive ? s.tick : s.limit) / TPS / 60);
 }
 
 /** A colony's mean hauler type over the last minute of its run, from 0 (all light); NaN if it does not evolve. */
@@ -560,7 +620,14 @@ export function variantsFor(s: Sim): Variant[] {
   if (fixed.comm === undefined)
     for (const comm of ['silent', 'trails', 'radio'] as Comm[])
       if (comm !== c.comm) out.push({ label: `${COMM_NAME[comm]} instead of ${COMM_NAME[c.comm]}`, patch: { comm } });
-  if (s.level.lure) {
+  if (s.level.mimic) {
+    // Mimic: how often haulers doubt a trail home, and how many mimics there are (a setting of the world).
+    const d = c.suspicion ?? 0;
+    for (const suspicion of [0, 0.05, 0.2, 0.5, 1])
+      if (Math.abs(suspicion - d) > 0.001) out.push({ label: suspicion ? `Suspicion ${suspicion}` : 'No suspicion: haulers trust every trail home', patch: { suspicion } });
+    const m = c.mimics ?? 0;
+    for (const mimics of [0, 8]) if (mimics !== m) out.push({ label: mimics ? `${mimics} mimics to start` : 'No mimics', patch: { mimics } });
+  } else if (s.level.lure) {
     // Lure: how long haulers doubt, and how many forgers the rival fields (a setting of the world).
     const d = c.doubt ?? 0;
     for (const doubt of [0, 10, 20, 60]) if (doubt !== d) out.push({ label: doubt ? `Haulers doubt trails for ${doubt} s` : 'Haulers always trust a trail', patch: { doubt } });
@@ -650,7 +717,8 @@ export function variantsFor(s: Sim): Variant[] {
     if (e.fade && e.fade + 360 <= 900) evo(`Near ore fades from ${at(e.fade + 360)}`, { fade: e.fade + 360 });
     if (e.fade && e.fadeFor >= 120) evo(`Fading takes ${at(Math.round(e.fadeFor / 2))}`, { fadeFor: Math.round(e.fadeFor / 2) });
   }
-  if (s.level.growth && c.growth && fixed.growth === undefined) {
+  // Mimic sets its colony's growth for the player: the study behind it held growth fixed (docs/mimic.md).
+  if (s.level.growth && c.growth && fixed.growth === undefined && !s.level.mimic) {
     // A few changes to how the colony grows, each one alone. Kept short: every row is rerun on five sets of dice.
     const g = c.growth;
     const grow = (label: string, patch: Partial<typeof g>) => out.push({ label, patch: { growth: { ...g, ...patch } } });
@@ -690,7 +758,7 @@ export function replay(s: Sim, v: Variant, seed = s.seed, mine = false): Replay 
 /** As replay, from a RunBase rather than the run, so a worker can run it. */
 export function replayFrom(b: RunBase, v: Variant, seed = b.seed, mine = false): Replay {
   const r = runFrom(b, v.patch, seed);
-  return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), share: shareOf(r), mine, series: r.trace.delivered, endType: endType(r) };
+  return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), share: shareOf(r), mine, series: r.trace.delivered, endType: endType(r), rate: oreRate(r) };
 }
 
 /** The player's fleet's share of all the ore delivered, by every fleet. */

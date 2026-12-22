@@ -1,6 +1,6 @@
 import type { Grid, MapSize } from './grid';
 
-export type Role = 'scout' | 'hauler' | 'beacon' | 'digger' | 'guard' | 'forger';
+export type Role = 'scout' | 'hauler' | 'beacon' | 'digger' | 'guard' | 'forger' | 'mimic';
 export type Comm = 'silent' | 'trails' | 'radio';
 /**
  * The link to the board in Common Picture: none, only when an agent is at base, or live while it is
@@ -25,7 +25,8 @@ export type Pick = 'spread' | 'nearest';
 export type Contest = 'share' | 'avoid';
 /** 0 = Stubborn, 1 = Shuffle, 2 = Priority */
 export type Policy = 0 | 1 | 2;
-export type AgentState = 'explore' | 'verify' | 'recruit' | 'seek' | 'mining' | 'return' | 'planted' | 'forage' | 'dig' | 'dump';
+/** Mimics: 'putter' about the nest, 'out' to a deposit, 'explore' to look for one, 'recruit' laying the false trail home. */
+export type AgentState = 'explore' | 'verify' | 'recruit' | 'seek' | 'mining' | 'return' | 'planted' | 'forage' | 'dig' | 'dump' | 'putter' | 'out';
 /** 'done' ends an experiment: it runs until the storm, with nothing to win or lose. */
 export type Outcome = 'win' | 'lose' | 'done' | null;
 /** Who a log line is from: scout, hauler, beacon, digger, a warning, good news, or the rival fleet. */
@@ -117,6 +118,19 @@ export interface Config {
    */
   forgers?: number;
   /**
+   * Missions with mimics (`Level.mimic`): 0 to 1, the chance a loaded hauler following the scent of home doubts a step
+   * of it that brings it no nearer home by its own map. Its own memory against the trail; nothing tells it the trail
+   * is false. A hauler that doubts goes home by its own map and ignores the scent of home for `Mimic.wary` seconds.
+   */
+  suspicion?: number;
+  /**
+   * Missions with mimics: the mimics the mimic colony starts with (0: no mimic colony, the baseline), and which of the
+   * mission's nest sites (`Mimic.sites`) it nests at. Settings of the world, kept with the player's own as `forgers`
+   * is; no agent of the player's reads them.
+   */
+  mimics?: number;
+  nest?: number;
+  /**
    * Missions with camouflage (`Level.camo`): the share of your haulers with a dark coat, 0 to 1; the rest are pale.
    * How your colony is built, set by the player. A coat informs nobody: it only decides what a guard can see.
    */
@@ -156,6 +170,52 @@ export interface Lure {
    * supernormal stimulus, as many mimics exaggerate the signal they copy), so the false branch is likelier at a fork.
    */
   cap: number;
+}
+
+/**
+ * A colony of mimics living off another (Mimic, docs/mimic.md): social parasitism by deception. Mimics carry nothing.
+ * They walk out to deposits near their nest, or as far as they search (`Mimic.blind`, `Mimic.widen`), and lay the scent
+ * of the other colony's home all the way back into their own nest. That colony's loaded haulers, which go home by their own map, follow the scent of home where they cross it
+ * (`Fleet.homeScent`), and give up their load at the nest it leads to. The mimics live only on that ore. A mimic knows
+ * the scent before the run, as a forger does (stated in the brief), and knows of deposits only what it has seen itself.
+ */
+export interface Mimic {
+  /** Scent of home a mimic lays per cell of its trail, and the most a cell holds. */
+  lay: number;
+  cap: number;
+  /** Per-tick multiplier on the scent of home: it lasts only while mimics keep walking the trail. */
+  decay: number;
+  /** Scent of home at a cell strong enough for a loaded hauler to take it up. */
+  smell: number;
+  /** Seconds a mimic rests about the nest between trips, on average (drawn from half to one and a half times). */
+  rest: number;
+  /**
+   * Cells from the nest a mimic goes to lay a trail when it meets a crowd of nestmates (`crowd` or more in sight,
+   * on a running average while it putters), stretching to `far` the fewer it meets: a thinning colony ranges further.
+   */
+  range: number;
+  far: number;
+  crowd: number;
+  /** Seconds a hauler that doubted a trail ignores the scent of home. */
+  wary: number;
+  /** Ore a mimic away from the nest costs its colony's store per action: walking out costs more than puttering. */
+  walk: number;
+  /**
+   * The share of trips on which a mimic lays a blind trail though it knows a deposit: out on a random bearing to the
+   * edge of its reach, then home laying the scent of home. It cannot know where any ore came from, but a trail from
+   * nowhere still crosses the way home of haulers coming in loaded.
+   */
+  blind: number;
+  /**
+   * Cells a mimic's reach stretches after each search that finds no ore, up to `far`. Reaching ore puts it back. A search
+   * that finds none ends in a trail laid home from as far out as it got.
+   */
+  widen: number;
+  /**
+   * Where the mimic colony may nest, the first the default. `studied`: the site the mission's balance was checked at
+   * (`studies/mimic.study.ts`); results at the others were not.
+   */
+  sites: { name: string; at: [number, number]; studied?: boolean }[];
 }
 
 /**
@@ -389,6 +449,8 @@ export interface DepositSpec {
   per?: number;
   /** Its `per` slows on the colony's schedule (`Evolve.fade`): the pressure on a colony that evolves. */
   fades?: boolean;
+  /** The share of `amt` it holds at the start (unset: all of it). Where ore regrows, it grows back toward all of `amt`. */
+  fill?: number;
 }
 
 export interface DepositEvent extends DepositSpec {
@@ -537,6 +599,22 @@ export interface Agent {
    * time a lure costs until the hauler is back at work.
    */
   fooled: boolean;
+  /**
+   * Missions with mimics, a hauler: it is following the scent of home with a load; the cells it last stepped on along
+   * it, so it does not walk in circles; and the tick until which it ignores the scent of home after doubting it, or -1.
+   */
+  duped: boolean;
+  trailBack: number[];
+  waryUntil: number;
+  /**
+   * A mimic: the tick it may next go out; its running average of nestmates in sight while it putters (its only cue to
+   * how many there are); the deposit it is making for, or the cell it is looking around toward, and steps taken
+   * looking; and the deposits it has seen itself, with whether each had ore; cells its reach has stretched after
+   * searches that found no ore (`Mimic.widen`); and whether it is out on a blind trail by choice. null for every other agent.
+   */
+  mimic: {
+    restUntil: number; met: number; dest: Deposit | null; goal: number; steps: number; seen: Map<Deposit, boolean>; extra: number; blind: boolean;
+  } | null;
   /** Forgers: the fleet it forges for, false-trail cells still to lay (0 when not laying one), and the cell it last branched off. */
   forge: { victim: number; left: number; fork: number } | null;
   /** Camouflage: a hauler's coat, 1 dark or 0 pale, or null where there are no coats. Set with the fleet (`Config.dark`). */
@@ -586,6 +664,11 @@ export interface Fleet {
    * it added to its own, and cannot tell the two apart; it is kept apart only so the map can draw the forgery. null elsewhere.
    */
   forged: Float32Array | null;
+  /**
+   * Missions with mimics: the scent of this fleet's home that another fleet's mimics laid. None of its own agents lays
+   * it (they know home by their own map); its loaded haulers follow it where they cross it. null elsewhere.
+   */
+  homeScent: Float32Array | null;
   /** Its radio rings, for drawing. */
   pings: Ping[];
   /** Its board, on missions that offer one. */
@@ -668,7 +751,7 @@ export interface MapBuilder {
   carve(x0: number, y0: number, x1: number, y1: number): void;
   blob(cx: number, cy: number, r: number): void;
   clearBase(): void;
-  dep(x: number, y: number, r: number, amt: number, opts?: { per?: number; fades?: boolean }): void;
+  dep(x: number, y: number, r: number, amt: number, opts?: { per?: number; fades?: boolean; fill?: number }): void;
   /** A deposit under rubble, `units` per cell over it: nobody sees or reaches it until diggers clear every cell. */
   buried(x: number, y: number, r: number, amt: number, units: number): void;
   /** Fill a box with rubble, `units` per cell. */
@@ -808,6 +891,11 @@ export interface Level {
   growthOnly?: boolean;
   /** Forgers in the rival fleet (Lure): how they lay false trails. The player sets only `doubt`. */
   lure?: Lure;
+  /**
+   * A colony of mimics (Mimic): how its mimics lay the scent of the player's home. The mimic colony is the fleet
+   * whose roles are ['mimic']; the player sets `suspicion`, `mimics` and `nest`.
+   */
+  mimic?: Mimic;
   /** Camouflage (Hidden in Plain Sight): the ground has two shades, and your haulers dark or pale coats. */
   camo?: Camo;
   /**
@@ -946,6 +1034,25 @@ export interface Trace {
   lost: number[];
   /** Missions where the colony grows, the player's fleet's stocks and flows, sampled with `delivered`. Empty elsewhere. */
   growth: GrowthSample[];
+  /**
+   * Missions with mimics, for the record only (no agent reads it): ore duped haulers gave the mimics, haulers that took
+   * up the scent of home, haulers that doubted it and went home, and trails the mimics laid, so far; ore each deposit
+   * lost to the mimics (by deposit id); and the colonies sampled with `delivered`.
+   */
+  mimicry: { given: number; duped: number; doubted: number; trips: number; blind: number; byDeposit: Record<number, number> };
+  mimicSeries: MimicSample[];
+}
+
+/** One sample of a run with mimics (Trace.mimicSeries). Ore and haulers are running totals. */
+export interface MimicSample {
+  /** Living agents of the player's colony, and living mimics. */
+  host: number;
+  mimics: number;
+  /** Ore the player's colony took home, ore duped haulers gave the mimics, haulers duped, and haulers that doubted. */
+  home: number;
+  given: number;
+  duped: number;
+  doubted: number;
 }
 
 /** One sample of a growing colony's stocks and flows (Trace.growth). Births, deaths and ore added are running totals. */

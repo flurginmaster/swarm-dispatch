@@ -3,11 +3,11 @@ import { DIMENSIONS, LEVELS, levelSeed } from './levels';
 import { MAP_SIZES, TPS } from './grid';
 import { ROLES } from './roles';
 import {
-  DIG, KNOW, TRACE_EVERY, VARY, WORN, agentLabel, applyConfig, SHUFFLE, atDefaults, createSim, debrief, decayOf, coverBlown, hidden, huntedCoat, routeOpen, runToEnd, starsFor, player, step, withDefaults, settingsOf, fleetDefaults, played, rivalFleet, richPhases, radioCost, stats,
+  DIG, KNOW, TRACE_EVERY, VARY, WORN, agentLabel, applyConfig, mimicFleet, SHUFFLE, atDefaults, createSim, debrief, decayOf, coverBlown, hidden, huntedCoat, routeOpen, runToEnd, starsFor, player, step, withDefaults, settingsOf, fleetDefaults, played, rivalFleet, richPhases, radioCost, stats,
 } from './sim';
 import type { Config, Sim } from './types';
-import { catchesPerHauler, dryDeposits, fallResponses, lastOre, replay, replayMine, story, variantsFor } from './report';
-import { allHome, changedSettings, LESSONS, checkText, judge, lessonFor, runWith } from './lessons';
+import { catchesPerHauler, clock, dryDeposits, fallResponses, lastOre, mimicOutcome, oreRate, replay, replayMine, story, variantsFor } from './report';
+import { allHome, changedSettings, LESSONS, checkText, judge, lessonFor, lessonOf, runWith } from './lessons';
 
 const at = (id: string) => LEVELS.findIndex((l) => l.id === id);
 
@@ -823,15 +823,15 @@ describe('Stigmergy', () => {
     expect(on(kept) * 10).toBeLessThan(on(ignored));
   }, 60_000);
 
-  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Free Play, Sandbox, Two Fleets, Contested Ground, Boom and Bust, Evolution, Co-evolution and Lure are experiments', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Free Play, Sandbox, Two Fleets, Contested Ground, Boom and Bust, Evolution, Co-evolution, Lure, Hidden in Plain Sight and Mimic are experiments', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
       expect(s.hasRubble).toBe(level.id === 'all-hands');
       // Two Fleets has no quota until competition missions score by share (see docs/competing-fleets-plan.md).
       // All Hands has no quota: the ore home only stands for how quickly the crew turns to digging and back.
-      // Boom and Bust, Evolution and Co-evolution have no quota: the colony lives on what it brings home, and the run ends at the storm.
+      // Boom and Bust, Evolution, Co-evolution and Mimic have no quota: the colony lives on what it brings home, and the run ends at the storm.
       // Free Play and Sandbox have no quota: the run goes on until every unit of ore is home.
-      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution', 'co-evolution', 'lure', 'hidden-in-plain-sight'].includes(level.id)) expect(level.experiment).toBeUndefined();
+      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution', 'co-evolution', 'lure', 'hidden-in-plain-sight', 'mimic'].includes(level.id)) expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
@@ -1071,9 +1071,9 @@ describe('lessons', () => {
     const against = { ...here, verdict: 'against' as const };
     const text = checkText(found.lesson, found.side!, against, [here, against]).join(' ');
     expect(text).toMatch(/With your rules: the short way open \d+% of the last 4 minutes\. Same map, same dice, with no diggers:/);
-    expect(text).toContain('went the other way');
+    expect(text).toContain('the pair came out against the claim');
     expect(text).toContain(found.lesson.caveat!);
-    expect(text).toMatch(/With new dice, it held in 1 of 2/);
+    expect(text).toMatch(/With new dice, it came out as claimed in 1 of 2 and against it in 1/);
   });
 
   // Two Fleets makes no claim until its map is redesigned (docs/next-phases.md). Free Play and Sandbox claim a rule
@@ -1092,6 +1092,17 @@ describe('lessons', () => {
 describe('Common Picture', () => {
   const i = at('common-picture');
   const level = LEVELS[i];
+
+  it('with a board and radio both, the check states the claim it tests: radio adds nothing beside one picture', () => {
+    for (const board of ['base', 'live'] as const) {
+      const side = lessonOf('common-picture', withDefaults(level, { ...level.defaults, board, comm: 'radio' }))!.side!;
+      expect(side.patch).toEqual({ comm: 'silent' });
+      expect(side.mineBetter).toBe(false);
+      expect(side.claim).toMatch(/radio news between peers adds nothing/);
+    }
+    // From the defaults (no board) the comparison tests the mission's own claim.
+    expect(lessonOf('common-picture', withDefaults(level))!.side!.claim).toBeUndefined();
+  });
   const near = (s: Sim, x: number, y: number, r: number) => (x - player(s).base.x) ** 2 + (y - player(s).base.y) ** 2 <= r * r;
 
   it('agents reach the board only at base, or within the live link\'s reach', () => {
@@ -1813,5 +1824,157 @@ describe('Lure', () => {
     expect(labels).toContain('Haulers doubt trails for 20 s');
     expect(labels).toContain('No forgers: the rival all scouts and haulers');
     expect(labels.some((l) => /keep clear|alongside|passive|pushy|hostile/i.test(l))).toBe(false);
+  });
+});
+
+describe('Mimic', () => {
+  const i = at('mimic');
+  const level = LEVELS[i];
+  const sim = (patch: Partial<Config> = {}, seed = levelSeed(i), time = level.time) =>
+    createSim({ ...level, time }, withDefaults(level, { ...level.defaults, ...patch }), seed);
+  const run = (s: Sim, ticks: number) => {
+    for (let t = 0; t < ticks && !s.over; t++) step(s);
+    return s;
+  };
+  const host = (s: Sim) => s.agents.filter((a) => a.fleet === 0).length;
+  const mimics = (s: Sim) => s.agents.filter((a) => a.role === 'mimic').length;
+
+  it('has the scent of home and mimics only on Mimic, and only the mimic colony fields them', () => {
+    for (const l of LEVELS) {
+      const s = createSim(l, withDefaults(l), 1);
+      expect(!!s.fleets[0].homeScent, l.id).toBe(!!l.mimic);
+      for (const f of s.fleets.slice(1)) expect(f.homeScent, `${l.id} fleet ${f.id}`).toBeNull();
+      expect(s.agents.some((a) => a.role === 'mimic'), l.id).toBe(!!l.mimic);
+      for (const a of s.agents) if (a.role === 'mimic') expect(s.fleets[a.fleet].opponent).toBe(true);
+    }
+  });
+
+  it('mimics never carry ore; what duped haulers hand over at their nest is all the mimics ever get', () => {
+    const s = sim();
+    const v = mimicFleet(s)!;
+    for (let t = 0; t < 6 * 60 * TPS && !s.over; t++) {
+      step(s);
+      if (t % 10 === 0) for (const a of s.agents) if (a.role === 'mimic') expect(a.carry).toBe(0);
+    }
+    expect(s.trace.mimicry.given).toBeGreaterThan(0);
+    expect(v.delivered).toBe(s.trace.mimicry.given);
+    expect(Object.values(s.trace.mimicry.byDeposit).reduce((n, x) => n + x, 0)).toBeLessThanOrEqual(s.trace.mimicry.given);
+  });
+
+  it('suspicion is what makes a hauler doubt a trail home: none at 0, many at 1', () => {
+    const trusting = run(sim({ suspicion: 0 }), 5 * 60 * TPS);
+    const wary = run(sim({ suspicion: 1 }), 5 * 60 * TPS);
+    expect(trusting.trace.mimicry.doubted).toBe(0);
+    expect(wary.trace.mimicry.doubted).toBeGreaterThan(0);
+    // A wary colony keeps more of its ore. (Not always less for the mimics: a trusting colony shrinks, and fewer loaded
+    // haulers pass their trails.)
+    expect(player(wary).delivered).toBeGreaterThan(player(trusting).delivered);
+    for (const a of trusting.agents) expect(a.waryUntil).toBe(-1);
+  });
+
+  it('the run ends when your colony dies out, even with mimics alive', () => {
+    // On its own map, a colony that trusts every trail feeds the mimics until it collapses (docs/mimic.md).
+    const s = sim({ suspicion: 0 });
+    let hostGone = -1;
+    while (!s.over) {
+      step(s);
+      if (hostGone < 0 && host(s) === 0 && player(s).store < player(s).cfg.growth!.cost) hostGone = s.tick;
+    }
+    expect(s.over).toBe('done');
+    expect(hostGone).toBeGreaterThan(0);
+    expect(s.tick).toBe(hostGone);
+    expect(s.tick).toBeLessThan(s.limit);
+    expect(mimics(s)).toBeGreaterThan(0);
+    const lines = story(s);
+    expect(lines.some((l) => l.startsWith(`Your colony died out at ${clock(s.tick)}, so the run ended there`))).toBe(true);
+    expect(lines.some((l) => /Both colonies were gone/.test(l))).toBe(false);
+    // The headline says how it ended, in plain words.
+    expect(mimicOutcome(s)).toBe(`Your colony died out at ${clock(s.tick)}`);
+  });
+
+  it('the run ends once the mimics starve out with your colony alive, and the what-if measure is ore home a minute', () => {
+    // A map from the study where, at suspicion 0.05, the mimics starve out by 8:24 and the colony lives on (docs/mimic.md).
+    const s = sim({ suspicion: 0.05 }, 1000 + 15 * 7919);
+    while (!s.over) step(s);
+    const v = mimicFleet(s)!;
+    expect(s.over).toBe('done');
+    expect(s.tick).toBeLessThan(s.limit);
+    expect(mimics(s)).toBe(0);
+    expect(v.store).toBeLessThan(v.cfg.growth!.cost);
+    expect(host(s)).toBeGreaterThan(0);
+    expect(story(s).some((l) => l.startsWith(`The mimics starved out at ${clock(s.tick)} and your colony outlived them`))).toBe(true);
+    expect(mimicOutcome(s)).toBe(`The mimics starved out at ${clock(s.tick)}`);
+    // Cut short with the colony alive, the run counts over the time it lasted.
+    expect(oreRate(s)).toBeCloseTo(player(s).delivered / (s.tick / TPS / 60), 9);
+  });
+
+  it('a run started with no mimics is not cut short for want of them', () => {
+    const s = sim({ mimics: 0 });
+    while (!s.over) step(s);
+    expect(s.tick === s.limit || host(s) === 0).toBe(true);
+  });
+
+  it('a mimic that finds no ore lays the scent of home from as far out as it got, and ranges further next time', () => {
+    const s = sim({ suspicion: 0 });
+    for (const d of s.deposits) d.amt = 0;
+    const scent = s.fleets[0].homeScent!;
+    const M = level.mimic!;
+    // Its range stretches after each empty search, up to `far`, and goes back once it reaches ore (which grows back).
+    let widest = 0;
+    for (let t = 0; t < 2 * 60 * TPS; t++) {
+      step(s);
+      for (const a of s.agents) if (a.mimic) widest = Math.max(widest, a.mimic.extra);
+    }
+    expect(s.trace.mimicry.blind).toBeGreaterThan(0);
+    expect(scent.some((x) => x > 0)).toBe(true);
+    expect(widest).toBeGreaterThan(0);
+    expect(widest).toBeLessThanOrEqual(M.far - M.range);
+  });
+
+  it('with ore about, some trips are blind trails by choice, at the share Mimic.blind sets', () => {
+    const go = (blind: number) => {
+      const s = createSim({ ...level, time: 300, mimic: { ...level.mimic!, blind } }, withDefaults(level, { ...level.defaults }), levelSeed(i));
+      return run(s, 4 * 60 * TPS).trace.mimicry;
+    };
+    const none = go(0);
+    const all = go(1);
+    expect(all.blind).toBeGreaterThan(none.blind);
+    expect(all.trips).toBeGreaterThan(0);
+  });
+
+  it('with no mimics there is no mimic colony, no nest and nothing given', () => {
+    const s = run(sim({ mimics: 0 }, levelSeed(i), 300), 300 * TPS);
+    expect(mimics(s)).toBe(0);
+    expect(mimicFleet(s)!.store).toBe(0);
+    expect(s.trace.mimicry.given).toBe(0);
+    expect(player(s).delivered).toBeGreaterThan(0);
+  });
+
+  it('deposits start half full', () => {
+    const s = sim();
+    expect(s.deposits.length).toBeGreaterThan(0);
+    for (const d of s.deposits) {
+      expect(d.amt).toBe(Math.round(d.amt0 / 2));
+      expect(s.trace.deposits[d.id - 1].amt0).toBe(d.amt);
+    }
+  });
+
+  it('the nest site setting moves the mimics\' base, and the map keeps the cell open', () => {
+    level.mimic!.sites.forEach((site, nest) => {
+      const s = sim({ nest });
+      const v = mimicFleet(s)!;
+      expect([v.base.x, v.base.y], site.name).toEqual(site.at);
+      expect(s.rock[s.grid.idx(v.base.x, v.base.y)], site.name).toBe(0);
+    });
+    // Only the default site was studied.
+    expect(level.mimic!.sites.filter((x) => x.studied).map((x) => x.name)).toEqual([level.mimic!.sites[level.defaults.nest ?? 0].name]);
+  });
+
+  it('what-if rows are about suspicion and the mimics, not the colony\'s growth or a rival\'s stance', () => {
+    const labels = variantsFor(sim()).map((v) => v.label);
+    expect(labels).toContain('No suspicion: haulers trust every trail home');
+    expect(labels).toContain('Suspicion 0.05');
+    expect(labels).toContain('No mimics');
+    expect(labels.some((l) => /Most agents|Birth cost|keep clear|alongside|passive|pushy|hostile/i.test(l))).toBe(false);
   });
 });

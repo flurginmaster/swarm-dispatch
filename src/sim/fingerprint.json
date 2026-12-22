@@ -408,5 +408,11 @@
   "hidden-in-plain-sight/hostileAvoid@1623": "done:3421:115:d31a589b:ee610460:ee56885b:e3be6198",
   "hidden-in-plain-sight/hostileAvoid@1000": "done:4016:108:eed8d2f3:8195c96e:35d9cca0:2405f130",
   "hidden-in-plain-sight/beacons@1623": "done:3421:115:d31a589b:ee610460:ee56885b:e3be6198",
-  "hidden-in-plain-sight/beacons@1000": "done:4016:108:eed8d2f3:8195c96e:35d9cca0:2405f130"
+  "hidden-in-plain-sight/beacons@1000": "done:4016:108:eed8d2f3:8195c96e:35d9cca0:2405f130",
+  "mimic@1724": "done:15000:1178:df5aaeb8:a52c4b03:4d088be9:98eb5af5",
+  "mimic@1000": "done:15000:1178:99346fd8:9cb251f8:a9a1b4b9:a28c9adb",
+  "mimic@8919": "done:15000:967:55612ae0:1f8db4e3:c0f84a58:98b9ab89",
+  "mimic@16838": "done:15000:1157:ddc36a97:c8ffd6fa:63dd3f69:bb7de907",
+  "mimic/held@1724": "done:15000:1098:5413fb3b:bc032358:1170a303:f5e5ec24",
+  "mimic/held@1000": "done:15000:1160:84721446:99814d69:0326eb53:d421e665"
 }
