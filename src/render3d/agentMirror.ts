@@ -1,4 +1,4 @@
-import { DIRS, TPS, coverBlown, hidden, misled } from '../sim';
+import { DIRS, TPS, coverBlown, hidden, huntedCoat, misled } from '../sim';
 import type { Agent, AgentState, Role, Sim } from '../sim';
 import type { Speed } from '../game/frame';
 
@@ -6,6 +6,8 @@ export const MAX_DRAW_MS = 100;
 const TAU = Math.PI * 2;
 export const DEFAULT_HAULER_RADIUS = 0.34;
 const BLOCKED_THRESHOLD = 8;
+/** A guard's sighting this many ticks old still counts as this moment, as in 2D. */
+const SIGHT_TICKS = 2;
 
 /** Palette tokens required to color 3D Agents, payloads, and ground status rings. */
 export interface AgentPalette {
@@ -22,8 +24,6 @@ export interface AgentPalette {
   lead: string;
   fleetB: string;
   types: string[];
-  coatPale: string;
-  coatDark: string;
 }
 
 export interface AgentMirrorUpdateOptions {
@@ -63,6 +63,10 @@ export interface ProjectedAgent {
   hidden: boolean;
   /** Camouflage: true while a guard hunting this hauler's coat has it in sight. */
   coverBlown: boolean;
+  /** Camouflage: the coat a Rival guard holds a search image of, or null. */
+  huntedCoat: 0 | 1 | null;
+  /** Share of that search image's time left, 0..1. */
+  huntLeft: number;
   fleetRing: boolean;
   blockedRing: boolean;
   state: AgentState;
@@ -75,6 +79,12 @@ export interface AgentFrameSnapshot {
   /** Reusable pool of visible projected agents (valid indices: 0 .. count - 1). */
   agents: readonly ProjectedAgent[];
   count: number;
+  /**
+   * Camouflage: packed [guard x, z, hauler x, z, ...] from each Rival guard in view to each player hauler it saw this
+   * moment, between the poses drawn, so the lines glide with both ends.
+   */
+  sightLines: Float32Array;
+  sightLineCount: number;
   /** Ambient animation clock in seconds (rotates planted Beacon halos; freezes when paused). */
   ambientTime: number;
   /** Number of live agent entries currently stored in the Read-Only Mirror. */
@@ -146,6 +156,9 @@ export class AgentMirror3D {
   private ambientTime = 0;
   private entries = new Map<number, MirrorEntry>();
   private pool: ProjectedAgent[] = [];
+  private sightLines = new Float32Array(0);
+  /** Pool index of each Agent projected this frame, on camouflage missions. */
+  private slots = new Map<number, number>();
 
   reset(): void {
     this.sim = null;
@@ -153,6 +166,33 @@ export class AgentMirror3D {
     this.tickElapsedMs = 0;
     this.ambientTime = 0;
     this.entries.clear();
+  }
+
+  /** Rival guards' sight lines, once every Agent has its pose. Returns how many. */
+  private projectSightLines(s: Sim, count: number): number {
+    if (!s.level.camo) return 0;
+    this.slots.clear();
+    for (let i = 0; i < count; i++) this.slots.set(this.pool[i].id, i);
+    let o = 0;
+    for (let i = 0; i < count; i++) {
+      const guard = this.pool[i];
+      if (guard.role !== 'guard' || !guard.opponent) continue;
+      for (const [id, rep] of s.byId.get(guard.id)?.mind.intruders ?? []) {
+        if (rep.hop || s.tick - rep.t > SIGHT_TICKS || s.byId.get(id)?.fleet !== 0) continue;
+        const at = this.slots.get(id);
+        if (o + 4 > this.sightLines.length) {
+          const next = new Float32Array(Math.max(64, this.sightLines.length * 2));
+          next.set(this.sightLines);
+          this.sightLines = next;
+        }
+        this.sightLines[o++] = guard.wx;
+        this.sightLines[o++] = guard.wz;
+        // A hauler this view does not draw is marked where the guard reported it.
+        this.sightLines[o++] = at === undefined ? rep.x + 0.5 - s.grid.w / 2 : this.pool[at].wx;
+        this.sightLines[o++] = at === undefined ? rep.y + 0.5 - s.grid.h / 2 : this.pool[at].wz;
+      }
+    }
+    return o / 4;
   }
 
   private syncTick(s: Sim, resetAll: boolean, snapPrevToCurr: boolean): void {
@@ -281,6 +321,8 @@ export class AgentMirror3D {
           coat: null,
           hidden: false,
           coverBlown: false,
+          huntedCoat: null,
+          huntLeft: 0,
           fleetRing: false,
           blockedRing: false,
           state: 'seek',
@@ -310,6 +352,11 @@ export class AgentMirror3D {
       const blown = !opponent && a.coat !== null && coverBlown(s, a);
       slot.coverBlown = blown;
       slot.hidden = !opponent && a.coat !== null && !blown && hidden(s, a);
+      const hunted = opponent && s.level.camo && a.role === 'guard' ? huntedCoat(s, a) : null;
+      slot.huntedCoat = hunted;
+      slot.huntLeft = hunted !== null && a.image && s.level.camo
+        ? Math.min(1, (a.image.until - s.tick) / (s.level.camo.image * TPS))
+        : 0;
       slot.fleetRing = !opponent && a.fleet > 0;
       slot.blockedRing = !opponent && a.blocked >= BLOCKED_THRESHOLD;
       slot.state = a.state;
@@ -319,9 +366,12 @@ export class AgentMirror3D {
       count++;
     }
 
+    const sightLineCount = this.projectSightLines(s, count);
     return {
       agents: this.pool,
       count,
+      sightLines: this.sightLines,
+      sightLineCount,
       ambientTime: this.ambientTime,
       mirrorSize: this.entries.size,
     };

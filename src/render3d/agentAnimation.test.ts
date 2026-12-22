@@ -19,8 +19,6 @@ const PALETTE: AgentPalette = {
   lead: '#90be6d',
   fleetB: '#b5179e',
   types: ['#4895ef', '#4cc9f0', '#f4a261', '#f77f00'],
-  coatPale: '#ede0c8',
-  coatDark: '#3d3733',
 };
 
 function agentFrame(patch: Partial<ProjectedAgent> = {}, ambientTime = 0): AgentFrameSnapshot {
@@ -44,6 +42,8 @@ function agentFrame(patch: Partial<ProjectedAgent> = {}, ambientTime = 0): Agent
       coat: null,
       hidden: false,
       coverBlown: false,
+      huntedCoat: null,
+      huntLeft: 0,
       fleetRing: false,
       blockedRing: false,
       state: 'explore',
@@ -53,6 +53,8 @@ function agentFrame(patch: Partial<ProjectedAgent> = {}, ambientTime = 0): Agent
       ...patch,
     }],
     count: 1,
+    sightLines: new Float32Array(0),
+    sightLineCount: 0,
     ambientTime,
     mirrorSize: 1,
   };
@@ -261,7 +263,7 @@ describe('AgentAnimation3D', () => {
           agentFrame({ id: 10, role: 'beacon', state: 'planted', plantedBeacon: true }).agents[0],
           agentFrame({ id: 20, role: 'hauler', state: 'return', carryingOre: true }).agents[0],
         ],
-        count: 2,
+        count: 2, sightLines: new Float32Array(0), sightLineCount: 0,
         ambientTime: 0,
         mirrorSize: 2,
       },
@@ -278,7 +280,7 @@ describe('AgentAnimation3D', () => {
     const filteredPaused = animator.update(
       {
         agents: [agentFrame({ id: 20, role: 'hauler', state: 'return', carryingOre: true }).agents[0]],
-        count: 1,
+        count: 1, sightLines: new Float32Array(0), sightLineCount: 0,
         ambientTime: 0,
         mirrorSize: 1,
       },

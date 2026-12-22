@@ -20,8 +20,6 @@ const PALETTE: AgentPalette = {
   lead: '#90be6d',
   fleetB: '#b5179e',
   types: ['#4895ef', '#4cc9f0', '#f4a261', '#f77f00'],
-  coatPale: '#ede0c8',
-  coatDark: '#3d3733',
 };
 
 function simOf(id: string): Sim {
@@ -35,16 +33,18 @@ function projected(patch: Partial<ProjectedAgent> = {}): AgentFrameSnapshot {
     agents: [{
       id: 1, role: 'scout', fleet: 0, opponent: false, wx: 0, wz: 0, yaw: 0, radiusScale: 0.34, color: '#fff',
       rigColor: null, carryingOre: false, carryingRubble: false, plantedBeacon: false, forging: false, misled: false,
-      coat: null, hidden: false, coverBlown: false, fleetRing: false, blockedRing: false,
+      coat: null, hidden: false, coverBlown: false, huntedCoat: null, huntLeft: 0, fleetRing: false, blockedRing: false,
       state: 'explore', blocked: 0, hurt: 0, worker: false, ...patch,
     }],
     count: 1,
+    sightLines: new Float32Array(0),
+    sightLineCount: 0,
     ambientTime: 0,
     mirrorSize: 1,
   };
 }
 
-const NOBODY: AgentFrameSnapshot = { agents: [], count: 0, ambientTime: 0, mirrorSize: 0 };
+const NOBODY: AgentFrameSnapshot = { agents: [], count: 0, sightLines: new Float32Array(0), sightLineCount: 0, ambientTime: 0, mirrorSize: 0 };
 const FRAME = { dtMs: 16, speed: 1 as Speed, running: true, viewFleet: null };
 
 describe('ParticleRing', () => {

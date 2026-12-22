@@ -3,9 +3,11 @@ import {
   Color,
   ConeGeometry,
   CylinderGeometry,
+  ExtrudeGeometry,
   Float32BufferAttribute,
   MeshStandardMaterial,
   OctahedronGeometry,
+  Shape,
 } from 'three';
 import type { BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -246,4 +248,93 @@ export function createMechMaterial(glowLuminance: { value: number }): MeshStanda
   };
   material.customProgramCacheKey = () => 'diorama-mech-v2';
   return material;
+}
+
+function tacticalScout(): ExtrudeGeometry {
+  const shape = new Shape();
+  shape.moveTo(0.48, 0);
+  shape.lineTo(-0.36, 0.34);
+  shape.lineTo(-0.36, -0.34);
+  shape.closePath();
+  const geo = new ExtrudeGeometry(shape, { depth: 0.34, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, 0.04, 0);
+  return geo;
+}
+
+function tacticalGuard(): ExtrudeGeometry {
+  const shape = new Shape();
+  shape.moveTo(-0.34, 0.34);
+  shape.lineTo(0.34, 0.34);
+  shape.lineTo(0.34, -0.05);
+  shape.lineTo(0, -0.44);
+  shape.lineTo(-0.34, -0.05);
+  shape.closePath();
+  const geo = new ExtrudeGeometry(shape, {
+    depth: 0.32,
+    bevelEnabled: true,
+    bevelThickness: 0.06,
+    bevelSize: 0.04,
+    bevelSegments: 1,
+  });
+  geo.rotateX(-Math.PI / 2);
+  // Orient the shield tip along +X so yaw = 0 matches headingToYaw and the Scout.
+  geo.rotateY(Math.PI / 2);
+  geo.translate(0, 0.08, 0);
+  return geo;
+}
+
+/** Tactical 3D Forger hook silhouette (red outer hook, oriented forward along +X). */
+function tacticalForger(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  const shank = new BoxGeometry(0.56, 0.32, 0.16);
+  shank.translate(0.06, 0.2, 0.16);
+  parts.push(shank);
+  const bend = new BoxGeometry(0.18, 0.32, 0.44);
+  bend.translate(-0.18, 0.2, -0.02);
+  parts.push(bend);
+  const hookReturn = new BoxGeometry(0.34, 0.32, 0.16);
+  hookReturn.translate(-0.04, 0.2, -0.2);
+  parts.push(hookReturn);
+  const barb = new BoxGeometry(0.18, 0.32, 0.14);
+  barb.rotateY(0.65);
+  barb.translate(0.14, 0.2, -0.14);
+  parts.push(barb);
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  if (!merged) throw new Error('Could not build Tactical Forger geometry.');
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/** Tactical 3D Forger inner spine, tinted with the victim fleet's trail color. */
+export function createTacticalForgerCore(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  const shank = new BoxGeometry(0.46, 0.1, 0.07);
+  shank.translate(0.06, 0.37, 0.16);
+  parts.push(shank);
+  const bend = new BoxGeometry(0.08, 0.1, 0.36);
+  bend.translate(-0.18, 0.37, -0.02);
+  parts.push(bend);
+  const hookReturn = new BoxGeometry(0.26, 0.1, 0.07);
+  hookReturn.translate(-0.04, 0.37, -0.2);
+  parts.push(hookReturn);
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  if (!merged) throw new Error('Could not build Tactical Forger core geometry.');
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+export type TacticalGeometryLibrary = Record<Role, BufferGeometry>;
+
+/** Tactical 3D's shape for each role: 2D's silhouettes, raised. A hauler's is a unit cylinder, scaled to its radius. */
+export function createTacticalGeometries(): TacticalGeometryLibrary {
+  const hauler = new CylinderGeometry(1, 1, 0.42, 12);
+  hauler.translate(0, 0.21, 0);
+  const digger = new BoxGeometry(0.62, 0.44, 0.62);
+  digger.translate(0, 0.22, 0);
+  const beacon = new OctahedronGeometry(0.38, 0);
+  beacon.translate(0, 0.4, 0);
+  return { scout: tacticalScout(), hauler, digger, beacon, guard: tacticalGuard(), forger: tacticalForger() };
 }
