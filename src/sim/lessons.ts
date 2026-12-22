@@ -6,25 +6,29 @@ import { RACE, guardRace } from './cycles';
 /**
  * What each mission teaches, and how to check a run against it.
  *
- * A lesson is a claim that one set of rules beats another on one measure. The check compares the
- * player's opening rules with the other side of the claim on the same map and dice, so any
+ * A lesson is a claim that one set of rules moves one measure a stated way against another. The check
+ * compares the player's opening rules with the other side of the claim on the same map and dice, so any
  * difference comes from that rule, and then repeats the pair with new dice. A single run is mostly
- * the luck of the seed, so the check can come out three ways: it shows the lesson, it went the other
- * way, or the two were too close to call.
+ * the luck of the seed, so the check can come out three ways: as the claim says, against it, or too
+ * close to call.
  *
- * A lesson about how the colony behaves, not which rules do better, is checked on the run itself instead
- * (`observe`): it shows the behaviour, it did not, or the run could not tell. New dice say how often it holds.
+ * A lesson about how the colony behaves, not how one set of rules compares with another, is checked on the
+ * run itself instead (`observe`): the behaviour was seen, it was not, or the run could not tell. New dice say
+ * how often it holds.
+ *
+ * The wording is kept neutral: a verdict says whether a run matched the claim, never whether the run went
+ * well. A collapse can be exactly what a claim predicts.
  */
 
 export interface Measure {
   /** What is measured, as a noun phrase: "time spent waiting". */
   name: string;
   of: (s: Sim) => number;
-  /** True if a bigger number is better. */
+  /** True if the claims built on this measure name the bigger number as their side (more ore, a larger share). */
   higher: boolean;
   /** The smallest difference that counts; anything closer is "about even". */
   tol: number;
-  /** A run on this measure, for a sentence: "31% of agent time", "won at 2:14". */
+  /** A run on this measure, for a sentence: "31% of agent time", "quota met at 2:14". */
   show: (s: Sim) => string;
 }
 
@@ -32,8 +36,10 @@ export interface Side {
   /** The other side of the claim, as a short label: "one relay hop". */
   label: string;
   patch: Partial<Settings>;
-  /** True if the lesson says the player's rules should do better than this side. */
+  /** True if the claim puts the player's rules on its side, ahead of this one on the measure. */
   mineBetter: boolean;
+  /** The claim this comparison tests, where it is not the lesson's own: shown in its place on the report. */
+  claim?: string;
 }
 
 export interface Lesson {
@@ -92,6 +98,9 @@ const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth' | 'evolve' | 
   trailPick: 'which branch haulers take at a fork',
   dark: 'the share of dark coats',
   forgers: 'the number of forgers',
+  suspicion: 'hauler suspicion of trails home',
+  mimics: 'the number of starting mimics',
+  nest: 'where the mimics nest',
 };
 const ROLE_NAMES: Record<Role, string> = {
   scout: 'the number of scouts',
@@ -100,6 +109,7 @@ const ROLE_NAMES: Record<Role, string> = {
   digger: 'the number of diggers',
   guard: 'the number of guards',
   forger: 'the number of forgers',
+  mimic: 'the number of mimics',
 };
 const GROWTH_NAMES: Record<keyof Growth, string> = {
   cost: 'birth cost',
@@ -144,7 +154,7 @@ function newsDelay(s: Sim, pick: (d: Sim['trace']['deposits'][number]) => boolea
   return ds.reduce((n, d) => n + ((d.known >= 0 ? d.known : s.tick) - d[from]), 0) / ds.length;
 }
 
-/** A single number for how a quota run went: wins score above 1, sooner higher; losses score ore over quota. */
+/** A single number for how far a quota run got: quota met scores above 1, sooner higher; otherwise ore over quota. */
 const progress = (s: Sim) => (s.over === 'win' ? 1 + (s.limit - s.tick) / s.limit : player(s).delivered / s.quota);
 const clock = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
 /** The player's share of all the ore every fleet brought home. */
@@ -168,11 +178,11 @@ const ORE: Measure = {
   show: (s) => `${player(s).delivered} ore home`,
 };
 const RESULT: Measure = {
-  name: 'how the run ended',
+  name: 'how soon the quota was met, or how near the fleet got before the storm',
   of: progress,
   higher: true,
   tol: 0.05,
-  show: (s) => (s.over === 'win' ? `won at ${clock(s.tick)}` : `lost with ${player(s).delivered} of ${s.quota} ore`),
+  show: (s) => (s.over === 'win' ? `quota met at ${clock(s.tick)}` : `${player(s).delivered} of ${s.quota} ore when the storm came`),
 };
 /** Whether an open-ended run (Free Play, Sandbox) ended with every unit of ore home, before the storm. */
 export const allHome = (s: Sim) => s.over === 'done' && s.tick < s.limit;
@@ -185,6 +195,13 @@ const ALL_HOME: Measure = {
   tol: 10 * TPS,
   show: (s) => (allHome(s) ? `all the ore home at ${clock(s.tick)}` : `${player(s).delivered} ore home when the storm came`),
 };
+/** How long both of Mimic's colonies lived, in words: the run ends when either dies out. */
+const bothLived = (s: Sim) =>
+  s.tick >= s.limit
+    ? `both lived the full ${Math.round(s.limit / TPS / 60)} minutes`
+    : !s.agents.some((a) => a.fleet === 0 && a.role !== 'beacon')
+      ? `your colony died out at ${clock(s.tick)}`
+      : `the mimics starved out at ${clock(s.tick)}`;
 const at = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
 
 /**
@@ -325,15 +342,15 @@ export function observeText(lesson: Lesson, here: Observed, more: Observed[]): s
   const out = [
     ...here.text,
     here.verdict === 'shown'
-      ? 'This run shows the lesson.'
+      ? 'This run shows what the claim describes.'
       : here.verdict === 'against'
         ? `This run did not show it. ${lesson.caveat ?? 'One run is partly luck.'}`
         : 'This run could not show all of it.',
   ];
   if (more.length) {
     const n = (v: Verdict) => more.filter((r) => r.verdict === v).length;
-    const parts = [`it showed in ${n('shown')} of ${more.length}`];
-    if (n('against')) parts.push(`did not in ${n('against')}`);
+    const parts = [`it was seen in ${n('shown')} of ${more.length}`];
+    if (n('against')) parts.push(`not seen in ${n('against')}`);
     if (n('even')) parts.push(`could not tell in ${n('even')}`);
     out.push(`With new dice, ${parts.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`);
   }
@@ -344,8 +361,8 @@ export const LESSONS: Record<string, Lesson> = {
   'first-light': {
     concept: 'Division of labor',
     idea:
-      'Scouts see far and carry nothing; haulers carry ore but see little. A fleet that splits the work, and gives scouts a way to pass on what they find, beats a fleet where every agent does everything itself.',
-    claim: 'Scouts that can tell haulers what they found beat a fleet of haulers alone.',
+      'Scouts see far and carry nothing; haulers carry ore but see little. A fleet that splits the work, and gives scouts a way to pass on what they find, gets its ore home sooner than a fleet where every agent does everything itself.',
+    claim: 'Scouts that can tell haulers what they found get a fleet to its quota sooner than haulers alone.',
     other: (c) =>
       (c.crew.scout ?? 0) > 0 && c.comm !== 'silent'
         ? { label: 'haulers only, no news', patch: { comm: 'silent', crew: { ...c.crew, scout: 0 } }, mineBetter: true }
@@ -369,7 +386,7 @@ export const LESSONS: Record<string, Lesson> = {
     concept: 'Coordination and deadlock',
     idea:
       'At a narrow gap someone has to give way. Stubborn agents can deadlock; Shuffle yields locally but cannot guarantee the traffic clears. Priority gives loaded haulers precedence and is the most reliable way through.',
-    claim: 'Priority clears the gap more reliably than Shuffle.',
+    claim: 'Under Priority, agents spend less time waiting on each other than under Shuffle.',
     other: (c) =>
       c.policy === 2
         ? { label: 'Shuffle right of way', patch: { policy: 1 }, mineBetter: true }
@@ -380,7 +397,7 @@ export const LESSONS: Record<string, Lesson> = {
     concept: 'Adapting to change',
     idea:
       'The nearby deposits run out and new ones surface far away. A fleet can only adapt as fast as news of the change reaches it, so how news travels decides whether it switches in time.',
-    claim: 'Radio, which tells every hauler in range at once, gets the fleet onto the new deposits and does better than trails.',
+    claim: 'Radio, which tells every hauler in range at once, gets the fleet onto the new deposits, and to its quota, sooner than trails.',
     other: (c) =>
       c.comm === 'radio'
         ? { label: 'trails instead of radio', patch: { comm: 'trails', crew: { ...c.crew, scout: 3 } }, mineBetter: true }
@@ -392,7 +409,7 @@ export const LESSONS: Record<string, Lesson> = {
     concept: 'Networks and relays',
     idea:
       "A radio carries only as far as its sender's power, so news of a find deep in the canyon gets home only if something passes it on. Haulers' short radios reach only those nearby, and scouts' stronger ones reach farther. A beacon stands still with the strongest radio of all and passes on everything it hears, so a scout that comes within its own range of one has its news carried far in a single step.",
-    claim: 'With beacons to relay it, news of the far finds reaches the fleet, and it does better than without.',
+    claim: 'With beacons to relay it, news of the far finds reaches the fleet, and it gets to its quota sooner than without.',
     other: (c) =>
       c.comm !== 'radio'
         ? { label: 'radio with four beacons', patch: { comm: 'radio', crew: { ...c.crew, beacon: 4 } }, mineBetter: false }
@@ -426,7 +443,7 @@ export const LESSONS: Record<string, Lesson> = {
     concept: 'Emergence',
     idea:
       'No agent has a plan or sees the whole map. What the fleet does, where it searches, which deposits it works, where traffic builds, comes from simple rules each agent follows on its own. That is emergence. A rule that only suits one map is luck; the test is whether it works on any map.',
-    claim: 'Sharing finds works on any map: a fleet that shares what it finds does better than haulers who each search alone.',
+    claim: 'On any map, a fleet that shares what it finds brings all the ore home sooner than haulers who each search alone.',
     other: (c) =>
       c.comm === 'silent'
         ? { label: 'trails and two scouts', patch: { comm: 'trails', crew: { ...c.crew, scout: 2 } }, mineBetter: false }
@@ -445,7 +462,7 @@ export const LESSONS: Record<string, Lesson> = {
         : { label: 'a colony that may grow to 150', patch: { growth: { ...c.growth!, cap: 150 } }, mineBetter: true },
     measure: { ...ORE, tol: 30 },
     caveat:
-      'How big a colony the ore can feed depends on how fast it grows back and on what each agent costs to build and to feed, so with other settings 40 can be too many or too few. A limit a little above what the ore can feed does worse than none: the colony holds there, keeping the deposits thin, and never has the windfall of a boom.',
+      'How big a colony the ore can feed depends on how fast it grows back and on what each agent costs to build and to feed, so with other settings 40 can be too many or too few. A limit a little above what the ore can feed brings home less than none: the colony holds there, keeping the deposits thin, and never has the windfall of a boom.',
   },
   evolution: {
     concept: 'Natural selection',
@@ -477,7 +494,7 @@ export const LESSONS: Record<string, Lesson> = {
         : { label: 'a rival with 3 forgers', patch: { forgers: 3 }, mineBetter: true },
     measure: SHARE,
     caveat:
-      'Haulers that doubt trails for 20 s after one led them to nothing win back what the forgers took. Which branch they take at a fork matters little: a forged trail is louder than any real one, so it draws haulers either way. And a rival that makes too many of its agents forgers has too few haulers left to take the ore your haulers miss: past about 6 of 16 its share falls.',
+      'Haulers that doubt trails for 20 s after one led them to nothing take back what the forgers took. Which branch they take at a fork matters little: a forged trail is louder than any real one, so it draws haulers either way. And a rival that makes too many of its agents forgers has too few haulers left to take the ore your haulers miss: past about 6 of 16 its share falls.',
   },
   'hidden-in-plain-sight': {
     concept: 'Camouflage',
@@ -489,7 +506,27 @@ export const LESSONS: Record<string, Lesson> = {
         ? { label: 'all dark coats', patch: { dark: 1 }, mineBetter: true }
         : { label: 'half dark, half pale', patch: { dark: 0.5 }, mineBetter: false },
     measure: SHARE,
-    caveat: 'Which mix is best depends on where the deposits and the guards are: a field mostly of one shade favours that coat.',
+    caveat: 'Which mix takes the most depends on where the deposits and the guards are: a field mostly of one shade favours that coat.',
+  },
+  mimic: {
+    concept: 'Parasitism',
+    idea:
+      'The mimics never mine. They lay the scent of your home back to their own nest, and your loaded haulers, which cannot tell it from the smell of home, carry ore to them. They live only on that ore, so they need your colony alive. A colony that trusts every trail is drained until it starves, within minutes, and leaves the mimics nothing. A colony that doubts a trail now and then, when it disagrees with its own map of the way home, keeps enough of its ore to grow, and the two colonies settle into living side by side: the host gives up a share of its ore, and the mimics live on it. The mimics even get more from such a colony than from one that trusts them completely, because it lives to send loaded haulers past their trails. As the biology of parasites says, a parasite that takes too much loses the host it lives on.',
+    // studies/mimic.study.ts and docs/mimic.md: how long both colonies lived at suspicion 0.2 and at 0.
+    claim: 'When your haulers doubt a trail home now and then (suspicion 0.2), your colony and the mimics live side by side for the whole run; when they trust every trail, your colony dies out within minutes.',
+    other: (c) =>
+      (c.suspicion ?? 0) > 0
+        ? { label: 'haulers that trust every trail', patch: { suspicion: 0 }, mineBetter: true }
+        : { label: 'haulers with suspicion 0.2', patch: { suspicion: 0.2 }, mineBetter: false },
+    measure: {
+      name: 'how long both colonies lived (the run ends when either dies out)',
+      of: (s) => s.tick,
+      higher: true,
+      tol: 30 * TPS,
+      show: (s) => `${bothLived(s)} (${s.trace.mimicry.given} ore to the mimics, ${player(s).delivered} home)`,
+    },
+    caveat:
+      'Where the mimics nest matters: from a nest away from your roads they catch too few haulers, and can starve out beside a colony that doubts only a little. A colony that barely doubts (0.05) is on a knife edge, and either colony can crash.',
   },
   'two-fleets': {
     concept: 'Competing approaches',
@@ -523,14 +560,22 @@ export const LESSONS: Record<string, Lesson> = {
     concept: 'Shared situational awareness',
     idea:
       'A board at base holds one picture for the whole fleet: what anyone has seen, everyone can read. Radio passes news only between agents near each other, so each agent knows a different part of the map. One picture, even one read only at base, gets the fleet onto new ore sooner. It is only as fresh as its last upload, though, and it has no counterpart in a natural swarm.',
-    claim: 'One picture for the whole fleet, even one read only at base, does better than radio news passed between peers.',
-    // With a board and radio both, the question is whether radio still adds anything once everyone shares one
-    // picture: the claim says it should not, so the same board with no radio, and its slots back, should do as well.
+    claim: 'One picture for the whole fleet, even one read only at base, gets the fleet to its quota sooner than radio news passed between peers.',
+    // With a board and radio both, the question is whether peer radio still adds anything once everyone shares one
+    // picture. It does not, and it costs slots: the same board with no radio, its slots back as haulers, gets to the
+    // quota sooner (on 40 maps and the own seed: 37 as claimed and 4 too close with a board read at base, 41 of 41
+    // with a live link). Board and radio against radio alone is no test of the claim: the board's cost and radio's
+    // together leave too few haulers (a live link and radio came out against it on 33 of 41). docs/lessons.md.
     other: (c) =>
       c.board === 'none'
         ? { label: 'a board read at base, and no radio', patch: { board: 'base', comm: 'silent' }, mineBetter: false }
         : c.comm === 'radio'
-          ? { label: 'the same board, and no radio', patch: { comm: 'silent' }, mineBetter: false }
+          ? {
+              label: 'the same board, and no radio',
+              patch: { comm: 'silent' },
+              mineBetter: false,
+              claim: 'Once the fleet shares one picture, radio news between peers adds nothing: the same board with no radio, its fleet slots back as haulers, gets the fleet to its quota sooner.',
+            }
           : { label: 'no board, radio between peers', patch: { board: 'none', comm: 'radio' }, mineBetter: true },
     measure: RESULT,
     caveat: 'Radio reaches haulers out in the field at once, and the board only when they come home. When new ore surfaces close to where haulers already are, radio can get there first. With a board and radio both, the radio costs slots that could have been haulers, and adds little that the board does not already carry.',
@@ -588,10 +633,10 @@ export const scoreOf = (lesson: Lesson, run: Sim): Score => ({ value: lesson.mea
 /** As judge, from each side's score rather than its run. */
 export function judgeScores(lesson: Lesson, side: Side, mine: Score, other: Score): PairResult {
   const m = lesson.measure!;
-  const better = (m.higher ? mine.value - other.value : other.value - mine.value) * (side.mineBetter ? 1 : -1);
+  const ahead = (m.higher ? mine.value - other.value : other.value - mine.value) * (side.mineBetter ? 1 : -1);
   return {
     mine: mine.value, other: other.value, mineText: mine.text, otherText: other.text,
-    verdict: better > m.tol ? 'shown' : better < -m.tol ? 'against' : 'even',
+    verdict: ahead > m.tol ? 'shown' : ahead < -m.tol ? 'against' : 'even',
   };
 }
 
@@ -600,15 +645,15 @@ export function checkText(lesson: Lesson, side: Side, here: PairResult, more: Pa
   const out = [
     `With your rules: ${here.mineText}. Same map, same dice, with ${side.label}: ${here.otherText}.`,
     here.verdict === 'shown'
-      ? 'This run shows the lesson.'
+      ? 'On this map and these dice the pair came out as the claim says.'
       : here.verdict === 'against'
-        ? `This run went the other way. ${lesson.caveat ?? 'One run is partly luck.'}`
-        : 'On this map and these dice the two came out about even, so this run neither shows the lesson nor goes against it.',
+        ? `On this map and these dice the pair came out against the claim. ${lesson.caveat ?? 'One run is partly luck.'}`
+        : 'On this map and these dice the two came out about even, too close to call either way.',
   ];
   if (more.length) {
     const n = (v: Verdict) => more.filter((r) => r.verdict === v).length;
-    const parts = [`it held in ${n('shown')} of ${more.length}`];
-    if (n('against')) parts.push(`went the other way in ${n('against')}`);
+    const parts = [`it came out as claimed in ${n('shown')} of ${more.length}`];
+    if (n('against')) parts.push(`against it in ${n('against')}`);
     if (n('even')) parts.push(`was about even in ${n('even')}`);
     out.push(`With new dice, ${parts.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`);
   }

@@ -574,6 +574,72 @@ function TrailPickCtl({ sim, fleet = 0, configure }: ConfigProps) {
 }
 
 /**
+ * Mimic: how suspicious your haulers are of a trail home that disagrees with their own map; and, settings of the world,
+ * how many mimics the mimic colony starts with and where it nests. Those two shape the map, so they are set before
+ * the run and fixed once it starts. Nothing tells a hauler the trail is false: it has only its own map to go by.
+ */
+export function MimicPanel({ sim, configure }: ConfigProps) {
+  const c = sim.fleets[0].cfg;
+  const spec = sim.level.mimic!;
+  const suspicion = c.suspicion ?? 0;
+  const mimics = c.mimics ?? 0;
+  const nest = c.nest ?? 0;
+  const started = sim.tick > 0;
+  const site = spec.sites[nest] ?? spec.sites[0];
+  const count = (pred: (a: Agent) => boolean) => sim.agents.filter(pred).length;
+  return (
+    <section className="panel">
+      <h3>
+        <em>M</em>Suspicion and the mimics
+      </h3>
+      <div className="note">
+        Your colony: {count((a) => !a.fleet && a.role !== 'beacon')} agents. The mimics: {count((a) => a.role === 'mimic')}. A mimic carries no ore,
+        and lays the scent of your home back to its own nest.
+      </div>
+      <div className="ctl">
+        <div className="row">
+          <label htmlFor="mimic-suspicion">Suspicion</label>
+          <b>{suspicion ? suspicion.toFixed(2) : 'none'}</b>
+        </div>
+        <input type="range" id="mimic-suspicion" min={0} max={1} step={0.05} value={suspicion} onChange={(e) => configure({ suspicion: Number(e.target.value) })} />
+        <div className="note">
+          {suspicion
+            ? `At each step a trail takes it that brings it no nearer home by its own map, a loaded hauler doubts the trail ${Math.round(suspicion * 100)} times in 100. Then it goes home on its own and ignores the scent of home for ${spec.wary} s.`
+            : 'A loaded hauler follows the scent of home wherever it leads, even where its own map says home is the other way.'}{' '}
+          It cannot tell the mimics' scent from the smell of its own home.
+        </div>
+      </div>
+      <div className={`ctl${started ? ' fixed' : ''}`} aria-disabled={started || undefined}>
+        <div className="row">
+          <label htmlFor="mimic-count">Starting mimics</label>
+          <b>{mimics || 'none'}</b>
+        </div>
+        <input type="range" id="mimic-count" min={0} max={12} step={1} value={mimics} disabled={started} onChange={(e) => configure({ mimics: Number(e.target.value) })} />
+        <div className="note">
+          A setting of the world, set before the run. {mimics ? 'After the start, mimics are born only from ore your haulers give them.' : 'With none, there is no mimic colony: what your colony brings home alone is the baseline.'}
+        </div>
+      </div>
+      <div className={`ctl${started ? ' fixed' : ''}`} aria-disabled={started || undefined}>
+        <div className="row">
+          <span>Mimic nest</span>
+          <b>{site.name}</b>
+        </div>
+        <Segmented<number>
+          label="Mimic nest" value={nest} disabled={started}
+          options={spec.sites.map((s, i) => ({ value: i, label: s.name }))}
+          onChange={(v) => configure({ nest: v })}
+        />
+        <div className="note">
+          {site.studied
+            ? 'Where the mission was studied: haulers from the deposits past the nest bring ore home along the mimics\' trails.'
+            : 'The results of a run with the nest here were not checked when the mission was made: the lesson and its claim were studied with the nest by your roads.'}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
  * Lure: how long a hauler doubts trails after one led it to nothing, and how many of the rival's agents are forgers (a
  * setting of the world). Nothing tells a hauler a trail was forged: it only knows that a trail ended in nothing.
  */

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { GENE, ROLES, TPS, TRACE_EVERY, clock, dryDeposits, faultFlows, fleetLetter } from '../sim';
-import type { Activity, Fleet, GrowthSample, Role, Sim } from '../sim';
+import type { Activity, Fleet, GrowthSample, MimicSample, Role, Sim } from '../sim';
 import { pct } from '../game/format';
 
 // Charts of how the run moved over time, rather than what it added up to. They share the ore chart's
@@ -1071,6 +1071,151 @@ export function LureChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
         ) : (
           <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Time lost counts each hauler from when it steps onto a false trail until it next has ore in mind, so it includes the time astray after the dead end. Hover to read it.</span>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- mimics (Mimic)
+
+const NONE: MimicSample = { host: 0, mimics: 0, home: 0, given: 0, duped: 0, doubted: 0 };
+const mimicAt = (ser: MimicSample[], k: number) => ser[k] ?? NONE;
+/** How much a running count rose over the last minute, per minute (over less, at the start). */
+function perMinute(ser: MimicSample[], k: number, key: 'home' | 'given' | 'duped' | 'doubted') {
+  const j = Math.max(0, k - 60 * PER_S);
+  const span = (k - j) / PER_S / 60;
+  return span > 0 ? (mimicAt(ser, k)[key] - mimicAt(ser, j)[key]) / span : 0;
+}
+
+/** Each colony's agents, on one scale: do the mimics stay outnumbered, and does either colony crash? */
+export function MimicPop({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const ser = sim.trace.mimicSeries;
+  const n = ser.length;
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const ks = samples(n, compact);
+  const top = niceTop(Math.max(10, ...ks.map((k) => Math.max(mimicAt(ser, k).host, mimicAt(ser, k).mimics))));
+  const H = compact ? 110 : 140;
+  const y = (v: number) => H - PAD.b - (v / top) * (H - PAD.t - PAD.b);
+  const line = (key: 'host' | 'mimics') => ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(mimicAt(ser, k)[key]).toFixed(1)}`).join(' ');
+  const last = mimicAt(ser, n - 1);
+  const read = (k: number) => `your colony ${mimicAt(ser, k).host} · mimics ${mimicAt(ser, k).mimics}`;
+  const labels = [{ t: 'your colony', py: y(last.host) + 4 }, { t: 'mimics', py: y(last.mimics) + 4 }].sort((a, b) => a.py - b.py);
+  if (labels[1].py - labels[0].py < 11) labels[1].py = labels[0].py + 11;
+  const end = x(tickOf(sim, n - 1));
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Each colony's agents over the run: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, top]} y={y} />
+        <polyline className="rival-series" points={line('mimics')} />
+        <polyline className="series" points={line('host')} />
+        {/* Named at the lines' ends while there is room past them; once the run fills the axis, the legend names them. */}
+        {end + 70 <= CW && labels.map((l) => <text key={l.t} className="axis end-label" x={end + 4} y={l.py}>{l.t}</text>)}
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        <li><i className="s1" /> your colony's agents</li>
+        <li><i className="rival-key" /> mimics</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? <><b>{clock(ht)}</b><span> · {read(hover)}</span></> : <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Agents alive in each colony, on one scale. Hover to read it.</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Your haulers' loads each minute, stacked: those that came home, and those given to the mimics. */
+export function MimicLoads({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const ser = sim.trace.mimicSeries;
+  const n = ser.length;
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const ks = samples(n, compact);
+  const home = (k: number) => perMinute(ser, k, 'home');
+  const given = (k: number) => perMinute(ser, k, 'given');
+  const top = niceTop(Math.max(10, ...ks.map((k) => home(k) + given(k))));
+  const H = compact ? 110 : 140;
+  const y = (v: number) => H - PAD.b - (v / top) * (H - PAD.t - PAD.b);
+  const px = (k: number) => x(tickOf(sim, k)).toFixed(1);
+  const lower = ks.map((k) => `${px(k)},${y(home(k)).toFixed(1)}`);
+  const upper = ks.map((k) => `${px(k)},${y(home(k) + given(k)).toFixed(1)}`);
+  const base = `${px(ks[ks.length - 1])},${y(0).toFixed(1)} ${px(0)},${y(0).toFixed(1)}`;
+  const read = (k: number) => {
+    const h = home(k);
+    const g = given(k);
+    return `${h.toFixed(0)} ore a minute home · ${g.toFixed(0)} to the mimics${h + g > 0 ? ` (${pct(g / (h + g))})` : ''}`;
+  };
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Your loads each minute: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <defs>
+          <pattern id={`mimic-loads-${compact ? 'c' : 'f'}`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+            <rect width="6" height="6" className="lure-fill" />
+            <line x1="0" y1="0" x2="0" y2="6" className="lure-stripe" />
+          </pattern>
+        </defs>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, top]} y={y} />
+        <polygon className="mimic-home" points={`${lower.join(' ')} ${base}`} />
+        <polygon fill={`url(#mimic-loads-${compact ? 'c' : 'f'})`} points={`${upper.join(' ')} ${[...lower].reverse().join(' ')}`} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        <li><i className="mimic-home-key" /> ore your haulers brought home</li>
+        <li><i className="mimic-given-key" /> ore they gave the mimics</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? <><b>{clock(ht)}</b><span> · {read(hover)}</span></> : <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Over the last minute, per minute. Hover to read it.</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Each minute, mirrored: loaded haulers that took up the scent of home (up), and haulers that doubted it (down). */
+export function MimicTrust({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const ser = sim.trace.mimicSeries;
+  const n = ser.length;
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const ks = samples(n, compact);
+  const up = (k: number) => perMinute(ser, k, 'duped');
+  const down = (k: number) => perMinute(ser, k, 'doubted');
+  const top = niceTop(Math.max(5, ...ks.map((k) => Math.max(up(k), down(k)))));
+  const H = compact ? 130 : 160;
+  const mid = (PAD.t + H - PAD.b) / 2;
+  const y = (v: number) => mid - (v / top) * (mid - PAD.t);
+  const px = (k: number) => x(tickOf(sim, k)).toFixed(1);
+  const area = (f: (k: number) => number, sign: number) =>
+    `${px(0)},${mid} ${ks.map((k) => `${px(k)},${y(sign * f(k)).toFixed(1)}`).join(' ')} ${px(ks[ks.length - 1])},${mid}`;
+  const read = (k: number) => `${up(k).toFixed(0)} a minute took up a false trail · ${down(k).toFixed(0)} a minute doubted one`;
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Your haulers duped and doubting, each minute: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <defs>
+          <pattern id={`mimic-trust-${compact ? 'c' : 'f'}`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+            <rect width="6" height="6" className="lure-fill" />
+            <line x1="0" y1="0" x2="0" y2="6" className="lure-stripe" />
+          </pattern>
+        </defs>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[]} y={y} />
+        {[top, 0, -top].map((v) => (
+          <g key={v}>
+            <line className="grid" x1={PAD.l} x2={CW - PAD.r} y1={y(v)} y2={y(v)} />
+            <text className="axis" x={PAD.l - 6} y={y(v) + 4} textAnchor="end">{Math.abs(v)}</text>
+          </g>
+        ))}
+        <polygon fill={`url(#mimic-trust-${compact ? 'c' : 'f'})`} points={area(up, 1)} />
+        <polygon className="mimic-doubt" points={area(down, -1)} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        <li><i className="mimic-given-key" /> up: loaded haulers that took up a false trail</li>
+        <li><i className="mimic-doubt-key" /> down: haulers that doubted one and went home on their own</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? <><b>{clock(ht)}</b><span> · {read(hover)}</span></> : <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Over the last minute, per minute. A hauler may doubt a trail where its next step brings it no nearer home by its own map. Hover to read it.</span>}
       </div>
     </div>
   );

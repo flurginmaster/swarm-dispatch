@@ -189,6 +189,28 @@ export const RESEARCH: Record<string, Finding[]> = {
       sources: [{ authors: 'Cook, Grant, Saccheri & Mallet', year: 2012, title: 'Selective bird predation on the peppered moth: the last experiment of Michael Majerus', where: 'Biology Letters 8: 609–612', url: doi('10.1098/rsbl.2011.1136') }],
     },
   ],
+  mimic: [
+    {
+      text: 'The beetle Amphotis marginata waits beside the foraging trails of the ant Lasius fuliginosus, and gets returning workers to give up the food they carry by imitating an ant begging for it. It takes from loaded workers on their way home, as the mimics here do.',
+      sources: [{ authors: 'Hölldobler & Kwapich', year: 2017, title: 'Amphotis marginata (Coleoptera: Nitidulidae) a highwayman of the ant Lasius fuliginosus', where: 'PLOS ONE 12: e0180847', url: doi('10.1371/journal.pone.0180847') }],
+    },
+    {
+      text: 'Caterpillars of the butterfly Maculinea rebeli make many of the recognition chemicals of their Myrmica host ants, and pick up more inside the nest, so the ants take them in and feed them: a signal the hosts cannot tell from their own.',
+      sources: [{ authors: 'Akino, Knapp, Thomas & Elmes', year: 1999, title: 'Chemical mimicry and host specificity in the butterfly Maculinea rebeli, a social parasite of Myrmica ant colonies', where: 'Proceedings of the Royal Society B 266: 1419–1426', url: doi('10.1098/rspb.1999.0796') }],
+    },
+    {
+      text: 'The same parasite mimics its host queen\'s sounds too: played back, its pupae\'s calls made workers behave as they do toward a queen.',
+      sources: [{ authors: 'Barbero, Thomas, Bonelli, Balletto & Schönrogge', year: 2009, title: 'Queen ants make distinctive sounds that are mimicked by a butterfly social parasite', where: 'Science 323: 782–785', url: 'https://ui.adsabs.harvard.edu/abs/2009Sci...323..782B' }],
+    },
+    {
+      text: 'A host colony can feed only so many parasites: a Myrmica sabuleti nest needs at least 354 workers to rear one Maculinea butterfly.',
+      sources: [{ authors: 'Thomas & Wardlaw', year: 1992, title: 'The capacity of a Myrmica ant nest to support a predacious species of Maculinea butterfly', where: 'Oecologia 91: 101–109', url: doi('10.1007/BF00317247') }],
+    },
+    {
+      text: 'The trade-off hypothesis: a parasite that harms its host more may gain for a while, but loses the host it lives on, so the parasite that does best harms its host at some middle level. The review finds trade-offs real, if seldom as simple as first assumed.',
+      sources: [{ authors: 'Alizon, Hurford, Mideo & van Baalen', year: 2009, title: 'Virulence evolution and the trade-off hypothesis: history, current state of affairs and the future', where: 'Journal of Evolutionary Biology 22: 245–259', url: doi('10.1111/j.1420-9101.2008.01658.x') }],
+    },
+  ],
   'two-fleets': [
     {
       text: 'Of nine woodland ant species taking the same prey, the species best at finding food first were the worst at holding it against others, and that let the weaker species get their share.',

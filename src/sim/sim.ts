@@ -39,8 +39,8 @@ export const played = (s: Sim): Fleet[] => s.fleets.filter((f) => !f.opponent);
 export const rivalFleet = (s: Sim): Fleet | null => s.fleets.find((f) => f.opponent) ?? null;
 /** Whether a mission fields a rival fleet the player does not set. */
 export const hasRival = (level: Level) => !!level.fleets?.some((f) => f.opponent);
-/** A rival that mines the same field (Contested Ground), not one that only forges trails (Lure). */
-export const minesWithRival = (level: Level) => hasRival(level) && !level.lure;
+/** A rival that mines the same field (Contested Ground), not one that only forges trails (Lure) or lays a false scent of home (Mimic). */
+export const minesWithRival = (level: Level) => hasRival(level) && !level.lure && !level.mimic;
 /** A guard of a pushy or hostile fleet: the only agent that pushes past, and outranks, other fleets' agents. */
 const pushy = (s: Sim, a: Agent) => a.role === 'guard' && s.fleets[a.fleet].cfg.aggression !== 'passive';
 /** The fleet an agent belongs to. */
@@ -101,7 +101,17 @@ function follow<T extends Settings>(level: Level, spec: FleetSpec, c: T): T {
   const own = spec.defaults ?? {};
   // Where forgers work, how many the rival fields is a setting of the world the player sets (Config.forgers).
   const forger = level.lure && c.forgers !== undefined ? { forger: c.forgers } : {};
-  return { ...c, ...own, crew: { ...c.crew, ...own.crew, ...forger }, aggression: { ...c, ...level.fixed }.rival };
+  // Where mimics live, how many the mimic colony starts with is a setting of the world too (Config.mimics).
+  const mimic = level.mimic && spec.roles?.includes('mimic') && c.mimics !== undefined ? { mimic: c.mimics } : {};
+  return { ...c, ...own, crew: { ...c.crew, ...own.crew, ...forger, ...mimic }, aggression: { ...c, ...level.fixed }.rival };
+}
+/**
+ * Where a fleet besides the player's works from: its spec's base, but the mimic colony nests at the site the player
+ * chose (`Config.nest`, a setting of the world kept with the player's own).
+ */
+function fleetBase(level: Level, spec: FleetSpec, c: Settings): [number, number] {
+  const sites = level.mimic?.sites;
+  return sites?.length && spec.roles?.includes('mimic') ? (sites[c.nest ?? 0] ?? sites[0]).at : spec.base;
 }
 /** Agent types this mission lets the player field. */
 export const rolesOf = (level: Level) => level.roles ?? BASIC_ROLES;
@@ -186,7 +196,10 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
   };
   level.build(g);
   g.clearBase();
-  for (const f of level.fleets ?? []) g.carve(f.base[0] - 2, f.base[1] - 2, f.base[0] + 2, f.base[1] + 2);
+  for (const f of level.fleets ?? []) {
+    const [x, y] = fleetBase(level, f, { ...cfg, ...level.fixed });
+    g.carve(x - 2, y - 2, x + 2, y + 2);
+  }
   for (const d of [...specs, ...(level.events ?? [])]) g.carve(d.x - d.r - 1, d.y - d.r - 1, d.x + d.r + 1, d.y + d.r + 1);
   // Ore under rubble: the ground over it is open ground heaped with rubble, after everything else is carved.
   for (const b of buried) g.rubble(b.spec.x - b.spec.r, b.spec.y - b.spec.r, b.spec.x + b.spec.r, b.spec.y + b.spec.r, b.units);
@@ -212,6 +225,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       delivered: 0,
       ph: new Float32Array(grid.size),
       forged: level.lure ? new Float32Array(grid.size) : null,
+      homeScent: level.mimic ? new Float32Array(grid.size) : null,
       pings: [],
       picture: level.board ? { rock: new Uint8Array(grid.size), at: new Int32Array(grid.size), known: new Map(), syncs: 0, staleness: 0 } : null,
       seen: new Uint8Array(grid.size),
@@ -238,10 +252,13 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     const k = j + 1;
     // A rival the player does not set always plays by the player's rules (follow); other fleets by their own.
     const c = spec.opponent ? follow(level, spec, { ...cfg, ...level.fixed }) : (cfgs[k] ?? withDefaults(level, fleetDefaults(level, k)));
+    const [bx, by] = fleetBase(level, spec, { ...cfg, ...level.fixed });
+    // A mimic colony set to start with no mimics is no colony at all: nothing in store to build one from.
+    const none = !!level.mimic && !!spec.roles?.includes('mimic') && !c.crew.mimic;
     fleets.push({
       id: k,
       name: spec.name,
-      base: { x: spec.base[0], y: spec.base[1] },
+      base: { x: bx, y: by },
       budget: spec.budget ?? level.budget,
       roles: spec.roles ?? rolesOf(level),
       opponent: !!spec.opponent,
@@ -251,6 +268,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       delivered: 0,
       ph: new Float32Array(grid.size),
       forged: level.lure && !spec.opponent ? new Float32Array(grid.size) : null,
+      homeScent: null,
       pings: [],
       picture: level.board ? { rock: new Uint8Array(grid.size), at: new Int32Array(grid.size), known: new Map(), syncs: 0, staleness: 0 } : null,
       seen: new Uint8Array(grid.size),
@@ -260,7 +278,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       series: [0],
       announced: new Set(),
       warned: new Map(),
-      store: c.growth?.start ?? 0,
+      store: none ? 0 : (c.growth?.start ?? 0),
       hunger: 0,
       born: 0,
       aged: 0,
@@ -284,6 +302,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       route: [], caveIns: 0, fell: 0, onPath: 0, drops: 0, carryDist: 0,
       fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
       switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, lureTicks: 0, caught: { hidden: 0, shown: 0, dark: 0, pale: 0 }, caughtHidden: [], caughtShown: [], lastCatch: {}, evaded: 0, evadedSeries: [], lastSight: {}, hunts: [], misled: 0, deadEnds: 0, onLure: [], lost: [], growth: [],
+      mimicry: { given: 0, duped: 0, doubted: 0, trips: 0, blind: 0, byDeposit: {} }, mimicSeries: [],
     },
     grid,
     rand,
@@ -357,6 +376,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
   if (level.route) s.trace.route.push(routeLength(s));
   syncFleet(s);
   sampleFlows(s, 0);
+  sampleMimicry(s, 0);
   return s;
 }
 
@@ -374,6 +394,16 @@ function faultMask(s: Sim): Uint8Array {
 }
 
 /** Record, at sample `k`, the fault zones' stock and flows and what every hauler and digger is doing. */
+/** Missions with mimics, for the record only: each colony's size, and where the ore went, so far (Trace.mimicSeries). */
+function sampleMimicry(s: Sim, k: number) {
+  if (!s.level.mimic) return;
+  let host = 0;
+  let mimics = 0;
+  for (const a of s.agents) if (a.role !== 'beacon') { if (!a.fleet) host++; else if (a.role === 'mimic') mimics++; }
+  const m = s.trace.mimicry;
+  s.trace.mimicSeries[k] = { host, mimics, home: s.fleets[0].delivered, given: m.given, duped: m.duped, doubted: m.doubted };
+}
+
 function sampleFlows(s: Sim, k: number) {
   const tr = s.trace;
   if (s.level.faults?.length) {
@@ -411,9 +441,11 @@ function addDeposit(s: Sim, d: DepositSpec) {
     dots.push([Math.cos(a) * rr, Math.sin(a) * rr]);
   }
   const id = s.deposits.length + 1;
-  s.deposits.push({ ...d, id, amt0: d.amt, dots, seen: false, announced: false, rivalSeen: false });
+  // A deposit may start part full (`DepositSpec.fill`): it holds that share of its size, and grows back toward all of it.
+  const amt = d.fill === undefined ? d.amt : Math.round(d.amt * d.fill);
+  s.deposits.push({ ...d, amt, id, amt0: d.amt, dots, seen: false, announced: false, rivalSeen: false });
   s.trace.deposits.push({
-    id, x: d.x, y: d.y, amt0: d.amt, dropped: d.dropped, surfaced: s.tick, seen: -1, seenBy: '', known: -1, knownHow: '',
+    id, x: d.x, y: d.y, amt0: amt, dropped: d.dropped, surfaced: s.tick, seen: -1, seenBy: '', known: -1, knownHow: '',
     firstOre: -1, emptied: -1, delivered: 0,
   });
   rebuildFree(s);
@@ -632,7 +664,7 @@ export function applyConfig(s: Sim, patch: Partial<Config>, fleet = 0) {
   }
 }
 
-const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'planted', digger: 'forage', guard: 'seek', forger: 'explore' };
+const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'planted', digger: 'forage', guard: 'seek', forger: 'explore', mimic: 'putter' };
 
 /** Whether an agent's fleet knew where the ore was before the run: from the mission's survey, or its own. */
 const surveyed = (s: Sim, a: Agent) => !!s.level.surveyed || cfgOf(s, a).prior === 'survey';
@@ -672,6 +704,8 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     worker: !!s.level.switching && role === FILLER, drive: 0, temper: 0, cut: false, cutSince: -1, sees: 0, heldUrge: 0, heldAt: -1, movedAt: 0, closest: Infinity, closestTo: null, closerAt: 0, putOff: null, putOffUntil: -1, hurt: 0, mind: newMind(s, role), synced: -1, stash: null,
     headway: { route: null, best: 0, at: 0, since: 0, seen: -1 }, detour: null, yielding: null, aside: -1, fleet: f.id, rivals: new Map(),
     born: s.tick, dies: Infinity, doubtUntil: -1, fooled: false, forge: null, coat: null, image: null,
+    duped: false, trailBack: [], waryUntil: -1,
+    mimic: role === 'mimic' ? { restUntil: 0, met: -1, dest: null, goal: -1, steps: 0, seen: new Map(), extra: 0, blind: false } : null,
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * f.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
@@ -2874,7 +2908,7 @@ export const onLure = (s: Sim) =>
   s.agents.filter((a) => !a.fleet && a.role === 'hauler' && a.fooled && a.lead === 'trail' && !a.carry && !a.target).length;
 
 /** For the map only (no agent reads it): a hauler a false trail has taken from work, on it or astray after it, until it next has ore in mind. */
-export const misled = (a: Agent) => a.role === 'hauler' && a.fooled && !a.carry && !a.target;
+export const misled = (a: Agent) => a.role === 'hauler' && ((a.fooled && !a.carry && !a.target) || a.duped);
 
 /**
  * The observer's count (no agent reads it): the player's haulers a false trail has taken from work, on it or astray
@@ -3514,6 +3548,11 @@ function actHauler(s: Sim, a: Agent) {
       a.cd = 2;
       return;
     }
+    // Where mimics have laid the scent of home, a loaded hauler that crosses it follows it, to whatever nest it leads.
+    if (fleetOf(s, a).homeScent && followHomeScent(s, a)) {
+      if (a.carry) a.cd = ROLES[a.role].loadedStride;
+      return;
+    }
     goHome(s, a);
     a.cd = ROLES[a.role].loadedStride;
     return;
@@ -3940,10 +3979,229 @@ function kill(s: Sim, a: Agent) {
   removeAgent(s, a);
 }
 
-/** The player's colony has died out: nobody but beacons is left, and the store cannot pay for another. */
+/**
+ * The player's colony has died out: nobody but beacons is left, and the store cannot pay for another. On Mimic this
+ * ends the run even with mimics alive: without a host there is nothing left to watch.
+ */
 function extinct(s: Sim): boolean {
   const f = player(s);
   return !s.agents.some((a) => a.fleet === 0 && a.role !== 'beacon') && f.store < (f.cfg.growth?.cost ?? 0);
+}
+
+// ---------------------------------------------------------------- mimics (Mimic)
+
+/**
+ * The mimics are gone, and their store cannot pay for another, while the player's colony lives on. From there it is a
+ * colony on its own, as on Boom and Bust, so the run ends. Never on a run started with no mimics.
+ */
+function mimicsStarved(s: Sim): boolean {
+  const v = s.level.mimic ? mimicFleet(s) : undefined;
+  if (!v?.startCfg.crew.mimic) return false;
+  return !s.agents.some((a) => a.role === 'mimic') && v.store < (v.cfg.growth?.cost ?? 0);
+}
+
+/** The mimic colony on a mission with mimics: the fleet that fields mimics. */
+export const mimicFleet = (s: Sim) => s.fleets.find((f) => f.roles.includes('mimic'));
+
+/**
+ * A loaded hauler that crosses the scent of home follows it, step by step, and gives up its load at the nest it leads
+ * to. It cannot tell this scent from the smell of its own home; it knows only its own map of the way home. Where the
+ * trail's next step brings it no nearer home by that map, it may doubt the trail (`Config.suspicion`): then it goes home
+ * by its own map, and ignores the scent of home for `Mimic.wary` seconds. Returns whether it acted on the scent.
+ */
+function followHomeScent(s: Sim, a: Agent): boolean {
+  const M = s.level.mimic!;
+  const scent = fleetOf(s, a).homeScent!;
+  const v = mimicFleet(s);
+  if (!v) return false;
+  const g = s.grid;
+  const t = s.trace.mimicry;
+  // At the nest the trail led to, which smells like home, it unloads as it would at home.
+  if (a.duped && Math.max(Math.abs(a.x - v.base.x), Math.abs(a.y - v.base.y)) <= REACH.base) {
+    v.delivered += a.carry;
+    v.store += a.carry;
+    t.given += a.carry;
+    if (a.mem) t.byDeposit[a.mem.id] = (t.byDeposit[a.mem.id] ?? 0) + a.carry;
+    a.carry = 0;
+    a.state = 'seek';
+    a.duped = false;
+    a.trailBack = [];
+    a.cd = 2;
+    return true;
+  }
+  const here = g.idx(a.x, a.y);
+  if (!a.duped && scent[here] < M.smell) return false;
+  // Lately suspicious of a trail, it ignores the scent of home for a while and goes by its own map.
+  if (s.tick < a.waryUntil) return false;
+  let best = -1;
+  let bv = M.smell * 0.5;
+  for (let h = 0; h < 8; h++) {
+    const [dx, dy] = DIRS[h];
+    if (!g.canStep(s.rock, a.x, a.y, dx, dy)) continue;
+    const j = g.idx(a.x + dx, a.y + dy);
+    if (a.trailBack.includes(j)) continue;
+    const sc = scent[j] + (h === a.heading ? 0.3 : 0);
+    if (sc > bv) [bv, best] = [sc, h];
+  }
+  if (best < 0) {
+    a.duped = false;
+    a.trailBack = [];
+    return false;
+  }
+  // Its own map against the trail: a step that takes it no nearer home may make it doubt the trail.
+  const homeD = homeField(s).f;
+  const next = g.idx(a.x + DIRS[best][0], a.y + DIRS[best][1]);
+  if (homeD[next] >= homeD[here] && roll(s, a) < (cfgOf(s, a).suspicion ?? 0)) {
+    if (a.duped) t.doubted++;
+    a.duped = false;
+    a.waryUntil = s.tick + M.wary * TPS;
+    a.trailBack = [];
+    return false;
+  }
+  if (!a.duped) t.duped++;
+  a.duped = true;
+  a.trailBack.push(here);
+  if (a.trailBack.length > 8) a.trailBack.shift();
+  const [dx, dy] = DIRS[best];
+  const res = tryMove(s, a, dx, dy);
+  a.heading = best;
+  if (res.ok) a.blocked = 0;
+  else handleBlocked(s, a, res.blocker);
+  return true;
+}
+
+/**
+ * A mimic putters in a ring just outside its nest. Rested, it goes out to the nearest deposit it has seen with ore,
+ * within its range of the nest, then walks home laying the scent of the other colony's home, all the way into the nest.
+ * Knowing none, it searches out to the edge of its range; finding none there, it lays the trail home from as far out
+ * as it got, and its range stretches for next time (`Mimic.widen`). On some trips (`Mimic.blind`) it lays such a
+ * blind trail by choice. Only mimics passing through stand in the nest. Its range also stretches the fewer nestmates
+ * it meets while it putters: a thinning colony ranges further.
+ */
+function actMimic(s: Sim, a: Agent) {
+  const M = s.level.mimic!;
+  const m = a.mimic!;
+  const g = s.grid;
+  const f = fleetOf(s, a);
+  const own = f.base;
+  const host = s.fleets.find((h) => h.homeScent);
+  a.cd = ROLES[a.role].stride;
+  const R = vision(a);
+  for (const d of s.deposits) if (!d.dropped && (d.x - a.x) ** 2 + (d.y - a.y) ** 2 <= (R + d.r) ** 2) m.seen.set(d, d.amt > 0);
+  const fromNest = (x: number, y: number) => Math.max(Math.abs(x - own.x), Math.abs(y - own.y));
+  const range = Math.min(M.far, M.range + (M.far - M.range) * Math.max(0, 1 - (m.met < 0 ? M.crowd : m.met) / M.crowd) + m.extra);
+  if (a.state !== 'putter') f.store = Math.max(0, f.store - M.walk);
+  const go = (i: number) => travel(s, a, (force) => cellField(s, i, force));
+  const nearest = () =>
+    [...m.seen].filter(([d, has]) => has && fromNest(d.x, d.y) <= range).sort((p, q) => fromNest(p[0].x, p[0].y) - fromNest(q[0].x, q[0].y));
+  if (a.state === 'recruit') {
+    const here = g.idx(a.x, a.y);
+    if (host?.homeScent) host.homeScent[here] = Math.min(M.cap, host.homeScent[here] + M.lay);
+    if (fromNest(a.x, a.y) <= REACH.base) {
+      a.state = 'putter';
+      s.trace.mimicry.trips++;
+      m.restUntil = s.tick + Math.round(M.rest * TPS * (0.5 + roll(s, a)));
+      return;
+    }
+    // Homeward by the nearest way, keeping to scent already laid where it can: the false trails merge into one lane.
+    const nf = cellField(s, g.idx(own.x, own.y), false).f;
+    const cur = nf[here];
+    let best = -1;
+    let bv = -1;
+    for (let h = 0; h < 8; h++) {
+      const [dx, dy] = DIRS[h];
+      if (!g.canStep(s.rock, a.x, a.y, dx, dy)) continue;
+      const j = g.idx(a.x + dx, a.y + dy);
+      if (nf[j] >= cur || s.occ[j]) continue;
+      const v = (host?.homeScent?.[j] ?? 0) + roll(s, a) * 0.5;
+      if (v > bv) [bv, best] = [v, h];
+    }
+    if (best >= 0) {
+      const [dx, dy] = DIRS[best];
+      tryMove(s, a, dx, dy);
+      a.heading = best;
+    } else if (go(g.idx(own.x, own.y)) === 'none') a.state = 'putter';
+    return;
+  }
+  if (a.state === 'out') {
+    const d = m.dest;
+    if (!d || m.seen.get(d) === false) {
+      a.state = 'putter';
+      return;
+    }
+    if (Math.max(Math.abs(a.x - d.x), Math.abs(a.y - d.y)) <= d.r + 1) {
+      a.state = 'recruit';
+      m.extra = 0;
+      return;
+    }
+    if (go(g.idx(d.x, d.y)) === 'none') a.state = 'putter';
+    return;
+  }
+  if (a.state === 'explore') {
+    // Searching: a deposit seen within range ends the search there. Out on a blind trail by choice, it keeps going.
+    const near = m.blind ? [] : nearest();
+    if (near.length) {
+      m.dest = near[0][0];
+      a.state = 'out';
+      return;
+    }
+    if (++m.steps > 3 * range || a.x * 1e4 + a.y === m.goal || go(g.idx((m.goal / 1e4) | 0, m.goal % 1e4)) === 'none') {
+      // A search that found no ore stretches its range for next time.
+      if (!m.blind) m.extra = Math.min(M.far - M.range, m.extra + M.widen);
+      m.blind = false;
+      // Far enough out, it lays the trail home from here: it may yet cross the way home of a loaded hauler.
+      if (2 * fromNest(a.x, a.y) >= range) {
+        a.state = 'recruit';
+        s.trace.mimicry.blind++;
+      } else {
+        a.state = 'putter';
+        m.restUntil = s.tick + Math.round(M.rest * TPS * 0.5);
+      }
+    }
+    return;
+  }
+  // Puttering, until rested.
+  a.state = 'putter';
+  if (s.tick >= m.restUntil) {
+    const near = nearest();
+    // Now and then it lays a blind trail, though it knows a deposit.
+    m.blind = near.length > 0 && roll(s, a) < M.blind;
+    // At its usual range it goes to the nearest; stretched, to any it knows within reach, so a few mimics spread out.
+    if (near.length && !m.blind) {
+      m.dest = range > M.range + 1 ? near[(roll(s, a) * near.length) | 0][0] : near[0][0];
+      a.state = 'out';
+      return;
+    }
+    // Knowing none, or on a blind trail, it heads out on a random bearing to the edge of its range.
+    for (let k = 0; k < 20; k++) {
+      const t = roll(s, a) * Math.PI * 2;
+      const x = Math.round(own.x + Math.cos(t) * range);
+      const y = Math.round(own.y + Math.sin(t) * range);
+      if (g.inBounds(x, y) && !s.rock[g.idx(x, y)]) {
+        m.goal = x * 1e4 + y;
+        m.steps = 0;
+        a.state = 'explore';
+        return;
+      }
+    }
+  }
+  a.cd = ROLES[a.role].stride * 2;
+  // Puttering at the nest, it counts the nestmates in sight: a running average, its only cue to how many there are.
+  let mates = 0;
+  for (const b of s.agents) if (b !== a && b.fleet === a.fleet && (b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= R * R) mates++;
+  m.met = m.met < 0 ? mates : m.met * 0.9 + mates * 0.1;
+  const ring = (dx: number, dy: number) => {
+    const r = fromNest(a.x + dx, a.y + dy);
+    return r > REACH.base && r <= REACH.base + 3;
+  };
+  const here = fromNest(a.x, a.y);
+  const opts = freeNeighbors(s, a).filter(
+    ([dx, dy]) => (here <= REACH.base ? fromNest(a.x + dx, a.y + dy) > here : ring(dx, dy)) || (here > REACH.base + 3 && fromNest(a.x + dx, a.y + dy) < here),
+  );
+  if (!opts.length) return;
+  const [dx, dy] = opts[(roll(s, a) * opts.length) | 0];
+  tryMove(s, a, dx, dy);
+  a.heading = dirIndex(dx, dy);
 }
 
 /** Whether ore lies buried under this cell. Only a digger that can see the cell reads it (`pickupGoal`, `dropOk`): ore glints through rubble close up. */
@@ -4101,6 +4359,7 @@ const BEHAVIORS: Record<Role, (s: Sim, a: Agent) => void> = {
   digger: actDigger,
   guard: actGuard,
   forger: actForger,
+  mimic: actMimic,
 };
 
 // ---------------------------------------------------------------- tick
@@ -4123,6 +4382,10 @@ export function step(s: Sim) {
         const v = ph[i];
         if (v > 0) ph[i] = v * d < 0.02 ? 0 : v * d;
       }
+    // The scent of home that mimics lay fades at its own rate: a trail lasts only while they keep walking it.
+    const hs = f.homeScent;
+    const hd = s.level.mimic?.decay ?? 1;
+    if (hs) for (let i = 0; i < hs.length; i++) if (hs[i] > 0) hs[i] = hs[i] * hd < 0.02 ? 0 : hs[i] * hd;
   }
   // How often the canyon caves in is a setting of the world, kept on the player's fleet for now.
   const collapse = s.fleets[0].cfg.collapse;
@@ -4193,7 +4456,7 @@ export function step(s: Sim) {
   s.stuck = stuck;
   s.peakStuck = Math.max(s.peakStuck, stuck);
   if (s.level.experiment) {
-    if (s.tick >= s.limit || (s.level.endsMinedOut && minedOut(s)) || (s.level.growth && extinct(s))) s.over = 'done';
+    if (s.tick >= s.limit || (s.level.endsMinedOut && minedOut(s)) || (s.level.growth && (extinct(s) || mimicsStarved(s)))) s.over = 'done';
   } else if (s.fleets[0].delivered >= s.quota) s.over = 'win';
   else if (s.tick >= s.limit) s.over = 'lose';
   if (s.tick % TRACE_EVERY === 0 || s.over) {
@@ -4205,6 +4468,7 @@ export function step(s: Sim) {
       s.trace.richGuards[k] = s.agents.filter((g) => g.role === 'guard' && !!g.target && live.includes(g.target)).length;
     }
     if (s.level.route) sampleRoute(s);
+    sampleMimicry(s, k);
     if (s.level.camo) {
       s.trace.caughtHidden[k] = s.trace.caught.hidden;
       s.trace.caughtShown[k] = s.trace.caught.shown;
@@ -4288,6 +4552,37 @@ function lureObservations(s: Sim): string[] {
     else if (doubt >= 60) out.push(`${doubt} s is a long time to ignore every trail. Try less: most of what doubt saves, it saves in the first 20 s.`);
   }
   out.push('A mimic does well only while it is rare: a few forgers tip the field, but each one is a hauler the rival does without.');
+  return out;
+}
+
+/** Mimic: what to try next, from how suspicious your haulers were and what became of each colony. */
+function mimicObservations(s: Sim): string[] {
+  const suspicion = player(s).cfg.suspicion ?? 0;
+  const m = s.trace.mimicry;
+  const v = mimicFleet(s);
+  const home = player(s).delivered;
+  const total = home + m.given;
+  const share = total ? Math.round((100 * m.given) / total) : 0;
+  const hostGone = !s.agents.some((a) => !a.fleet && a.role !== 'beacon');
+  const mimicsGone = !s.agents.some((a) => a.role === 'mimic');
+  const out: string[] = [];
+  if (!v || !v.startCfg.crew.mimic) {
+    out.push(`With no mimics your colony brought home ${home} ore. That is what the mimics take a share of: now start them with 4 and compare.`);
+    return out;
+  }
+  out.push(`Your haulers took ${home} ore home and gave the mimics ${m.given}: ${share}% of all the ore carried. ${m.duped} times a loaded hauler took up the scent of home, and ${m.doubted} times one doubted it and went home by its own map.`);
+  if (hostGone)
+    out.push(
+      mimicsGone
+        ? 'Your colony died out, and the mimics starved with it: they took so much that the colony feeding them could not go on, and they had nothing else to live on.'
+        : 'Your colony died out, so the run ended there. The mimics took so much that the colony feeding them could not go on, and with nothing else to live on they would starve after it.',
+    );
+  else if (mimicsGone && s.tick < s.limit)
+    out.push('The mimics starved out and your colony outlived them: your haulers gave them too little to live on. From there your colony was on its own, as on Boom and Bust, so the run ended.');
+  if (suspicion === 0) out.push('Your haulers trusted every trail. Try a little suspicion, 0.1 or 0.2: do both colonies live on, and do the mimics get less, or more?');
+  else if (suspicion >= 0.5) out.push(`At ${suspicion} your haulers doubted often and kept more of their ore. Try 0.2: a host that doubts a little can feed a parasite more than one that trusts it completely, or one that doubts nearly always.`);
+  else out.push('Now try 0 and then 1, and compare how long both colonies lived and what the mimics got each time.');
+  out.push('A parasite that takes too much loses the host it lives on. A colony that doubts the mimics a little lives side by side with them, and they even get more from it than from one that trusts them completely.');
   return out;
 }
 
@@ -4420,6 +4715,7 @@ function observations(s: Sim): string[] {
   if (s.level.growth && s.fleets.length === 1) return growthObservations(s);
   if (s.level.lure) return lureObservations(s);
   if (s.level.camo) return camoObservations(s);
+  if (s.level.mimic) return mimicObservations(s);
   if (s.fleets.length > 1) return fleetObservations(s);
   if (s.level.switching) return switchObservations(s);
   if (s.level.endsMinedOut) return openObservations(s);
