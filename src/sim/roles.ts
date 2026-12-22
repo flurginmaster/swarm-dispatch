@@ -57,6 +57,11 @@ export const ROLES: Record<Role, RoleDef> = {
     role: 'forger', name: 'forger', letter: 'F', vision: 7, capacity: 0, cost: 1,
     stride: 1, loadedStride: 1, rank: 0, blurb: "lay another fleet's scent, out to nothing",
   },
+  // Only a mimic colony fields them (Mimic): they carry nothing, and walk at a loaded hauler's pace.
+  mimic: {
+    role: 'mimic', name: 'mimic', letter: 'M', vision: 4, capacity: 0, cost: 1,
+    stride: 4, loadedStride: 4, rank: 0, blurb: 'lay the scent of your home, back to their own nest',
+  },
 };
 
 /** The role that fills whatever budget the other roles leave. */

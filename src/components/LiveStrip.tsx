@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ACTIVITY_LABEL } from '../sim';
 import type { Sim } from '../sim';
-import { ACTIVITY_SLOT, ActivityTimeline, FleetOre, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, RoleTimeline, ShareChart, CamoChart, HuntChart, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FleetOre, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, MimicLoads, MimicPop, MimicTrust, RoleTimeline, ShareChart, CamoChart, HuntChart, TypeMix, TypeYield } from './Dynamics';
 
 /** The charts that carry a mission's lesson, as the run goes, each under its heading. */
 function chartsFor(sim: Sim): ReactNode {
@@ -48,6 +48,17 @@ function chartsFor(sim: Sim): ReactNode {
       <>
         <h3>The canyon: rubble in, rubble out</h3>
         <FlowChart sim={sim} compact />
+      </>
+    );
+  if (level.mimic)
+    return (
+      <>
+        <h3>The two colonies</h3>
+        <MimicPop sim={sim} compact />
+        <h3>Where your loads went</h3>
+        <MimicLoads sim={sim} compact />
+        <h3>Duped and doubting</h3>
+        <MimicTrust sim={sim} compact />
       </>
     );
   if (level.growth)

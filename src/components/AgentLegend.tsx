@@ -69,6 +69,28 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       ),
       label: 'Hauler led astray by a false trail (red stripe), on it or searching after its dead end, until it has ore in mind again. It does not know.',
     });
+  if (sim.level.mimic)
+    yours.push(
+      {
+        icon: (
+          <Icon>
+            <circle cx="8" cy="8" r="5" fill="var(--hauler)" stroke="var(--danger)" strokeWidth="1.2" />
+            <rect x="6" y="6" width="4" height="4" fill="var(--ore)" />
+            <line x1="3" y1="13" x2="13" y2="3" stroke="var(--danger)" strokeWidth="2" />
+          </Icon>
+        ),
+        label: 'Loaded hauler on a false trail home (red stripe), carrying its ore to the mimics. It does not know.',
+      },
+      {
+        icon: (
+          <Icon>
+            <circle cx="8" cy="8" r="4" fill="var(--hauler)" />
+            <circle cx="8" cy="8" r="6.8" fill="none" stroke="var(--ink)" strokeWidth="1.2" opacity="0.7" />
+          </Icon>
+        ),
+        label: `Pale ring: doubted a false trail, and ignores the scent of home for ${sim.level.mimic.wary} s; it fades as that runs out`,
+      },
+    );
   if (has('beacon'))
     yours.push(
       {
@@ -120,7 +142,19 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       <line x1="3" y1="13" x2="13" y2="3" stroke="var(--danger)" strokeWidth="2" />
     </Icon>
   );
-  const rivals: Item[] = hasRival(sim.level)
+  // Mimic's colony fields only mimics: a house in your trail color, and the false trail home it lays.
+  const house = (faint: boolean) => (
+    <Icon>
+      <path d={faint ? 'M8 4.5 L11 7 V11 H5 V7 Z' : 'M8 2.5 L13.5 7 V13.5 H2.5 V7 Z'} fill="var(--trail)" stroke="var(--danger)" strokeWidth="1.4" strokeLinejoin="round" opacity={faint ? 0.6 : 1} />
+    </Icon>
+  );
+  const rivals: Item[] = sim.level.mimic
+    ? [
+        { icon: house(false), label: 'Mimic out searching, or laying a false trail home to its nest' },
+        { icon: house(true), label: 'Mimic puttering by its nest, resting between trips' },
+        { icon: <Icon><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="var(--danger)" strokeDasharray="3 2" /></Icon>, label: 'Mimic nest' },
+      ]
+    : hasRival(sim.level)
     ? [
         ...(lure ? [{ icon: forgerIcon, label: 'Rival forger: lays scent that looks like your trail' }] : []),
         ...(camo
@@ -174,6 +208,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       { icon: <Icon><rect x="1" y="1" width="14" height="14" fill="var(--shade)" stroke="var(--line)" /></Icon>, label: 'Dark ground' },
     );
   if (lure) map.push({ icon: falseTrailIcon, label: 'False trail: your scent, forged by the rival (red stripe). Your haulers cannot tell.' });
+  if (sim.level.mimic) map.push({ icon: falseTrailIcon, label: 'False trail home: the scent of your home, laid by the mimics back to their nest (red stripe). Your haulers cannot tell.' });
   if (radio) map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeWidth="1.5" opacity="0.7" /></Icon>, label: 'Radio ring: someone heard news' });
   if (sim.hasRubble)
     map.push(
@@ -224,11 +259,11 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       </summary>
       <div className="legend-groups">
         {group('Your fleet', yours)}
-        {group('The rival fleet', rivals)}
+        {group(sim.level.mimic ? 'The mimics' : 'The rival fleet', rivals)}
         {group('The fleets', fleets)}
         {group('The map', map)}
       </div>
-      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival ? 'a rival, or ' : ''}one of yours blocked for a while{camo ? '; your haulers are a square of their coat with their doing at the center, faint while hidden, edged in red when a guard sees through its coat' : ''}{lure ? '; a red square with a trail-colored center is a forger, a red speck on a trail marks forged scent, and a red speck on one of your haulers marks one led astray' : ''}.</p>
+      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival ? 'a rival, or ' : ''}one of yours blocked for a while{camo ? '; your haulers are a square of their coat with their doing at the center, faint while hidden, edged in red when a guard sees through its coat' : ''}{lure ? '; a red square with a trail-colored center is a forger, a red speck on a trail marks forged scent, and a red speck on one of your haulers marks one led astray' : ''}{sim.level.mimic ? '; a red square with a trail-colored center is a mimic (smaller while it putters), and a red speck on a trail marks the scent of home they lay' : ''}.</p>
     </details>
   );
 }

@@ -10,6 +10,9 @@ function Sub({ text }: { text: string }) {
   return <small title={text}>{text}</small>;
 }
 
+/** Mimic, for the strip only (no agent reads it): your loaded haulers following the mimics' scent of home now. */
+const onMimicTrails = (sim: Sim) => sim.agents.filter((a) => !a.fleet && a.duped).length;
+
 /** Mission status strip above the map. */
 export function Hud({ sim }: { sim: Sim }) {
   const { explored, waitFrac } = stats(sim);
@@ -21,6 +24,8 @@ export function Hud({ sim }: { sim: Sim }) {
   const tiles = played(sim);
   // Lure's rival forges trails and carries nothing: its tile counts what the forgeries cost instead.
   const lure = !!sim.level.lure;
+  // Mimic's colony of mimics carries nothing either: its tile counts the mimics, and the ore your haulers gave them.
+  const mimic = !!sim.level.mimic;
   const rival = rivalFleet(sim);
   const total = tiles.reduce((n, f) => n + f.delivered, 0);
   const multi = tiles.length > 1;
@@ -84,10 +89,19 @@ export function Hud({ sim }: { sim: Sim }) {
         <span className="stat-label">Ore / min</span>
         <output title={oreRate}>
           {oreRate}
-          {rival && <Sub text={`rival ${rate(rival.delivered)}`} />}
+          {rival && <Sub text={`${mimic ? 'to the mimics' : 'rival'} ${rate(rival.delivered)}`} />}
         </output>
       </div>
-      {rival && (
+      {mimic && rival && (
+        <div className={`stat wide${onMimicTrails(sim) ? ' warn' : ''}`}>
+          <span className="stat-label">Mimics</span>
+          <output>
+            {sim.agents.filter((a) => a.role === 'mimic').length}{' '}
+            <Sub text={`${rival.delivered} ore given them, ${(field ? (rival.delivered / field) * 100 : 0).toFixed(1)}% of all ore · ${onMimicTrails(sim)} haulers on their trails now · ${sim.trace.mimicry.doubted} doubted`} />
+          </output>
+        </div>
+      )}
+      {rival && !mimic && (
         <div className={`stat wide${player(sim).lost ? ' warn' : ''}`}>
           <span className="stat-label">Rival's ore</span>
           <output>

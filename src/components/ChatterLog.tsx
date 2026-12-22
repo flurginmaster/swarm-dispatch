@@ -9,7 +9,7 @@ import { formatTicks } from '../game/format';
  */
 export function ChatterLog({ sim }: { sim: Sim }) {
   const items = sim.log.slice(-40).reverse();
-  const title = rivalFleet(sim) ? 'Fleet chatter and the rival' : 'Fleet chatter';
+  const title = sim.level.mimic ? 'Fleet chatter and the mimics' : rivalFleet(sim) ? 'Fleet chatter and the rival' : 'Fleet chatter';
   return (
     <section className="panel logbox" aria-live="polite">
       <h3>
