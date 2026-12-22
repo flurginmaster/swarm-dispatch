@@ -8,8 +8,7 @@
 export const MISSIONS_3D: ReadonlySet<string> = new Set([
   'first-light', 'needle-field', 'the-gap', 'running-dry', 'echo-canyon', 'shifting-ground', 'free-play', 'sandbox',
   'all-hands', 'common-picture', 'contested-ground', 'two-fleets', 'boom-and-bust', 'evolution', 'co-evolution',
-  'lure', 'hidden-in-plain-sight',
-  // Not yet: 'mimic' (mimics, their nest and the scent of home).
+  'lure', 'hidden-in-plain-sight', 'mimic',
 ]);
 
 /** Whether the 3D and 3D+ views are built for a mission. */

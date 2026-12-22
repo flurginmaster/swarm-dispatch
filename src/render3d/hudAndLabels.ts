@@ -1,9 +1,10 @@
-import { fleetLetter, played, rivalFleet } from '../sim';
+import { fleetLetter, played } from '../sim';
 import type { Deposit, Sim } from '../sim';
 import { minimapRect } from '../render/camera';
 import { CAMERA_FOV_DEG, cellToWorld, clampWithCloseLimit, worldToCell } from './sceneController';
 import type { Camera3DPose, GridSize } from './sceneController';
 import { DETAIL_CELL_PX } from './worldLayers';
+import { drawnRival, rivalBaseLabel } from './rivalBase';
 
 export const STORM_BAR_HEIGHT = 3;
 export const STORM_DANGER_FRACTION = 0.2;
@@ -284,12 +285,12 @@ export class BillboardLabelCache3D {
         );
       }
 
-      const rival = rivalFleet(s);
+      const rival = drawnRival(s);
       if (rival && seen[s.grid.idx(rival.base.x, rival.base.y)]) {
         this.upsert(
           `base:${rival.id}`,
           'base',
-          'RIVAL',
+          rivalBaseLabel(s),
           palette.danger,
           rival.base.x + 0.5 - halfW,
           BASE_LABEL_Y,

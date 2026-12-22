@@ -83,6 +83,10 @@ export interface ProjectedAgent {
   deadEndAge: number;
   /** This hauler trusts no trail for now, after one led it to nothing (`Config.doubt`). */
   doubting: boolean;
+  /** Mimic: share of a hauler's wariness of the scent of home still to run, 0..1; 0 when it is not wary. */
+  wary: number;
+  /** Mimic: a mimic puttering by its nest, drawn small and faint as in 2D. */
+  resting: boolean;
   /** Camouflage: a hauler's coat (1 dark, 0 pale) or null when uncoated. */
   coat: 0 | 1 | null;
   /** Camouflage: true while a coated hauler matches the ground and no guard hunting its coat sees it. */
@@ -366,6 +370,8 @@ export class AgentMirror3D {
           misled: false,
           deadEndAge: Infinity,
           doubting: false,
+          wary: 0,
+          resting: false,
           coat: null,
           hidden: false,
           coverBlown: false,
@@ -390,7 +396,8 @@ export class AgentMirror3D {
       slot.yaw = yaw;
       slot.radiusScale = haulerRadiusScale(a);
       slot.color = bodyColor(a, opponent, palette);
-      slot.rigColor = forgerMimicColor(s, a, palette);
+      // A mimic's house is in the trail colour of the colony it fools: player fleet 0 (Mimic).
+      slot.rigColor = a.role === 'mimic' ? palette.trail : forgerMimicColor(s, a, palette);
       slot.carryingOre = a.carry > 0;
       slot.carryingRubble = a.load > 0;
       slot.plantedBeacon = a.role === 'beacon' && a.state === 'planted';
@@ -410,6 +417,9 @@ export class AgentMirror3D {
       slot.deadEndAge = entry ? this.ambientTime - entry.deadEndAt : Infinity;
       slot.doubting = a.role === 'hauler' && !opponent && !a.carry && !a.target && s.tick < a.doubtUntil;
       slot.misled = !opponent && misled(a);
+      const M = s.level.mimic;
+      slot.wary = M && !opponent && a.waryUntil > s.tick ? Math.min(1, (a.waryUntil - s.tick) / (M.wary * TPS)) : 0;
+      slot.resting = a.role === 'mimic' && a.state === 'putter';
       slot.coat = !opponent ? a.coat : null;
       const blown = !opponent && a.coat !== null && coverBlown(s, a);
       slot.coverBlown = blown;

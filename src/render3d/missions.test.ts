@@ -8,7 +8,7 @@ describe('missions with a 3D view', () => {
     for (const id of MISSIONS_3D) expect(ids.has(id), id).toBe(true);
   });
 
-  it('has 3D for every mission but Mimic, which is not built yet', () => {
-    expect(LEVELS.filter((l) => !has3D(l.id)).map((l) => l.id)).toEqual(['mimic']);
+  it('has 3D for every mission', () => {
+    expect(LEVELS.filter((l) => !has3D(l.id)).map((l) => l.id)).toEqual([]);
   });
 });

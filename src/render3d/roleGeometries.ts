@@ -219,6 +219,45 @@ function buildForger(): MechGeometrySet {
   return { chassis: mergeParts(chassis), rig: mergeParts(rig), pivot: { x: -0.08, y: 0.44, z: 0 } };
 }
 
+/**
+ * A triangular prism with its ridge along Z and its apex up: a house's roof, `half` wide either side, `length` long, its
+ * eaves at `base`.
+ */
+function roofPrism(half: number, length: number, base: number): BufferGeometry {
+  // A three-sided cylinder of circumradius r has its sides' feet at -r/2, half-width r·√3/2.
+  const r = half / (Math.sqrt(3) / 2);
+  const roof = new CylinderGeometry(r, r, length, 3);
+  roof.rotateX(-Math.PI / 2);
+  roof.translate(0, base + r / 2, 0);
+  return roof;
+}
+
+/** Height of the deck a mimic mech carries its house on, where the house (its rig) stands. */
+const MIMIC_DECK = 0.27;
+/** Height of a mimic mech's house walls, under the roof. */
+const MIMIC_WALLS = 0.24;
+
+/**
+ * A mimic (Mimic): a squat walker in the rival's red that carries a house, the home it fakes. The house walls are its
+ * rig, in the trail colour of the colony it fools, with a lit doorway facing forward; the red roof rides on the
+ * chassis, as 2D draws a red outline round the trail colour.
+ */
+function buildMimic(): MechGeometrySet {
+  const chassis: BufferGeometry[] = [];
+  box(chassis, [0.46, 0.08, 0.4], [0, MIMIC_DECK - 0.04, 0]);
+  for (const x of [-0.16, 0.16]) {
+    for (const z of [-0.19, 0.19]) {
+      box(chassis, [0.08, 0.2, 0.07], [x, 0.11, z], 'joint');
+      box(chassis, [0.13, 0.05, 0.1], [x + 0.02, 0.025, z], 'joint');
+    }
+  }
+  part(chassis, roofPrism(0.25, 0.46, MIMIC_DECK + MIMIC_WALLS));
+  const rig: BufferGeometry[] = [];
+  box(rig, [0.38, MIMIC_WALLS, 0.36], [0, MIMIC_WALLS / 2, 0]);
+  box(rig, [0.02, 0.14, 0.1], [0.195, 0.07, 0], 'glow');
+  return { chassis: mergeParts(chassis), rig: mergeParts(rig), pivot: { x: 0, y: MIMIC_DECK, z: 0 } };
+}
+
 export function createMechGeometries(): MechGeometryLibrary {
   return {
     scout: buildScout(),
@@ -227,8 +266,7 @@ export function createMechGeometries(): MechGeometryLibrary {
     beacon: buildBeacon(),
     guard: buildGuard(),
     forger: buildForger(),
-    // A stand-in until Mimic has a 3D view: its buttons are greyed out (missions.ts), so no mimic is drawn with it.
-    mimic: buildHauler(),
+    mimic: buildMimic(),
   };
 }
 
@@ -372,6 +410,20 @@ export function createTacticalGeometries(): TacticalGeometryLibrary {
   digger.translate(0, 0.22, 0);
   const beacon = new OctahedronGeometry(0.38, 0);
   beacon.translate(0, 0.4, 0);
-  // mimic: a stand-in until Mimic has a 3D view, as for the mechs.
-  return { scout: tacticalScout(), hauler, digger, beacon, guard: tacticalGuard(), forger: tacticalForger(), mimic: hauler.clone() };
+  return { scout: tacticalScout(), hauler, digger, beacon, guard: tacticalGuard(), forger: tacticalForger(), mimic: tacticalMimic() };
+}
+
+/** Height of Tactical 3D's mimic house walls, under its roof. */
+const TACTICAL_MIMIC_WALLS = 0.34;
+
+/** Tactical 3D's mimic (Mimic): a house's red roof. Its walls are `createTacticalMimicCore`, in the fooled colony's trail colour. */
+function tacticalMimic(): BufferGeometry {
+  return roofPrism(0.32, 0.6, TACTICAL_MIMIC_WALLS);
+}
+
+/** The walls of Tactical 3D's mimic house, in the trail colour of the colony it fools, as 2D fills its house. */
+export function createTacticalMimicCore(): BufferGeometry {
+  const walls = new BoxGeometry(0.5, TACTICAL_MIMIC_WALLS, 0.5);
+  walls.translate(0, TACTICAL_MIMIC_WALLS / 2, 0);
+  return walls;
 }

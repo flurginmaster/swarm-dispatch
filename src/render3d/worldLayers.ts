@@ -1,8 +1,9 @@
-import { PING_TICKS, TPS, cfgOf, player, reach, rivalFleet } from '../sim';
+import { PING_TICKS, TPS, cfgOf, player, reach } from '../sim';
 import type { Agent, Deposit, Fleet, Sim } from '../sim';
 import type { Speed } from '../game/frame';
 import { isSnappedSpeed } from './agentMirror';
 import { cellHash } from './sceneController';
+import { drawnRival } from './rivalBase';
 
 /** A radio ping ring's opacity when fresh, as 2D draws it; it fades to 0 over the ping's life. */
 export const RADIO_PING_PEAK_OPACITY = 0.55;
@@ -142,7 +143,7 @@ export interface WorldLayersSnapshot {
   /** Packed [wx, wz, alpha, colorSlot, ...] for Fleet scent trail Signals. */
   scentData: Float32Array;
   scentCount: number;
-  /** Packed [wx, wz, ...] of the cells holding forged scent (Lure), for the red tell only the observer sees. */
+  /** Packed [wx, wz, ...] of the cells holding false scent: forged (Lure) or the scent of home (Mimic), for the red tell only the observer sees. */
   forgedScentData: Float32Array;
   forgedScentCount: number;
   /** Packed [wx, wz, alpha, ...] for worn path Stigmergy on Rubble maps. */
@@ -353,6 +354,7 @@ export class WorldLayers3D {
 
     // 1. Fleet scent trails (Signals): per-Fleet color and intensity matching 2D, filtered by View Fleet Visibility.
     // Where forgers work (Lure), forged scent adds to the fleet's own, as its haulers smell it; the red tell that marks it is the observer's alone.
+    // Where mimics live (Mimic), so does the scent of home they lay, at half strength as 2D draws it, with the same red tell.
     let scentOffset = 0;
     let forgedScentOffset = 0;
     for (let fi = 0; fi < s.fleets.length; fi++) {
@@ -361,13 +363,15 @@ export class WorldLayers3D {
       const colorSlot = f.opponent ? SCENT_COLOR_DANGER : f.id > 0 ? SCENT_COLOR_FLEET_B : SCENT_COLOR_TRAIL;
       const ph = f.ph;
       const forged = f.forged;
+      const home = f.homeScent;
       for (let y = 0; y < h; y++) {
         const wz = y + 0.5 - halfH;
         const row = y * w;
         for (let x = 0; x < w; x++) {
           const i = row + x;
           if (!seen[i] || s.rock[i]) continue;
-          const p = forged ? ph[i] + forged[i] : ph[i];
+          const fake = (forged ? forged[i] : 0) + (home ? home[i] / 2 : 0);
+          const p = ph[i] + fake;
           if (p > 0.05) {
             if (scentOffset + 4 > this.scentData.length) {
               this.scentData = growFloat32(this.scentData, scentOffset + 4, 1024);
@@ -377,8 +381,8 @@ export class WorldLayers3D {
             this.scentData[scentOffset++] = Math.min(0.75, 0.12 + p / 4);
             this.scentData[scentOffset++] = colorSlot;
           }
-          if (forged) {
-            if (forged[i] > 0.05) {
+          if (forged || home) {
+            if ((forged && forged[i] > 0.05) || (home && home[i] > 0.05)) {
               if (forgedScentOffset + 2 > this.forgedScentData.length) {
                 this.forgedScentData = growFloat32(this.forgedScentData, forgedScentOffset + 2, 512);
               }
@@ -439,7 +443,7 @@ export class WorldLayers3D {
       slot.alarm = this.alarmPulse(f);
       baseCount++;
     }
-    const rival = rivalFleet(s);
+    const rival = drawnRival(s);
     if (rival && seen[s.grid.idx(rival.base.x, rival.base.y)]) {
       let slot = this.basePool[baseCount];
       if (!slot) {
