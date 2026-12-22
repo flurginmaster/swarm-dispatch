@@ -59,7 +59,7 @@ import { AgentAnimation3D, HOOK_GLOW, hookPitch } from './agentAnimation';
 import type { AgentAnimationFrame } from './agentAnimation';
 import { CosmeticPhysics3D, MOTE_CAPACITY, ORE_SPARK, SCENT_WISP, SOLID_CAPACITY, WIND_STREAK } from './cosmeticPhysics';
 import type { CosmeticPhysicsFrame } from './cosmeticPhysics';
-import { createMechGeometries, createMechMaterial, createTacticalForgerCore, createTacticalGeometries } from './roleGeometries';
+import { createMechGeometries, createMechMaterial, createTacticalForgerCore, createTacticalGeometries, createTacticalMimicCore } from './roleGeometries';
 import { GLOW_LUMINANCE, SelectiveBloom, createBloomPipelineFactory, fadingGlowGain, glowGain } from './bloomComposer';
 import {
   BASE_CORNER,
@@ -206,6 +206,9 @@ const SIGHT_LINE_Y = 0.35;
 const HIDDEN_OPACITY = 0.4;
 /** A coated hauler's body is drawn this much smaller in Tactical 3D, inside its coat, as in 2D. */
 const COATED_BODY = 0.8;
+/** A mimic puttering by its nest (Mimic) is drawn this much smaller, and this much darker, as 2D draws it small and faint. */
+const MIMIC_REST_SCALE = 0.7;
+const MIMIC_REST_SHADE = 0.6;
 /** How far behind its middle Tactical 3D's forger hook bends. */
 const HOOK_BEND = 0.45;
 /** Seconds the ring lasts where a false trail forks off, in Tactical 3D. */
@@ -577,12 +580,16 @@ interface AgentPools {
   guard: InstancedMesh;
   forger: InstancedMesh;
   forgerCore: InstancedMesh;
+  /** Mimic: the house's red roof, and its walls in the fooled colony's trail colour. */
+  mimic: InstancedMesh;
+  mimicCore: InstancedMesh;
   orePayload: InstancedMesh;
   orePayloadHidden: InstancedMesh;
   rubblePayload: InstancedMesh;
   beaconHalo: InstancedMesh;
   fleetRing: InstancedMesh;
   blockedRing: InstancedMesh;
+  waryRing: InstancedMesh;
   misledMark: InstancedMesh;
   coatRing: InstancedMesh;
   coatRingHidden: InstancedMesh;
@@ -1094,6 +1101,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
   // Shared Agent, payload, halo, and ground-ring geometries & materials.
   const tacticalGeos = createTacticalGeometries();
   const forgerCoreGeo = createTacticalForgerCore();
+  const mimicCoreGeo = createTacticalMimicCore();
   const orePayloadGeo = new BoxGeometry(0.28, 0.28, 0.28);
   const rubblePayloadGeo = new BoxGeometry(0.32, 0.26, 0.32);
   const beaconHaloGeo = new TorusGeometry(0.66, 0.045, 6, 8);
@@ -1102,6 +1110,9 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
   fleetRingGeo.rotateX(-Math.PI / 2);
   const blockedRingGeo = new RingGeometry(0.56, 0.68, 20);
   blockedRingGeo.rotateX(-Math.PI / 2);
+  // A hauler lately wary of the scent of home (Mimic): 2D's pale ring, outside the blocked ring.
+  const waryRingGeo = new RingGeometry(0.72, 0.8, 24);
+  waryRingGeo.rotateX(-Math.PI / 2);
   const misledMarkGeo = createMisledMarkGeometry();
   const coatRingGeo = new RingGeometry(DEFAULT_HAULER_RADIUS * COATED_BODY, 0.5, 24);
   coatRingGeo.rotateX(-Math.PI / 2);
@@ -1156,6 +1167,8 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
   const blockedRingMat = new MeshBasicMaterial({ color: palette.danger, side: DoubleSide, fog: false });
   const misledMarkMat = new MeshBasicMaterial({ color: palette.danger, side: DoubleSide, fog: false });
   const coatRingMat = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide, fog: false });
+  /** Tinted per instance: ink, darker as the wariness runs out, as 2D fades its ring. */
+  const waryRingMat = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide, fog: false });
   const coatRingHiddenMat = new MeshBasicMaterial({
     color: 0xffffff,
     side: DoubleSide,
@@ -1166,14 +1179,14 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
   });
 
   for (const geo of [
-    ...Object.values(tacticalGeos), forgerCoreGeo,
-    orePayloadGeo, rubblePayloadGeo, beaconHaloGeo, fleetRingGeo, blockedRingGeo, misledMarkGeo, coatRingGeo,
+    ...Object.values(tacticalGeos), forgerCoreGeo, mimicCoreGeo,
+    orePayloadGeo, rubblePayloadGeo, beaconHaloGeo, fleetRingGeo, blockedRingGeo, waryRingGeo, misledMarkGeo, coatRingGeo,
   ]) {
     tracker.add(() => geo.dispose());
   }
   for (const mat of [
     agentMat, forgerCoreMat, agentHiddenMat, mechMat, mechHiddenMat, beaconHaloMat, orePayloadMat, orePayloadHiddenMat, rubblePayloadMat,
-    fleetRingMat, blockedRingMat, misledMarkMat, coatRingMat, coatRingHiddenMat,
+    fleetRingMat, blockedRingMat, waryRingMat, misledMarkMat, coatRingMat, coatRingHiddenMat,
   ]) {
     tracker.add(() => mat.dispose());
   }
@@ -1195,6 +1208,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
   let beaconIds = new Int32Array(0);
   let guardIds = new Int32Array(0);
   let forgerIds = new Int32Array(0);
+  let mimicIds = new Int32Array(0);
   const pickIdMap = new Map<InstancedMesh, Int32Array>();
 
   const refreshAgentStyle = () => {
@@ -1211,6 +1225,8 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
         agentPools.beacon,
         agentPools.guard,
         agentPools.forger,
+        agentPools.mimic,
+        agentPools.mimicCore,
       ];
       pickIdMap.set(agentPools.scout, scoutIds);
       pickIdMap.set(agentPools.hauler, haulerIds);
@@ -1219,6 +1235,8 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       pickIdMap.set(agentPools.beacon, beaconIds);
       pickIdMap.set(agentPools.guard, guardIds);
       pickIdMap.set(agentPools.forger, forgerIds);
+      pickIdMap.set(agentPools.mimic, mimicIds);
+      pickIdMap.set(agentPools.mimicCore, mimicIds);
     } else if (currentStyle === 'diorama' && dioramaPools) {
       for (const [role, ids] of [
         ['scout', scoutIds],
@@ -1227,6 +1245,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
         ['beacon', beaconIds],
         ['guard', guardIds],
         ['forger', forgerIds],
+        ['mimic', mimicIds],
       ] as const) {
         const pool = dioramaPools[role];
         pickTargets.push(pool.chassis, pool.rig);
@@ -1314,12 +1333,15 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       guard: createInstancedMesh(tacticalGeos.guard, agentMat, agentPoolCapacity, true, tacticalAgents),
       forger: createInstancedMesh(tacticalGeos.forger, agentMat, agentPoolCapacity, true, tacticalAgents),
       forgerCore: createInstancedMesh(forgerCoreGeo, forgerCoreMat, agentPoolCapacity, false, tacticalAgents),
+      mimic: createInstancedMesh(tacticalGeos.mimic, agentMat, agentPoolCapacity, true, tacticalAgents),
+      mimicCore: createInstancedMesh(mimicCoreGeo, forgerCoreMat, agentPoolCapacity, false, tacticalAgents),
       orePayload: createInstancedMesh(orePayloadGeo, orePayloadMat, agentPoolCapacity, true),
       orePayloadHidden: createInstancedMesh(orePayloadGeo, orePayloadHiddenMat, agentPoolCapacity, false),
       rubblePayload: createInstancedMesh(rubblePayloadGeo, rubblePayloadMat, agentPoolCapacity, true),
       beaconHalo: createInstancedMesh(beaconHaloGeo, beaconHaloMat, agentPoolCapacity, false),
       fleetRing: createInstancedMesh(fleetRingGeo, fleetRingMat, agentPoolCapacity, false),
       blockedRing: createInstancedMesh(blockedRingGeo, blockedRingMat, agentPoolCapacity, false),
+      waryRing: createInstancedMesh(waryRingGeo, waryRingMat, agentPoolCapacity, false),
       misledMark: createInstancedMesh(misledMarkGeo, misledMarkMat, agentPoolCapacity, false),
       coatRing: createInstancedMesh(coatRingGeo, coatRingMat, agentPoolCapacity, false),
       coatRingHidden: createInstancedMesh(coatRingGeo, coatRingHiddenMat, agentPoolCapacity, false),
@@ -1361,6 +1383,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
     beaconIds = new Int32Array(agentPoolCapacity);
     guardIds = new Int32Array(agentPoolCapacity);
     forgerIds = new Int32Array(agentPoolCapacity);
+    mimicIds = new Int32Array(agentPoolCapacity);
     refreshAgentStyle();
     return agentPools;
   };
@@ -1673,6 +1696,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
     let beaconCount = 0;
     let guardCount = 0;
     let forgerCount = 0;
+    let mimicCount = 0;
     let forkRingCount = 0;
     let oreCount = 0;
     let oreHiddenCount = 0;
@@ -1680,6 +1704,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
     let haloCount = 0;
     let fleetRingCount = 0;
     let blockedRingCount = 0;
+    let waryRingCount = 0;
     let misledCount = 0;
     let coatRingCount = 0;
     let coatRingHiddenCount = 0;
@@ -1708,7 +1733,13 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
           scratchColor.lerp(flashColor, pose.flash * 0.55);
           rigScratchColor.lerp(flashColor, pose.flash * 0.55);
         }
-        const xzScale = (p.role === 'hauler' ? p.radiusScale / DEFAULT_HAULER_RADIUS : 1) * pose.bodyScaleXZ;
+        // A mimic puttering by its nest (Mimic): small and faint, as in 2D.
+        const rest = p.resting ? MIMIC_REST_SCALE : 1;
+        if (p.resting) {
+          scratchColor.multiplyScalar(MIMIC_REST_SHADE);
+          rigScratchColor.multiplyScalar(MIMIC_REST_SHADE);
+        }
+        const xzScale = (p.role === 'hauler' ? p.radiusScale / DEFAULT_HAULER_RADIUS : 1) * pose.bodyScaleXZ * rest;
         // +X is forward in roleGeometries: yaw around Y, roll around X, pitch around Z.
         const lean = physics?.suspension;
         const bodyLift = pose.bodyLift + (lean ? lean[i * 3 + 2] : 0);
@@ -1720,7 +1751,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
           'YXZ',
         );
         scratchQuat.setFromEuler(scratchEuler);
-        scratchScale.set(xzScale, 1, xzScale);
+        scratchScale.set(xzScale, rest, xzScale);
         scratchChassisMat.compose(scratchPos, scratchQuat, scratchScale);
 
         const pivot = mechGeometries[p.role].pivot;
@@ -1775,6 +1806,10 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
             case 'forger':
               roleIdx = forgerCount++;
               forgerIds[roleIdx] = p.id;
+              break;
+            case 'mimic':
+              roleIdx = mimicCount++;
+              mimicIds[roleIdx] = p.id;
               break;
           }
           rolePool.chassis.setMatrixAt(roleIdx, scratchChassisMat);
@@ -1889,6 +1924,24 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
               forgerCount++;
             }
             break;
+          case 'mimic': {
+            // A house: a red roof over walls in the fooled colony's trail colour; small and faint by its nest, as in 2D.
+            mimicIds[mimicCount] = p.id;
+            const k = p.resting ? MIMIC_REST_SCALE : 1;
+            if (p.resting) {
+              scratchColor.multiplyScalar(MIMIC_REST_SHADE);
+              rigScratchColor.multiplyScalar(MIMIC_REST_SHADE);
+            }
+            scratchPos.set(p.wx, 0, p.wz);
+            scratchQuat.setFromAxisAngle(scratchUp, p.yaw);
+            scratchMat.compose(scratchPos, scratchQuat, scratchScale.set(k, k, k));
+            pools.mimic.setMatrixAt(mimicCount, scratchMat);
+            pools.mimic.setColorAt(mimicCount, scratchColor);
+            pools.mimicCore.setMatrixAt(mimicCount, scratchMat);
+            pools.mimicCore.setColorAt(mimicCount, rigScratchColor);
+            mimicCount++;
+            break;
+          }
         }
 
         if (p.carryingOre) {
@@ -1949,6 +2002,14 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
         scratchMat.compose(scratchPos, scratchIdentityQuat, scratchScale);
         pools.blockedRing.setMatrixAt(blockedRingCount++, scratchMat);
       }
+
+      if (p.wary > 0) {
+        scratchPos.set(p.wx, 0.04, p.wz);
+        scratchScale.set(1, 1, 1);
+        scratchMat.compose(scratchPos, scratchIdentityQuat, scratchScale);
+        pools.waryRing.setMatrixAt(waryRingCount, scratchMat);
+        pools.waryRing.setColorAt(waryRingCount++, scratchColor.set(palette.ink).multiplyScalar(0.25 + 0.65 * p.wary));
+      }
     }
 
     if (isDiorama && dioramaPools) {
@@ -1968,6 +2029,8 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       finalizeInstancedMesh(dioramaPools.guard.rig, guardCount, true);
       finalizeInstancedMesh(dioramaPools.forger.chassis, forgerCount, true);
       finalizeInstancedMesh(dioramaPools.forger.rig, forgerCount, true);
+      finalizeInstancedMesh(dioramaPools.mimic.chassis, mimicCount, true);
+      finalizeInstancedMesh(dioramaPools.mimic.rig, mimicCount, true);
       for (const { marks } of [dioramaPools.hauler, dioramaPools.forger]) if (marks) marks.needsUpdate = true;
       if (dioramaExtras) {
         finalizeInstancedMesh(dioramaExtras.contactShadow, shadowCount, false);
@@ -1982,6 +2045,8 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       finalizeInstancedMesh(pools.guard, guardCount, true);
       finalizeInstancedMesh(pools.forger, forgerCount, true);
       finalizeInstancedMesh(pools.forgerCore, forgerCount, true);
+      finalizeInstancedMesh(pools.mimic, mimicCount, true);
+      finalizeInstancedMesh(pools.mimicCore, mimicCount, true);
     }
     finalizeInstancedMesh(pools.beaconHalo, haloCount, true);
     finalizeInstancedMesh(pools.orePayload, oreCount, false);
@@ -1989,6 +2054,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
     finalizeInstancedMesh(pools.rubblePayload, rubbleCount, false);
     finalizeInstancedMesh(pools.fleetRing, fleetRingCount, false);
     finalizeInstancedMesh(pools.blockedRing, blockedRingCount, false);
+    finalizeInstancedMesh(pools.waryRing, waryRingCount, true);
     finalizeInstancedMesh(pools.misledMark, misledCount, false);
     finalizeInstancedMesh(pools.coatRing, coatRingCount, true);
     finalizeInstancedMesh(pools.coatRingHidden, coatRingHiddenCount, true);

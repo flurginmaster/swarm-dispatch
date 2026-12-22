@@ -46,6 +46,8 @@ function agentFrame(patch: Partial<ProjectedAgent> = {}, ambientTime = 0): Agent
       misled: false,
       deadEndAge: Infinity,
       doubting: false,
+      wary: 0,
+      resting: false,
       coat: null,
       hidden: false,
       coverBlown: false,
