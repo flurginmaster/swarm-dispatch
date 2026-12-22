@@ -12,6 +12,7 @@ const PALETTE: AgentPalette = {
   digger: '#e9c46a',
   guard: '#8ac926',
   forger: '#2fd6b8',
+  mimic: '#2fd6b8',
   ore: '#ffbe0b',
   rubble: '#5e4c3c',
   trail: '#2fd6b8',

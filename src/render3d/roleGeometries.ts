@@ -227,6 +227,8 @@ export function createMechGeometries(): MechGeometryLibrary {
     beacon: buildBeacon(),
     guard: buildGuard(),
     forger: buildForger(),
+    // A stand-in until Mimic has a 3D view: its buttons are greyed out (missions.ts), so no mimic is drawn with it.
+    mimic: buildHauler(),
   };
 }
 
@@ -370,5 +372,6 @@ export function createTacticalGeometries(): TacticalGeometryLibrary {
   digger.translate(0, 0.22, 0);
   const beacon = new OctahedronGeometry(0.38, 0);
   beacon.translate(0, 0.4, 0);
-  return { scout: tacticalScout(), hauler, digger, beacon, guard: tacticalGuard(), forger: tacticalForger() };
+  // mimic: a stand-in until Mimic has a 3D view, as for the mechs.
+  return { scout: tacticalScout(), hauler, digger, beacon, guard: tacticalGuard(), forger: tacticalForger(), mimic: hauler.clone() };
 }

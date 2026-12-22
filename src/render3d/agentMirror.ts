@@ -28,6 +28,8 @@ export interface AgentPalette {
   digger: string;
   guard: string;
   forger: string;
+  /** Mimic has no 3D view yet (its 3D buttons are greyed out: missions.ts), but every role has a colour. */
+  mimic: string;
   ore: string;
   rubble: string;
   trail: string;

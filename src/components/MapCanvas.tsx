@@ -10,6 +10,7 @@ import {
 import type { Camera } from '../render/camera';
 import type { FollowMode } from '../render3d/interaction';
 import type { Map3DHandle, Map3DOptions } from '../render3d/map3d';
+import { NO_3D, has3D } from '../render3d/missions';
 
 type ViewMode = '2d' | '3d' | '3d+';
 type Map3DModule = { mountMap3D: (options: Map3DOptions) => Map3DHandle };
@@ -26,6 +27,8 @@ interface Props {
   speed?: Speed;
   /** Whether the simulation is actively running (paused freezes 3D ambient animations). */
   running?: boolean;
+  /** The mission on the map. Where 3D is not built for it (render3d/missions.ts), 3D and 3D+ are greyed out. */
+  levelId?: string;
   children?: ReactNode;
 }
 
@@ -58,6 +61,7 @@ export function MapCanvas({
   drawEveryMs = 0,
   speed = 1,
   running = false,
+  levelId,
   children,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -165,6 +169,12 @@ export function MapCanvas({
         showNotice('3D view could not be loaded — staying in 2D.');
       });
   }, [mode, loadingMode, showNotice]);
+
+  // A mission with no 3D view: back to 2D, from 3D or while it loads.
+  const can3d = levelId == null || has3D(levelId);
+  useEffect(() => {
+    if (!can3d && (modeRef.current !== '2d' || loadingMode)) switchMode('2d');
+  }, [can3d, loadingMode, switchMode]);
 
   // ---- 2D canvas render loop (active only in 2D mode)
 
@@ -468,7 +478,7 @@ export function MapCanvas({
         </div>
       )}
       <div className="camctl-bar">
-        <div className="camctl" role="group" aria-label="View dimension">
+        <div className="camctl" role="group" aria-label="View dimension" title={can3d ? undefined : NO_3D}>
           <button
             type="button"
             aria-pressed={mode === '2d'}
@@ -480,7 +490,8 @@ export function MapCanvas({
             type="button"
             aria-pressed={mode === '3d'}
             aria-busy={loadingMode === '3d'}
-            disabled={loadingMode != null}
+            disabled={loadingMode != null || !can3d}
+            aria-description={can3d ? undefined : NO_3D}
             className={loadingMode === '3d' ? 'loading' : undefined}
             onClick={() => switchMode('3d')}
           >
@@ -490,7 +501,8 @@ export function MapCanvas({
             type="button"
             aria-pressed={mode === '3d+'}
             aria-busy={loadingMode === '3d+'}
-            disabled={loadingMode != null}
+            disabled={loadingMode != null || !can3d}
+            aria-description={can3d ? undefined : NO_3D}
             className={loadingMode === '3d+' ? 'loading' : undefined}
             onClick={() => switchMode('3d+')}
           >

@@ -103,6 +103,7 @@ export default function App() {
             drawEveryMs={g.running && g.speed === 'max' ? MAX_DRAW_MS : 0}
             speed={g.speed}
             running={g.running}
+            levelId={sim.level.id}
           >
             {g.debriefOpen && sim.over && (
               <RunReport

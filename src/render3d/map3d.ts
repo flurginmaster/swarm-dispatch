@@ -1343,6 +1343,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       beacon: mechPool('beacon'),
       guard: mechPool('guard'),
       forger: mechPool('forger'),
+      mimic: mechPool('mimic'),
     };
     dioramaHaulerHidden = {
       chassis: createInstancedMesh(mechGeometries.hauler.chassis, mechHiddenMat, agentPoolCapacity, false, dioramaAgents),
