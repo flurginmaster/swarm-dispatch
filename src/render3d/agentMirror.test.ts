@@ -389,11 +389,45 @@ describe('AgentMirror3D Read-Only Mirror', () => {
     expect(pForger).toBeDefined();
     expect(pForger!.color).toBe(PALETTE.danger);
     expect(pForger!.rigColor).toBe(PALETTE.trail);
-    expect(pForger!.forging).toBe(true);
+    expect(pForger!.forgePhase).toBe('prowl');
 
     const pHauler = projected.find((p) => p.id === hauler.id);
     expect(pHauler).toBeDefined();
     expect(pHauler!.misled).toBe(true);
+  });
+
+  it('follows a forger from prowl to stalk to laying through a real Lure run', () => {
+    const idx = LEVELS.findIndex((l) => l.id === 'lure');
+    const sim = createSim(LEVELS[idx], withDefaults(LEVELS[idx]), levelSeed(idx));
+    const mirror = new AgentMirror3D();
+    const last = new Map<number, string>();
+    const changes = new Set<string>();
+    for (let t = 0; t < 900; t++) {
+      step(sim);
+      const snap = mirror.update(sim, PALETTE, { dtMs: 1000 / TPS, speed: 1, running: true, viewFleet: null });
+      const drawn = new Set<number>();
+      for (const p of snap.agents.slice(0, snap.count)) {
+        if (p.role !== 'forger') {
+          expect(p.forgePhase).toBeNull();
+          continue;
+        }
+        drawn.add(p.id);
+        const a = sim.agents.find((x) => x.id === p.id)!;
+        expect(p.forgePhase).toBe(a.state === 'recruit' ? 'lay' : a.state === 'seek' ? 'stalk' : 'prowl');
+        expect(p.trailLeft > 0).toBe(p.forgePhase === 'lay' && a.forge!.left > 0);
+        expect(p.trailLeft).toBeLessThanOrEqual(1);
+        if (p.forgePhase !== 'stalk') expect(p.aim).toBe(0);
+        if (p.fork.shown) expect(sim.shown[a.forge!.fork]).toBe(1);
+        const before = last.get(p.id);
+        if (before && before !== p.forgePhase) {
+          changes.add(`${before}>${p.forgePhase}`);
+          expect(p.phaseAge).toBeLessThan(1.01 / TPS);
+        }
+        last.set(p.id, p.forgePhase!);
+      }
+      for (const id of last.keys()) if (!drawn.has(id)) last.delete(id);
+    }
+    expect([...changes]).toEqual(expect.arrayContaining(['prowl>stalk', 'stalk>lay', 'lay>prowl']));
   });
 
   it('projects Hidden in Plain Sight hauler coats, hidden state, and blown cover', () => {

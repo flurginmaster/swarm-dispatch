@@ -9,6 +9,17 @@ const BLOCKED_THRESHOLD = 8;
 /** A guard's sighting this many ticks old still counts as this moment, as in 2D. */
 const SIGHT_TICKS = 2;
 
+/** What a forger is about (Lure): looking for a trail, closing on one it smelled, or laying a false branch. */
+export type ForgePhase = 'prowl' | 'stalk' | 'lay';
+
+function forgePhase(a: Agent): ForgePhase | null {
+  if (a.role !== 'forger') return null;
+  return a.state === 'recruit' ? 'lay' : a.state === 'seek' ? 'stalk' : 'prowl';
+}
+
+/** A hauler that was following a trail has just come to the end of a forged one (Lure). */
+export const forgedTrailEnded = (a: Agent, wasOnTrail: boolean) => wasOnTrail && !a.onTrail && misled(a);
+
 /** Palette tokens required to color 3D Agents, payloads, and ground status rings. */
 export interface AgentPalette {
   scout: string;
@@ -55,8 +66,21 @@ export interface ProjectedAgent {
   carryingOre: boolean;
   carryingRubble: boolean;
   plantedBeacon: boolean;
-  forging: boolean;
+  /** Lure: what a forger is about, or null for every other role. */
+  forgePhase: ForgePhase | null;
+  /** Seconds a forger has been about it, or a hauler has been misled. Infinity when it began unseen by the mirror. */
+  phaseAge: number;
+  /** Turn from a stalking forger's heading to the trail cell it has picked, in radians. */
+  aim: number;
+  /** Share of a false trail still to lay, 0..1. */
+  trailLeft: number;
+  /** World position of the fork a false trail branches from, while the forger lays it and the fork is on seen ground. */
+  fork: { wx: number; wz: number; shown: boolean };
   misled: boolean;
+  /** Seconds since this hauler came to the end of a forged trail, or Infinity. */
+  deadEndAge: number;
+  /** This hauler trusts no trail for now, after one led it to nothing (`Config.doubt`). */
+  doubting: boolean;
   /** Camouflage: a hauler's coat (1 dark, 0 pale) or null when uncoated. */
   coat: 0 | 1 | null;
   /** Camouflage: true while a coated hauler matches the ground and no guard hunting its coat sees it. */
@@ -99,6 +123,11 @@ interface MirrorEntry {
   prevYaw: number;
   currYaw: number;
   seenTick: number;
+  /** Lure: what the Agent was about at the last tick, and when on the ambient clock that, and its last dead end, began. */
+  phase: ForgePhase | 'misled' | null;
+  phaseAt: number;
+  onTrail: boolean;
+  deadEndAt: number;
 }
 
 /** Returns true for fast speeds (64x, Max) that snap Agent poses and throttle redraws. */
@@ -225,6 +254,13 @@ export class AgentMirror3D {
         existing.currY = a.y;
         existing.currYaw = yaw;
         existing.seenTick = tick;
+        const phase = forgePhase(a) ?? (misled(a) ? 'misled' : null);
+        if (phase !== existing.phase) {
+          existing.phase = phase;
+          existing.phaseAt = snapPrevToCurr ? -Infinity : this.ambientTime;
+        }
+        if (!snapPrevToCurr && forgedTrailEnded(a, existing.onTrail)) existing.deadEndAt = this.ambientTime;
+        existing.onTrail = a.onTrail;
       } else {
         this.entries.set(a.id, {
           prevX: a.x,
@@ -234,6 +270,10 @@ export class AgentMirror3D {
           prevYaw: yaw,
           currYaw: yaw,
           seenTick: tick,
+          phase: forgePhase(a) ?? (misled(a) ? 'misled' : null),
+          phaseAt: -Infinity,
+          onTrail: a.onTrail,
+          deadEndAt: -Infinity,
         });
       }
     }
@@ -316,8 +356,14 @@ export class AgentMirror3D {
           carryingOre: false,
           carryingRubble: false,
           plantedBeacon: false,
-          forging: false,
+          forgePhase: null,
+          phaseAge: Infinity,
+          aim: 0,
+          trailLeft: 0,
+          fork: { wx: 0, wz: 0, shown: false },
           misled: false,
+          deadEndAge: Infinity,
+          doubting: false,
           coat: null,
           hidden: false,
           coverBlown: false,
@@ -346,7 +392,21 @@ export class AgentMirror3D {
       slot.carryingOre = a.carry > 0;
       slot.carryingRubble = a.load > 0;
       slot.plantedBeacon = a.role === 'beacon' && a.state === 'planted';
-      slot.forging = a.role === 'forger' && Boolean(a.forge && a.forge.left > 0);
+      const phase = forgePhase(a);
+      slot.forgePhase = phase;
+      slot.phaseAge = entry ? this.ambientTime - entry.phaseAt : Infinity;
+      slot.aim = phase === 'stalk' && a.goal >= 0
+        ? wrapAngle(Math.atan2(a.y - Math.floor(a.goal / w), (a.goal % w) - a.x) - yaw)
+        : 0;
+      slot.trailLeft = phase === 'lay' && a.forge && s.level.lure ? Math.min(1, a.forge.left / s.level.lure.length[1]) : 0;
+      const fork = phase === 'lay' && a.forge ? a.forge.fork : -1;
+      slot.fork.shown = fork >= 0 && Boolean(seen[fork]);
+      if (slot.fork.shown) {
+        slot.fork.wx = (fork % w) + 0.5 - halfW;
+        slot.fork.wz = Math.floor(fork / w) + 0.5 - halfH;
+      }
+      slot.deadEndAge = entry ? this.ambientTime - entry.deadEndAt : Infinity;
+      slot.doubting = a.role === 'hauler' && !opponent && !a.carry && !a.target && s.tick < a.doubtUntil;
       slot.misled = !opponent && misled(a);
       slot.coat = !opponent ? a.coat : null;
       const blown = !opponent && a.coat !== null && coverBlown(s, a);
