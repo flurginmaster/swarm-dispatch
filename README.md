@@ -83,7 +83,7 @@ The run report shows how the run moved over time, not just its totals:
 - **Activity over time:** how many haulers, and diggers, were doing each thing moment by moment.
 - **Shifting Ground stock and flows:** the canyon as a stock, rubble falling in against rubble carried out, with the crew's clearing capacity against the rate of collapse.
 
-Maps come in four sizes (44 × 28 up to 132 × 84 cells), set per mission. Scroll or pinch to zoom, drag to pan, click the minimap to jump, and select an agent then press Follow to ride along.
+Maps come in four sizes (44 × 28 up to 132 × 84 cells), set per mission. Scroll or pinch to zoom, drag to pan, click the minimap to jump, and select an agent then press Follow to ride along. Use the **2D | 3D | 3D+** toggle in the top-right controls to switch to an optional animated 3D view (left-drag to pan, right-drag or Shift-drag to orbit and tilt, click an agent to inspect or Follow). **3D** (Tactical 3D) is crisp and light; **3D+** (Diorama 3D) adds miniature mechs, lit terrain and a **Bloom** glow you can switch off; if 3D+ draws slowly, the game turns Bloom off itself. If either 3D view is still slow, it suggests 2D. While you Follow an agent in 3D+, choose **Orbit** to keep your own angle or **Chase** to ride along behind it. On a mission the 3D views are not built for yet (Mimic, for now), 3D and 3D+ are greyed out; `src/render3d/missions.ts` lists the missions they are built for.
 
 ## Run it
 
@@ -150,6 +150,7 @@ src/
     lessons*.slow.test.ts  each mission's lesson over many seeds
   game/           useGame (the React hook that owns the sim loop and settings), storage, formatting
   render/         canvas drawing (drawMap), camera math, cached terrain layer and minimap
+  render3d/       lazy-loaded Three.js 3D diorama: terrain/visibility cache, read-only agent mirror, world layers, 2D HUD overlay, billboard labels, hybrid picking, Follow camera & selection overlay
   components/     the UI: mission bar, HUD, map, legend, settings panels, chatter log, Introduction, run report, charts
 studies/          slow balance studies, run on demand (not part of npm test)
 docs/             the ontology, design notes per mission, balance studies, the lesson evidence table
@@ -167,7 +168,7 @@ scripts/ship.mjs  push, open a PR and label it for CI to merge
 
 **From settings to a run.** The panels edit `Settings`; `withDefaults` merges them over the mission's defaults into a `Config`, and `createSim(level, config, seed)` builds the run. Changing rules before Start rebuilds the run from its seed, so the run report can replay the same map and dice with one rule changed (`variantsFor` in report.ts) and check the mission's claim (`judge` in lessons.ts). The report's replays run as jobs (`src/sim/jobs.ts`) on plain data, a `RunBase` of the mission's id, each fleet's opening rules and the seed, so they can run in Web Workers: `src/game/replayPool.ts` runs up to four at once, one fewer than the computer's cores, and falls back to the page, one replay per browser task, where workers are unavailable.
 
-**Rendering.** `useGame` steps the sim on animation frames through `runFrame` (`src/game/frame.ts`): at the chosen speed, or at Max for as long as an 8 ms budget allows, never more than that budget a frame. It re-renders the panels a few times a second. At Max the map redraws about ten times a second, or at once when the player pans, zooms or picks an agent. `MapCanvas` draws through `drawMap`, which caches the terrain layer and redraws it only when `s.terrainV` changes.
+**Rendering.** `useGame` steps the sim on animation frames through `runFrame` (`src/game/frame.ts`): at the chosen speed, or at Max for as long as an 8 ms budget allows, never more than that budget a frame. It re-renders the panels a few times a second. At Max the map redraws about ten times a second, or at once when the player pans, zooms or picks an agent. `MapCanvas` draws through `drawMap`, which caches the terrain layer and redraws it only when `s.terrainV` changes. The 3D views are one lazy-loaded Three.js scene (`src/render3d/map3d.ts`), which reads the sim through its own mirror and never writes to it. **3D** keeps to simple shapes; **3D+** adds mechs, lit terrain, particles and glow on the same renderer, all generated at runtime and for show only. Unseen ground stays hidden in both. The reasons behind the design are in `docs/adr/`.
 
 The tests assert each mission's lesson over many seeds (for example, Stubborn deadlocks in The Gap and Priority wins), so a change that breaks what a mission teaches fails `npm test`. Balance claims are checked over many seeds and on the mission's own seed (`levelSeed`), never on one run.
 
@@ -183,7 +184,7 @@ Each mission's run report lists the research behind its idea, with links (see [d
 
 ## Stack
 
-Vite, React, TypeScript and Vitest. Fonts are self-hosted through Fontsource.
+Vite, React, TypeScript, Three.js (lazy-loaded 3D view) and Vitest. Fonts are self-hosted through Fontsource.
 
 ## License
 
