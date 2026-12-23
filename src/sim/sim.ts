@@ -4914,17 +4914,6 @@ export function debrief(s: Sim): string[] {
     if (diggers && churn > tr.moved * 0.3)
       tips.push(`${Math.round((churn / tr.moved) * 100)}% of the rubble diggers picked up was rubble another digger had already moved. Small piles out of sight of the wall drew diggers away from it.`);
   }
-  if (s.over === 'lose' && !tips.length)
-    tips.push(`You were ${s.quota - player(s).delivered} ore short. Try a different mix of agents.`);
-  if (s.over === 'win' && !tips.length)
-    tips.push(
-      starsFor(s) < 3
-        ? 'Faster is possible. Try a different mix of agents, or another way to share news.'
-        : s.level.random
-          ? 'Clean run. Press Try again for a fresh map and see whether the same rules still hold.'
-          : LEVELS[LEVELS.length - 1].id === s.level.id
-            ? 'Clean run. Try the mission again with other rules, and see which of them it really needs.'
-            : 'Clean run. Try the next mission, where the same rules will break.',
-    );
+  // No tip grades the run: with nothing that held the fleet back, there is nothing to say.
   return tips;
 }

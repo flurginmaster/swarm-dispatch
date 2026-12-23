@@ -94,7 +94,7 @@ Before that, three rockfalls were scripted: a gap at 1:00, the only closure at 3
 
 Agents under a rockfall scramble clear to the nearest open cell outside it before it lands. A digger walled in by rubble drops its load at once, onto the fullest cell beside it that has room and never back where it took it from. This rule is shared with Shifting Ground.
 
-**The fleet.** There are 18 slots, all workers, with or without radio. The mission is an experiment, with no quota: it runs the full 8 minutes and reports the ore home. A quota only stood for how quickly the crew turns to digging and back, which depends as much on where the rocks fall, and a run that showed the lesson was reported as lost for falling 2 ore short. It was 125 ore, and 160 when the road closed once a run.
+**The fleet.** There are 18 slots, all workers, with or without radio. The mission has no set amount of ore to end it: it runs the full 8 minutes and reports the ore home. A set amount only stood for how quickly the crew turns to digging and back, which depends as much on where the rocks fall, and a run that showed the lesson was reported as lost for falling 2 ore short. It was 125 ore, and 160 when the road closed once a run.
 
 **The report.** A chart shows how many workers were hauling and how many digging over the run, whatever each was doing within its task, with the times the road was shut shaded and each rockfall marked (`RoleTimeline` in `src/components/Dynamics.tsx`). The suggestions at the end say how the crew answered each big fall: how soon the first worker dug, when the road reopened, and when the last went back to hauling (`closureResponses` in `src/sim/sim.ts`).
 

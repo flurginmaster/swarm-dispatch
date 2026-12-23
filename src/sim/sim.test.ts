@@ -550,7 +550,7 @@ describe('run report', () => {
     const lost = play(i, { crew: { ...LEVELS[i].defaults.crew, beacon: 0 } });
     expect(lost.over).toBe('lose');
     const text = story(lost).join(' ');
-    expect(text).toContain('short');
+    expect(text).toContain('58 of 64 ore home');
     expect(text).toMatch(/Haulers spent \d+%/);
     expect(text).toMatch(/When time ran out/);
   });

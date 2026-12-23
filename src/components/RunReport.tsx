@@ -36,7 +36,18 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
   const colony = sim.level.growth ? cycles(sim) : null;
   // Evolution holds its colony at one size, so its phase plot follows the make-up instead. Co-evolution's colonies grow and shrink.
   const steady = !!sim.fleets[0].cfg.evolve && !sim.fleets[0].cfg.breed;
-  const outcome = mimicOutcome(sim);
+  // What ended the run, in plain words: the storm is the world's clock, not something to beat.
+  const outcome =
+    mimicOutcome(sim) ??
+    (won
+      ? `${sim.quota} ore home at ${clock(sim.tick)}`
+      : sim.over === 'lose'
+        ? `The storm came with ${player(sim).delivered} of ${sim.quota} ore home`
+        : sim.tick < sim.limit
+          ? allHome(sim) && sim.level.endsMinedOut
+            ? `All the ore home at ${clock(sim.tick)}`
+            : `The run ended at ${clock(sim.tick)}`
+          : `The storm ended the run at ${clock(sim.tick)}`);
   const { explored, waitFrac } = stats(sim);
   const lines = useMemo(() => story(sim), [sim]);
   const tips = useMemo(() => debrief(sim), [sim]);
@@ -51,8 +62,8 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
       <article className="report" role="dialog" aria-modal="true" aria-labelledby="report-title">
         <header className="report-head">
           <div>
-            <span className="tag">{sim.level.name} · {exp ? 'experiment results' : 'run report'}</span>
-            <h2 id="report-title">{outcome ?? (exp ? 'Experiment complete' : won ? 'Quota met' : 'The storm hit first')}</h2>
+            <span className="tag">{sim.level.name} · run report</span>
+            <h2 id="report-title">{outcome}</h2>
           </div>
         </header>
 
@@ -533,7 +544,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
         {quota && (
           <>
             <line className="quota" x1={PAD.l} x2={CW - PAD.r} y1={y(sim.quota)} y2={y(sim.quota)} />
-            <text className="axis" x={CW - PAD.r} y={y(sim.quota) - 5} textAnchor="end">quota {sim.quota}</text>
+            <text className="axis" x={CW - PAD.r} y={y(sim.quota) - 5} textAnchor="end">ends at {sim.quota}</text>
           </>
         )}
         {others.map((r, k) => (
@@ -900,7 +911,7 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
                   : exp
                   ? `${pct(measure(row.here))} ${word}, ${row.here.delivered} ore`
                   : row.here.over === 'win'
-                    ? `quota met at ${clock(row.here.tick)}`
+                    ? `${sim.quota} ore home at ${clock(row.here.tick)}`
                     : `${row.here.delivered} ore by the storm`}
             </span>
             <span role="cell">

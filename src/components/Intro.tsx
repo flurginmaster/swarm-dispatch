@@ -375,7 +375,6 @@ export function Intro({ current, onPlay, onClose }: Props) {
                     <div>
                       <small>
                         Mission {i + 1}
-                        {level.experiment && ' · Experiment'}
                       </small>
                       <b>{level.name}</b>
                     </div>
