@@ -3037,14 +3037,16 @@ function forgeStep(s: Sim, a: Agent, v: Fleet, out: Int16Array): boolean {
 
 // ---------------------------------------------------------------- beacons
 
-/** Draws to find a spot for a beacon that keeps its spacing, before it takes the best spot drawn. */
+/** Spots drawn for each beacon, to find the one that stands nearest its spacing. */
 const BEACON_DRAWS = 400;
 
 /**
- * Beacons are set out before the run, as part of the fleet: each on a random open cell that can be reached
- * from base, at least `spacing` cells from the fleet's other beacons and half that from base. If no drawn
- * spot keeps that spacing, it takes the drawn spot farthest from the rest. Where they stand is the mission's
- * doing, not a choice any agent makes. The draws come from the fleet's own dice.
+ * Beacons are set out before the run, as part of the fleet, about `spacing` cells apart: of the open cells drawn
+ * that can be reached from base, each takes the one nearest the spacing while keeping at least that from the
+ * fleet's other beacons and half that from base. (Taking the first that kept it, they stood wherever the first
+ * draw fell, and on a big map that was far apart whatever the spacing.) If no drawn spot keeps the spacing, it
+ * takes the drawn spot farthest from the rest. Where they stand is the mission's doing, not a choice any agent
+ * makes. The draws come from the fleet's own dice.
  */
 function setOut(s: Sim, f: Fleet, a: Agent) {
   const g = s.grid;
@@ -3082,16 +3084,27 @@ function setOut(s: Sim, f: Fleet, a: Agent) {
     const i = (f.rand() * g.size) | 0;
     if (!reached[i] || s.rock[i] || s.free[i] || s.occ[i] || !roomy(i)) continue;
     const v = fit(i % g.w, (i / g.w) | 0);
-    if (v > bestFit) {
+    // Below 1, farther is better; from 1 up, the spot nearest 1 stands nearest the spacing.
+    if (bestFit < 1 ? v > bestFit : v >= 1 && v < bestFit) {
       best = i;
       bestFit = v;
     }
-    if (v >= 1) break;
   }
   if (best < 0) return;
   a.x = a.rx = best % g.w;
   a.y = a.ry = (best / g.w) | 0;
   note(s, agentLabel(a), `set out at (${a.x},${a.y})`, 'b', a.fleet);
+}
+
+/**
+ * How far a fleet's beacons stand from one another, as set out: each one's distance to its nearest fellow, the
+ * closest and the widest of those. Null with fewer than two beacons.
+ */
+export function beaconGaps(s: Sim, f: Fleet = s.fleets[0]): { closest: number; widest: number } | null {
+  const bs = s.agents.filter((b) => b.role === 'beacon' && b.fleet === f.id);
+  if (bs.length < 2) return null;
+  const near = bs.map((a) => Math.min(...bs.filter((b) => b !== a).map((b) => Math.hypot(a.x - b.x, a.y - b.y))));
+  return { closest: Math.min(...near), widest: Math.max(...near) };
 }
 
 /** A beacon stays where it was set out and relays radio: it passes on what it hears, on its beat, without using a hop. */
@@ -4846,8 +4859,9 @@ export function debrief(s: Sim): string[] {
   if (c.comm === 'silent' && scouts > 0 && !board)
     tips.push('Your scouts found things but had no way to tell anyone. In silent mode they only use up budget.');
   if (beacons > 0 && c.comm !== 'radio') tips.push('Beacons only relay radio. Without radio they just stand there.');
-  if (beacons > 1 && c.comm === 'radio' && c.spacing > (c.beaconRange ?? c.range))
-    tips.push(`Beacons set out ${c.spacing} cells apart, but their radios only reach ${c.beaconRange ?? c.range}. Each beacon was out of earshot of the next, so news could not hop along the chain.`);
+  const gaps = beacons > 1 && c.comm === 'radio' ? beaconGaps(s) : null;
+  if (gaps && gaps.widest > (c.beaconRange ?? c.range))
+    tips.push(`One beacon stood ${Math.round(gaps.widest)} cells from the nearest other, but their radios only reach ${c.beaconRange ?? c.range}. It was out of earshot of the rest, so news could not hop along the chain through it.`);
   if (explored < 0.4 && s.over === 'lose')
     tips.push(`Only ${Math.round(explored * 100)}% of the map was ever seen. Scouts see 7 cells, haulers 2.`);
   if (c.policy === 0 && s.peakStuck >= 2)
@@ -4900,17 +4914,6 @@ export function debrief(s: Sim): string[] {
     if (diggers && churn > tr.moved * 0.3)
       tips.push(`${Math.round((churn / tr.moved) * 100)}% of the rubble diggers picked up was rubble another digger had already moved. Small piles out of sight of the wall drew diggers away from it.`);
   }
-  if (s.over === 'lose' && !tips.length)
-    tips.push(`You were ${s.quota - player(s).delivered} ore short. Try a different mix of agents.`);
-  if (s.over === 'win' && !tips.length)
-    tips.push(
-      starsFor(s) < 3
-        ? 'Faster is possible. Try a different mix of agents, or another way to share news.'
-        : s.level.random
-          ? 'Clean run. Press Try again for a fresh map and see whether the same rules still hold.'
-          : LEVELS[LEVELS.length - 1].id === s.level.id
-            ? 'Clean run. Try the mission again with other rules, and see which of them it really needs.'
-            : 'Clean run. Try the next mission, where the same rules will break.',
-    );
+  // No tip grades the run: with nothing that held the fleet back, there is nothing to say.
   return tips;
 }

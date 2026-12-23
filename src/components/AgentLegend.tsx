@@ -1,23 +1,7 @@
 import type { ReactNode } from 'react';
+import { Icon, ROLE_ICON, dot, forgerIcon, house, leadIcon } from './agentIcons';
 import { hasRival, played, rivalFleet, rolesOf, player } from '../sim';
 import type { Sim } from '../sim';
-
-/** One legend icon, drawn the way drawMap draws it, in a 16 × 16 box. */
-function Icon({ children }: { children: ReactNode }) {
-  return (
-    <svg className="legend-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      {children}
-    </svg>
-  );
-}
-
-const tri = (fill: string) => <polygon points="15,8 2,14 2,2" fill={fill} />;
-const dot = (fill: string, core?: string) => (
-  <>
-    <circle cx="8" cy="8" r="5.5" fill={fill} />
-    {core && <rect x="5" y="5" width="6" height="6" fill={core} />}
-  </>
-);
 
 interface Item {
   icon: ReactNode;
@@ -35,7 +19,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
   const trails = fixed ? fixed === 'trails' : player(sim).cfg.comm === 'trails' || has('scout');
   const radio = fixed ? fixed === 'radio' : true;
   const yours: Item[] = [];
-  if (has('scout')) yours.push({ icon: <Icon>{tri('var(--scout)')}</Icon>, label: 'Scout: sees 7 cells, carries nothing' });
+  if (has('scout')) yours.push({ icon: ROLE_ICON.scout, label: 'Scout: sees 7 cells, carries nothing' });
   if (evolves)
     yours.push(
       { icon: <Icon><circle cx="8" cy="8" r="4" fill="var(--type-0)" /></Icon>, label: 'Light hauler, empty: the lighter the type, the smaller and paler' },
@@ -46,7 +30,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
     yours.push(
       { icon: <Icon>{dot('var(--hauler)')}</Icon>, label: sim.level.switching ? 'Worker hauling, empty' : 'Hauler, empty' },
       {
-        icon: <Icon>{dot('var(--lead)')}</Icon>,
+        icon: leadIcon,
         label: `Hauler heading out on a lead (${[trails && 'a trail', radio && 'the radio'].filter(Boolean).join(' or ')})`,
       },
       { icon: <Icon>{dot('var(--hauler)', 'var(--ore)')}</Icon>, label: 'Hauler carrying ore home' },
@@ -94,18 +78,13 @@ export function AgentLegend({ sim }: { sim: Sim }) {
   if (has('beacon'))
     yours.push(
       {
-        icon: (
-          <Icon>
-            <polygon points="8,4 12,8 8,12 4,8" fill="var(--beacon)" />
-            <circle cx="8" cy="8" r="7" fill="none" stroke="var(--beacon)" strokeWidth="1" />
-          </Icon>
-        ),
+        icon: ROLE_ICON.beacon,
         label: 'Beacon, set out at the start, relaying radio',
       },
     );
   if (has('digger'))
     yours.push(
-      { icon: <Icon><rect x="3" y="3" width="10" height="10" fill="var(--digger)" /></Icon>, label: sim.level.switching ? 'Worker digging' : 'Digger' },
+      { icon: ROLE_ICON.digger, label: sim.level.switching ? 'Worker digging' : 'Digger' },
       {
         icon: (
           <Icon>
@@ -117,7 +96,7 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       },
     );
   if (has('guard'))
-    yours.push({ icon: <Icon><polygon points="3,3 13,3 13,9 8,14 3,9" fill="var(--guard)" /></Icon>, label: 'Guard: knocks ore out of rival haulers' });
+    yours.push({ icon: ROLE_ICON.guard, label: 'Guard: knocks ore out of rival haulers' });
   yours.push({
     icon: (
       <Icon>
@@ -128,24 +107,12 @@ export function AgentLegend({ sim }: { sim: Sim }) {
     label: 'Red ring: blocked by another agent for a while',
   });
 
-  // Lure's rival fields only forgers: a hook in your trail color, and the false trail it lays.
+  // Lure's rival fields only forgers (a hook in your trail color), and the false trail they lay.
   const lure = !!sim.level.lure;
-  const forgerIcon = (
-    <Icon>
-      <path d="M10 2 V10 A3.5 3.5 0 0 1 3 10 L3 7" fill="none" stroke="var(--danger)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M10 2 V10 A3.5 3.5 0 0 1 3 10 L3 7" fill="none" stroke="var(--trail)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-    </Icon>
-  );
   const falseTrailIcon = (
     <Icon>
       <rect x="2" y="2" width="12" height="12" fill="var(--trail)" opacity="0.5" />
       <line x1="3" y1="13" x2="13" y2="3" stroke="var(--danger)" strokeWidth="2" />
-    </Icon>
-  );
-  // Mimic's colony fields only mimics: a house in your trail color, and the false trail home it lays.
-  const house = (faint: boolean) => (
-    <Icon>
-      <path d={faint ? 'M8 4.5 L11 7 V11 H5 V7 Z' : 'M8 2.5 L13.5 7 V13.5 H2.5 V7 Z'} fill="var(--trail)" stroke="var(--danger)" strokeWidth="1.4" strokeLinejoin="round" opacity={faint ? 0.6 : 1} />
     </Icon>
   );
   const rivals: Item[] = sim.level.mimic

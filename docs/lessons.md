@@ -24,16 +24,16 @@ Each row is 40 pairs on new dice, starting from the mission's defaults; the last
 
 | Mission | Claim | Measure (tolerance) | Shown | Against | Even | Own seed |
 | --- | --- | --- | --- | --- | --- | --- |
-| First Light | Scouts that can tell haulers what they found get a fleet to its quota sooner than haulers alone | How soon the quota was met, or how near the fleet got (5% of quota) | 39 | 1 | 0 | Shown (34 of 38 ore when the storm came vs quota met at 1:30) |
+| First Light | Scouts that can tell haulers what they found bring the fleet's ore home sooner than haulers alone | How soon the ore that ends the run was home, or how much was home when the storm came (within 5%) | 39 | 1 | 0 | Shown (34 of 38 ore when the storm came vs 38 ore home at 1:30) |
 | Needle Field | Radio gets news of a find to a hauler sooner than a trail | Time from spotted to a hauler knowing (2 s) | 37 | 0 | 3 | Shown (13 s vs 6 s) |
 | The Gap | Under Priority, agents spend less time waiting on each other than under Shuffle | Agent time spent waiting (3 points) | 40 | 0 | 0 | Shown (23% vs 1%) |
-| Running Dry | Radio gets the fleet onto the new deposits, and to its quota, sooner than trails | How soon the quota was met, or how near the fleet got (5% of quota) | 34 | 0 | 6 | Shown (72 of 76 ore when the storm came vs quota met at 2:07) |
-| Echo Canyon | With beacons to relay it, news of the far finds reaches the fleet, and it gets to its quota sooner than without | How soon the quota was met, or how near the fleet got (5% of quota) | 38 | 1 | 1 | Shown (quota met at 2:23 vs 58 of 64 ore when the storm came) |
+| Running Dry | Radio gets the fleet onto the new deposits, and its ore home, sooner than trails | How soon the ore that ends the run was home, or how much was home when the storm came (within 5%) | 34 | 0 | 6 | Shown (72 of 76 ore when the storm came vs 76 ore home at 2:07) |
+| Echo Canyon | With beacons to relay it, news of the far finds reaches the fleet, and it brings its ore home sooner than without | How soon the ore that ends the run was home, or how much was home when the storm came (within 5%) | 38 | 1 | 1 | Shown (64 ore home at 2:23 vs 58 of 64 ore when the storm came) |
 | Shifting Ground | By the end of the run, diggers have kept the short way open, where with no diggers it has closed | Share of the last third of the run open (5 points) | 38 | 0 | 2 | Shown (100% vs 0%) |
 | All Hands | When a rockfall closes the road, the crew turns to digging, each worker by its own threshold, and goes back to hauling once the road reopens | Observed in the run itself: at least half the crew digging after each closure, and digging down to a quarter of that once the road reopens | 31 | 0 | 9 | Shown (all 18 dug after each fall; most were hauling again 14 s and 13 s after the road reopened) |
 | Free Play | On any map, a fleet that shares what it finds brings all the ore home sooner than haulers who each search alone | Time to bring all the ore home (10 s) | 39 | 0 | 1 | Shown (all the ore home at 2:43 vs 4:16) |
 | Sandbox | At scale, Priority right of way brings all the ore home sooner than Shuffle | Time to bring all the ore home (10 s) | 23 | 1 | 16 | Shown (all the ore home at 5:49 on Shuffle vs 5:27 on Priority) |
-| Common Picture | One picture for the whole fleet, even one read only at base, gets the fleet to its quota sooner than radio news passed between peers | How soon the quota was met, or how near the fleet got (5% of quota) | 35 | 0 | 5 | Shown (116 of 118 ore when the storm came vs quota met at 2:40) |
+| Common Picture | One picture for the whole fleet, even one read only at base, gets the fleet to 118 ore home sooner than radio news passed between peers | How soon the ore that ends the run was home, or how much was home when the storm came (within 5%) | 35 | 0 | 5 | Shown (116 of 118 ore when the storm came vs 118 ore home at 2:40) |
 | Contested Ground | Between two otherwise equal fleets, the one whose guards knock loads loose takes the larger share of the field | Your share of the field (3 points) | 40 | 0 | 0 | Shown (24% against a hostile rival vs 46% against a passive one) |
 | Boom and Bust | A colony held to 40 agents brings home more ore than one that grows as big as its store allows | Ore home (30 ore) | 40 | 0 | 0 | Shown (1406 vs 1653 ore home) |
 | Evolution | While the ore near base is plentiful the colony turns heavy, and once it runs short the colony turns light | Observed in the run itself: a mean hauler type of at least 1.8 (of 3) while the near ore lasts, and at least 0.75 lower by the last minute | 39 | 1 | 0 | Shown (mean type 2.6 by 4:04, light haulers ahead from 11:00, 0.1 at the end) |
@@ -48,7 +48,7 @@ Mimic also runs 25 minutes, so the same test checks it in the same way: 8 pairs 
 
 Free Play and Sandbox teach emergence on random maps, so their claims are about rules that hold on any map, and each row is 40 new maps. Their rows are from the test's own check, from the defaults, recounted on December 6.
 
-Both are experiments with no quota and no stars: a run goes on until every unit of ore is home, with a 15-minute limit as a backstop, and the claim is measured on how long that took (a run that hits the limit counts as the whole 15 minutes).
+Neither has a set amount of ore to end it: a run goes on until every unit of ore is home, with a 15-minute limit as a backstop, and the claim is measured on how long that took (a run that hits the limit counts as the whole 15 minutes).
 
 - **Finish times.** Over the own seed and 40 new seeds, with a 25-minute limit so that no run was cut short:
 

@@ -28,7 +28,7 @@ export interface Measure {
   higher: boolean;
   /** The smallest difference that counts; anything closer is "about even". */
   tol: number;
-  /** A run on this measure, for a sentence: "31% of agent time", "quota met at 2:14". */
+  /** A run on this measure, for a sentence: "31% of agent time", "38 ore home at 2:14". */
   show: (s: Sim) => string;
 }
 
@@ -178,11 +178,11 @@ const ORE: Measure = {
   show: (s) => `${player(s).delivered} ore home`,
 };
 const RESULT: Measure = {
-  name: 'how soon the quota was met, or how near the fleet got before the storm',
+  name: 'how soon the ore that ends the run was home, or how much was home when the storm came',
   of: progress,
   higher: true,
   tol: 0.05,
-  show: (s) => (s.over === 'win' ? `quota met at ${clock(s.tick)}` : `${player(s).delivered} of ${s.quota} ore when the storm came`),
+  show: (s) => (s.over === 'win' ? `${s.quota} ore home at ${clock(s.tick)}` : `${player(s).delivered} of ${s.quota} ore when the storm came`),
 };
 /** Whether an open-ended run (Free Play, Sandbox) ended with every unit of ore home, before the storm. */
 export const allHome = (s: Sim) => s.over === 'done' && s.tick < s.limit;
@@ -362,7 +362,7 @@ export const LESSONS: Record<string, Lesson> = {
     concept: 'Division of labor',
     idea:
       'Scouts see far and carry nothing; haulers carry ore but see little. A fleet that splits the work, and gives scouts a way to pass on what they find, gets its ore home sooner than a fleet where every agent does everything itself.',
-    claim: 'Scouts that can tell haulers what they found get a fleet to its quota sooner than haulers alone.',
+    claim: 'Scouts that can tell haulers what they found bring the fleet\'s ore home sooner than haulers alone.',
     other: (c) =>
       (c.crew.scout ?? 0) > 0 && c.comm !== 'silent'
         ? { label: 'haulers only, no news', patch: { comm: 'silent', crew: { ...c.crew, scout: 0 } }, mineBetter: true }
@@ -397,7 +397,7 @@ export const LESSONS: Record<string, Lesson> = {
     concept: 'Adapting to change',
     idea:
       'The nearby deposits run out and new ones surface far away. A fleet can only adapt as fast as news of the change reaches it, so how news travels decides whether it switches in time.',
-    claim: 'Radio, which tells every hauler in range at once, gets the fleet onto the new deposits, and to its quota, sooner than trails.',
+    claim: 'Radio, which tells every hauler in range at once, gets the fleet onto the new deposits, and its ore home, sooner than trails.',
     other: (c) =>
       c.comm === 'radio'
         ? { label: 'trails instead of radio', patch: { comm: 'trails', crew: { ...c.crew, scout: 3 } }, mineBetter: true }
@@ -409,7 +409,7 @@ export const LESSONS: Record<string, Lesson> = {
     concept: 'Networks and relays',
     idea:
       "A radio carries only as far as its sender's power, so news of a find deep in the canyon gets home only if something passes it on. Haulers' short radios reach only those nearby, and scouts' stronger ones reach farther. A beacon stands still with the strongest radio of all and passes on everything it hears, so a scout that comes within its own range of one has its news carried far in a single step.",
-    claim: 'With beacons to relay it, news of the far finds reaches the fleet, and it gets to its quota sooner than without.',
+    claim: 'With beacons to relay it, news of the far finds reaches the fleet, and it brings its ore home sooner than without.',
     other: (c) =>
       c.comm !== 'radio'
         ? { label: 'radio with four beacons', patch: { comm: 'radio', crew: { ...c.crew, beacon: 4 } }, mineBetter: false }
@@ -560,7 +560,7 @@ export const LESSONS: Record<string, Lesson> = {
     concept: 'Shared situational awareness',
     idea:
       'A board at base holds one picture for the whole fleet: what anyone has seen, everyone can read. Radio passes news only between agents near each other, so each agent knows a different part of the map. One picture, even one read only at base, gets the fleet onto new ore sooner. It is only as fresh as its last upload, though, and it has no counterpart in a natural swarm.',
-    claim: 'One picture for the whole fleet, even one read only at base, gets the fleet to its quota sooner than radio news passed between peers.',
+    claim: 'One picture for the whole fleet, even one read only at base, gets the fleet to 118 ore home sooner than radio news passed between peers.',
     // With a board and radio both, the question is whether peer radio still adds anything once everyone shares one
     // picture. It does not, and it costs slots: the same board with no radio, its slots back as haulers, gets to the
     // quota sooner (on 40 maps and the own seed: 37 as claimed and 4 too close with a board read at base, 41 of 41
@@ -574,7 +574,7 @@ export const LESSONS: Record<string, Lesson> = {
               label: 'the same board, and no radio',
               patch: { comm: 'silent' },
               mineBetter: false,
-              claim: 'Once the fleet shares one picture, radio news between peers adds nothing: the same board with no radio, its fleet slots back as haulers, gets the fleet to its quota sooner.',
+              claim: 'Once the fleet shares one picture, radio news between peers adds nothing: the same board with no radio, its fleet slots back as haulers, gets the fleet to 118 ore home sooner.',
             }
           : { label: 'no board, radio between peers', patch: { board: 'none', comm: 'radio' }, mineBetter: true },
     measure: RESULT,

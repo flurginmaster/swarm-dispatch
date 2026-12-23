@@ -374,9 +374,9 @@ export function story(s: Sim): string[] {
   const out: string[] = [];
   const tr = s.trace;
   if (s.over === 'win') {
-    out.push(`Quota met at ${clock(s.tick)}, with ${clock(s.limit - s.tick)} to spare.`);
+    out.push(`${s.quota} ore home at ${clock(s.tick)}, which ended the run.`);
   } else if (s.over === 'lose') {
-    out.push(`The storm hit with ${player(s).delivered} of ${s.quota} ore home: ${s.quota - player(s).delivered} short.`);
+    out.push(`The storm ended the run at ${clock(s.tick)}, with ${player(s).delivered} of ${s.quota} ore home.`);
   } else if (s.over === 'done') {
     const remaining = s.deposits.reduce((n, d) => n + d.amt, 0);
     const remainingText = remaining < 1 ? 'less than 1' : String(Math.round(remaining));
@@ -392,7 +392,7 @@ export function story(s: Sim): string[] {
         ? `The colony died out at ${clock(s.tick)} with ${remainingText} ore still in the deposits`
         : s.tick < s.limit
           ? `The field was mined out at ${clock(s.tick)}`
-          : `The storm ended the experiment at ${clock(s.tick)}`;
+          : `The storm ended the run at ${clock(s.tick)}`;
     out.push(
       s.level.mimic
         ? `${end}, with ${player(s).delivered} ore home and ${s.trace.mimicry.given} handed to the mimics.`

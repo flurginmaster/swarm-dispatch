@@ -1,7 +1,8 @@
-import type { CSSProperties, ReactNode } from 'react';
-import { DIG, FILLER, GENE, ROLES, ROLE_LIST, TASK, agentLabel, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision, cfgOf, rivalFleet } from '../sim';
+import type { ReactNode } from 'react';
+import { DIG, FILLER, GENE, ROLES, ROLE_LIST, TASK, agentLabel, beaconGaps, fleetPlan, fleetSize, linkCost, radioCost, rolesOf, thresholdOf, vision, cfgOf, rivalFleet } from '../sim';
 import type { Agent, Board, Breed, Comm, Config, Contest, DropRule, Evolve, Growth, Level, Policy, Report, RivalStance, Role, Settings, Sim, TrailPick } from '../sim';
 import { Segmented } from './Segmented';
+import { ROLE_ICON, leadIcon } from './agentIcons';
 
 const DROP_NOTE: Record<DropRule, string> = {
   heap: 'Carry a load 2 to 4 cells and drop it on the biggest pile allowed there. Rubble ends up in a few big heaps.',
@@ -12,6 +13,16 @@ const DROP_NOTE: Record<DropRule, string> = {
   clear:
     'Only take rubble where rock walls crowd in, or from a worn path. Carry it toward wider ground and drop it where the walls have opened out and little rubble lies. Trips are long, but rubble leaves the tight places for good.',
 };
+
+/** What the beacon spacing does, and how far apart the beacons set out for this run actually stand. */
+function spacingNote(sim: Sim, c: Config): string {
+  const reach = c.beaconRange ?? c.range;
+  const gaps = beaconGaps(sim);
+  if (gaps && gaps.widest > reach)
+    return `One beacon stands ${Math.round(gaps.widest)} cells from the nearest other, past a beacon's radio (${reach}), so it will not hear the rest.`;
+  const room = gaps && gaps.closest < c.spacing - 1 ? ` This map has no room for them all that far apart: the closest two stand ${Math.round(gaps.closest)} cells apart.` : '';
+  return `Before the run, beacons are set out at random about this far apart, and at least half that from base. They come on top of the budget.${room}`;
+}
 
 const COMM_NOTE: Record<Comm, string> = {
   silent: 'No sharing. Each agent only knows what it has seen and remembers its own last deposit.',
@@ -154,13 +165,17 @@ export function FleetPanel({ sim, fleet = 0, configure }: ConfigProps) {
       )}
       <div className="legend">
         {roles.map((d) => (
-          <span key={d.role} style={{ '--c': `var(--${d.role})` } as CSSProperties}>
+          <span key={d.role}>
+            {ROLE_ICON[d.role]}
             {d.name}s: {d.blurb}
           </span>
         ))}
-        <span style={{ '--c': 'var(--lead)' } as CSSProperties}>hauler on a lead</span>
+        <span>{leadIcon}hauler on a lead</span>
         {sim.level.switching && (
-          <span style={{ '--c': 'var(--digger)' } as CSSProperties}>worker digging: slow, sees 4, carries 4 rubble</span>
+          <span>
+            {ROLE_ICON.digger}
+            worker digging: slow, sees 4, carries 4 rubble
+          </span>
         )}
       </div>
       {adjustable.map((d) => (
@@ -190,9 +205,7 @@ export function FleetPanel({ sim, fleet = 0, configure }: ConfigProps) {
               ? 'Greyed out while there are no beacons: add some above for this to matter.'
               : c.comm !== 'radio'
                 ? 'Greyed out because beacons relay only radio: choose Radio under How they share news for this to matter.'
-                : c.spacing > (c.beaconRange ?? c.range)
-                  ? `Wider than a beacon's radio (${c.beaconRange ?? c.range}), so no beacon will hear the next.`
-                  : 'Beacons are set out at random before the run, at least this far apart, and half that from base. They come on top of the budget.'}
+                : spacingNote(sim, c)}
           </div>
         </Ctl>
       )}

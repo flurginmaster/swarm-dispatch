@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { COMPLEXITY, DIMENSIONS, LESSONS, LEVELS, ROLES } from '../sim';
 import type { ComplexityRank, Dimension, Role } from '../sim';
 import { Pips } from './Pips';
+import { ROLE_ICON } from './agentIcons';
 
 interface Props {
   current: number;
@@ -144,7 +145,7 @@ export function Intro({ current, onPlay, onClose }: Props) {
           <ul className="roles">
             {ROLE_ORDER.map((r) => (
               <li key={r}>
-                <i className={`dot ${r}`} aria-hidden="true" />
+                {ROLE_ICON[r]}
                 <b>{ROLES[r].name[0].toUpperCase() + ROLES[r].name.slice(1)}s</b>
                 <span>{ROLE_JOB[r]}</span>
               </li>
@@ -374,7 +375,6 @@ export function Intro({ current, onPlay, onClose }: Props) {
                     <div>
                       <small>
                         Mission {i + 1}
-                        {level.experiment && ' · Experiment'}
                       </small>
                       <b>{level.name}</b>
                     </div>
