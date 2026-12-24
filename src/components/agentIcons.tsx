@@ -33,6 +33,14 @@ export const house = (faint: boolean) => (
   </Icon>
 );
 
+/** A miner (Symbiosis): a hexagon in the miners' color, with a core of what it carries. */
+export const hex = (core?: string) => (
+  <Icon>
+    <polygon points="12.3,5.5 12.3,10.5 8,13 3.7,10.5 3.7,5.5 8,3" fill="var(--miner)" transform="translate(8 8) scale(1.25) translate(-8 -8)" />
+    {core && <polygon points="10.2,6.7 10.2,9.3 8,10.6 5.8,9.3 5.8,6.7 8,5.4" fill={core} />}
+  </Icon>
+);
+
 /** Each agent type as the 2D map draws it, in its usual state: empty-handed, out working. */
 export const ROLE_ICON: Record<Role, ReactNode> = {
   scout: <Icon>{tri('var(--scout)')}</Icon>,
@@ -47,6 +55,7 @@ export const ROLE_ICON: Record<Role, ReactNode> = {
   guard: <Icon><polygon points="3,3 13,3 13,9 8,14 3,9" fill="var(--guard)" /></Icon>,
   forger: forgerIcon,
   mimic: house(false),
+  miner: hex(),
 };
 
 /** A hauler heading out on a lead. */

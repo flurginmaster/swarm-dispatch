@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { GENE, ROLES, TPS, TRACE_EVERY, clock, dryDeposits, faultFlows, fleetLetter } from '../sim';
-import type { Activity, Fleet, GrowthSample, MimicSample, Role, Sim } from '../sim';
+import type { Activity, Fleet, GrowthSample, MimicSample, Role, Sim, TradeSample } from '../sim';
 import { pct } from '../game/format';
 
 // Charts of how the run moved over time, rather than what it added up to. They share the ore chart's
@@ -1073,6 +1073,86 @@ export function LureChart({ sim, compact }: { sim: Sim; compact?: boolean }) {
         )}
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- trade (Symbiosis)
+
+const NO_TRADE: TradeSample = { host: 0, miners: 0, ore: 0, food: 0, swaps: 0, lying: 0 };
+const tradeAt = (ser: TradeSample[], k: number) => ser[k] ?? NO_TRADE;
+
+/** A two-line chart over the run, from Symbiosis's samples: yours solid in the series colour, the miners' dashed in theirs. */
+function TradeLines({ sim, compact, value, names, label, idle }: {
+  sim: Sim; compact?: boolean; value: (k: number, key: 'yours' | 'theirs') => number; names: [string, string]; label: string; idle: string;
+}) {
+  const ser = sim.trace.tradeSeries;
+  const n = ser.length;
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const ks = samples(n, compact);
+  const top = niceTop(Math.max(10, ...ks.map((k) => Math.max(value(k, 'yours'), value(k, 'theirs')))));
+  const H = compact ? 110 : 140;
+  const y = (v: number) => H - PAD.b - (v / top) * (H - PAD.t - PAD.b);
+  const line = (key: 'yours' | 'theirs') => ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(value(k, key)).toFixed(1)}`).join(' ');
+  const read = (k: number) => `${names[0]} ${Math.round(value(k, 'yours'))} · ${names[1]} ${Math.round(value(k, 'theirs'))}`;
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`${label}: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, top]} y={y} />
+        <polyline className="miner-series" points={line('theirs')} />
+        <polyline className="series" points={line('yours')} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        <li><i className="s1" /> {names[0]}</li>
+        <li><i className="miner-key" /> {names[1]}</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? <><b>{clock(ht)}</b><span> · {read(hover)}</span></> : <span>{compact ? `Now: ${read(n - 1)}. ` : ''}{idle} Hover to read it.</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Each colony's agents, on one scale: do they grow together, and does one falter first? */
+export function TradePop({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const ser = sim.trace.tradeSeries;
+  return (
+    <TradeLines
+      sim={sim} compact={compact} names={['your colony', 'miners']} label="Each colony's agents over the run"
+      idle="Agents alive in each colony, on one scale."
+      value={(k, key) => (key === 'yours' ? tradeAt(ser, k).host : tradeAt(ser, k).miners)}
+    />
+  );
+}
+
+/** Each colony's running total given to the other: food that reached the miners' base, ore that reached yours. */
+export function TradeGiven({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const ser = sim.trace.tradeSeries;
+  return (
+    <TradeLines
+      sim={sim} compact={compact} names={['food your colony gave', 'ore the miners gave']} label="What each colony has given the other so far"
+      idle="Running totals: food your colony got to the miners, and ore the miners got to your colony."
+      value={(k, key) => (key === 'yours' ? tradeAt(ser, k).food : tradeAt(ser, k).ore)}
+    />
+  );
+}
+
+/** What each colony took home a minute: ore for yours, food for the miners. */
+export function TradeGoods({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const ser = sim.trace.tradeSeries;
+  const rate = (k: number, key: 'ore' | 'food') => {
+    const j = Math.max(0, k - 60 * PER_S);
+    const span = (k - j) / PER_S / 60;
+    return span > 0 ? (tradeAt(ser, k)[key] - tradeAt(ser, j)[key]) / span : 0;
+  };
+  return (
+    <TradeLines
+      sim={sim} compact={compact} names={['ore home a minute', 'food the miners took home']} label="What each colony took home a minute"
+      idle="Over the last minute: ore your colony took home, and food the miners took home."
+      value={(k, key) => rate(k, key === 'yours' ? 'ore' : 'food')}
+    />
   );
 }
 

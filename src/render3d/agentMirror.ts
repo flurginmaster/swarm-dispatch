@@ -1,4 +1,4 @@
-import { DIRS, TPS, coverBlown, hidden, huntedCoat, misled } from '../sim';
+import { DIRS, TPS, coverBlown, freeloading, hidden, huntedCoat, misled } from '../sim';
 import type { Agent, AgentState, Role, Sim } from '../sim';
 import type { Speed } from '../game/frame';
 
@@ -30,6 +30,9 @@ export interface AgentPalette {
   forger: string;
   /** Mimic has no 3D view yet (its 3D buttons are greyed out: missions.ts), but every role has a colour. */
   mimic: string;
+  /** Symbiosis: the miners, and the food a trader may carry. */
+  miner: string;
+  food: string;
   ore: string;
   rubble: string;
   trail: string;
@@ -66,6 +69,8 @@ export interface ProjectedAgent {
   /** Optional secondary color for the role's rig/core (e.g., a forger's victim fleet trail color). */
   rigColor: string | null;
   carryingOre: boolean;
+  /** Symbiosis: what it carries is food, drawn in the food colour; otherwise ore. */
+  carryingFood: boolean;
   carryingRubble: boolean;
   plantedBeacon: boolean;
   /** Lure: what a forger is about, or null for every other role. */
@@ -165,9 +170,19 @@ function haulerColor(a: Agent, p: AgentPalette): string {
 }
 
 function bodyColor(a: Agent, opponent: boolean, p: AgentPalette): string {
+  // The miners are partners, not rivals: their own colour, as in 2D.
+  if (a.role === 'miner') return p.miner;
   if (opponent) return p.danger;
   if (a.role === 'hauler') return haulerColor(a, p);
   return p[a.role];
+}
+
+/** A colour faded toward the dark ground: how 3D shows an agent in the trade zone empty-handed (2D draws it hollow). */
+function faded(hex: string, keep = 0.35): string {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  const v = parseInt(hex.slice(1), 16);
+  const ch = (sh: number) => Math.round(((v >> sh) & 255) * keep + 16 * (1 - keep));
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0')}`;
 }
 
 function forgerMimicColor(s: Sim, a: Agent, p: AgentPalette): string | null {
@@ -360,6 +375,7 @@ export class AgentMirror3D {
           color: palette.hauler,
           rigColor: null,
           carryingOre: false,
+          carryingFood: false,
           carryingRubble: false,
           plantedBeacon: false,
           forgePhase: null,
@@ -395,10 +411,11 @@ export class AgentMirror3D {
       slot.wz = gy + 0.5 - halfH;
       slot.yaw = yaw;
       slot.radiusScale = haulerRadiusScale(a);
-      slot.color = bodyColor(a, opponent, palette);
+      slot.color = freeloading(s, a) ? faded(bodyColor(a, opponent, palette)) : bodyColor(a, opponent, palette);
       // A mimic's house is in the trail colour of the colony it fools: player fleet 0 (Mimic).
       slot.rigColor = a.role === 'mimic' ? palette.trail : forgerMimicColor(s, a, palette);
-      slot.carryingOre = a.carry > 0;
+      slot.carryingFood = a.carry > 0 && a.trader?.cargo === 'food';
+      slot.carryingOre = a.carry > 0 && !slot.carryingFood;
       slot.carryingRubble = a.load > 0;
       slot.plantedBeacon = a.role === 'beacon' && a.state === 'planted';
       const phase = forgePhase(a);

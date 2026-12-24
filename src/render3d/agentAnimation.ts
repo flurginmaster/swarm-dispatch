@@ -126,7 +126,7 @@ function applyMarks(pose: AgentAnimationPose, agent: ProjectedAgent): void {
 }
 
 function applyStaticStatePose(pose: AgentAnimationPose, agent: AgentFrameSnapshot['agents'][number]): void {
-  if (agent.role === 'hauler' && agent.carryingOre) {
+  if ((agent.role === 'hauler' || agent.role === 'miner') && (agent.carryingOre || agent.carryingFood)) {
     pose.payloadLift = 0.22;
   }
   if (agent.role === 'digger') {
@@ -236,8 +236,8 @@ export class AgentAnimation3D {
       ) {
         pose.rigYaw = Math.sin(snapshot.ambientTime * 2.8 + agent.id) * 0.65;
       }
-      if (agent.role === 'hauler') {
-        if (agent.carryingOre) {
+      if (agent.role === 'hauler' || agent.role === 'miner') {
+        if (agent.carryingOre || agent.carryingFood) {
           pose.payloadLift = 0.22 + Math.sin(snapshot.ambientTime * 3.5 + agent.id) * 0.03;
         }
         if (agent.state === 'mining') {

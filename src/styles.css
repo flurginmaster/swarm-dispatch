@@ -39,6 +39,9 @@
   /* Fleets after the first, on missions with several (B, C...). */
   --fleet-b: #9be26b;
   --good: #6be28b;
+  /* Symbiosis: the miners, and the food they live on (your haulers mine it for them). */
+  --miner: #c3a6ff;
+  --food: #a8d84e;
   --ground: #0f1b21;
   --fog: #070c0f;
   --rock: #2b3d47;
@@ -462,6 +465,8 @@ input[type='range'] { width: 100%; accent-color: var(--scout); margin: 2px 0; }
 }
 
 /* Contested Ground: the rival fleet's ore on the run report's chart. */
+.chart .miner-series { fill: none; stroke: var(--miner); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.legend-row .miner-key { width: 16px; height: 0 !important; border-radius: 0; border-top: 2px dashed var(--miner); vertical-align: 3px !important; }
 .chart .rival-series { fill: none; stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 5 3; }
 .legend-row .rival-key { width: 16px; height: 0 !important; border-radius: 0; border-top: 2px dashed var(--danger); vertical-align: 3px !important; }
 

@@ -653,6 +653,62 @@ export function MimicPanel({ sim, configure }: ConfigProps) {
 }
 
 /**
+ * Symbiosis: how goods change hands in the trade zone, and how willing each colony is to give. The miners' willingness
+ * is a setting of the world, kept with your own.
+ */
+export function TradePanel({ sim, configure }: ConfigProps) {
+  const c = sim.fleets[0].cfg;
+  const T = sim.level.trade!;
+  const ex = c.exchange ?? 'trade';
+  const give = c.give ?? 0.5;
+  const minerGive = c.minerGive ?? 0.5;
+  const miners = sim.fleets.find((f) => f.roles.includes('miner'));
+  const count = (pred: (a: Agent) => boolean) => sim.agents.filter(pred).length;
+  const pct = (v: number) => `${Math.round(v * 100)} in 100`;
+  const slider = (id: string, label: string, v: number, key: 'give' | 'minerGive', who: string) => (
+    <div className="ctl">
+      <div className="row">
+        <label htmlFor={id}>{label}</label>
+        <b>{v.toFixed(2)}</b>
+      </div>
+      <input type="range" id={id} min={0} max={1} step={0.05} value={v} onChange={(e) => configure({ [key]: Number(e.target.value) })} />
+      <div className="note">
+        On {pct(v)} trips {who} mines the other colony's food and brings it; on the rest it goes to the zone empty-handed, hoping to get something for nothing.
+      </div>
+    </div>
+  );
+  return (
+    <section className="panel">
+      <h3>
+        <em>T</em>The trade
+      </h3>
+      <div className="note">
+        Your colony: {count((a) => !a.fleet && a.role !== 'beacon')} agents, {Math.floor(sim.fleets[0].store)} ore in store. The miners:{' '}
+        {count((a) => a.role === 'miner')}, {Math.floor(miners?.store ?? 0)} food in store. Swaps so far: {sim.trace.trade.swaps}.
+      </div>
+      <div className="ctl">
+        <div className="row">
+          <span>How goods change hands</span>
+          <b>{ex === 'drop' ? 'Drop and take' : 'Trade'}</b>
+        </div>
+        <Segmented<'drop' | 'trade'>
+          label="How goods change hands" value={ex}
+          options={[{ value: 'drop', label: 'Drop and take' }, { value: 'trade', label: 'Trade' }]}
+          onChange={(v) => configure({ exchange: v })}
+        />
+        <div className="note">
+          {ex === 'drop'
+            ? 'An agent leaves its load anywhere in the zone, and anyone, empty-handed or not, takes any of its own colony\'s food it finds lying there.'
+            : `Goods change hands only in a swap: an agent offering a load swaps with one of the other colony offering goods of its own. Nobody swaps with empty hands. After ${T.patience} s without a swap an agent leaves its load at its colony's stash, for a nestmate to bring back.`}
+        </div>
+      </div>
+      {slider('trade-give', "Your haulers' willingness to give", give, 'give', 'a hauler')}
+      {slider('trade-miner-give', "The miners' willingness to give", minerGive, 'minerGive', 'a miner')}
+    </section>
+  );
+}
+
+/**
  * Lure: how long a hauler doubts trails after one led it to nothing, and how many of the rival's agents are forgers (a
  * setting of the world). Nothing tells a hauler a trail was forged: it only knows that a trail ended in nothing.
  */

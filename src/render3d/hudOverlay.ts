@@ -28,7 +28,7 @@ const BASE_SPRITE_WORLD_H = 1.05;
 const DEPOSIT_SPRITE_WORLD_H = 0.85;
 
 function minimapAgentColor(a: Agent, P: Palette): string {
-  if (a.carry) return P.ore;
+  if (a.carry) return a.trader?.cargo === 'food' ? P.food : P.ore;
   if (a.role !== 'hauler') return P[a.role];
   return a.gene !== null ? P.types[a.gene] : a.lead ? P.lead : P.hauler;
 }
@@ -121,7 +121,7 @@ export class HudOverlay2D {
       const a = s.agents[i];
       const rival = s.fleets[a.fleet].opponent;
       if ((rival || (vf != null && a.fleet !== vf)) && !seen[s.grid.idx(a.x, a.y)]) continue;
-      cx.fillStyle = rival ? P.danger : a.fleet ? P.fleetB : minimapAgentColor(a, P);
+      cx.fillStyle = a.role === 'miner' ? minimapAgentColor(a, P) : rival ? P.danger : a.fleet ? P.fleetB : minimapAgentColor(a, P);
       cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
     }
 

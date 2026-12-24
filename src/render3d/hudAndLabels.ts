@@ -291,7 +291,7 @@ export class BillboardLabelCache3D {
           `base:${rival.id}`,
           'base',
           rivalBaseLabel(s),
-          palette.danger,
+          s.level.trade ? (palette as { miner?: string }).miner ?? palette.danger : palette.danger,
           rival.base.x + 0.5 - halfW,
           BASE_LABEL_Y,
           rival.base.y + 0.5 - halfH,

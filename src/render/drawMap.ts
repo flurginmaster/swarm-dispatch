@@ -1,4 +1,4 @@
-import { DIG, DIRS, PING_TICKS, TPS, cfgOf, coverBlown, fleetLetter, hidden, huntedCoat, misled, played, reach, rivalFleet, vision, player } from '../sim';
+import { DIG, DIRS, PING_TICKS, TPS, cfgOf, coverBlown, fleetLetter, freeloading, hidden, huntedCoat, misled, played, reach, rivalFleet, vision, player } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -17,6 +17,9 @@ export interface Palette {
   forger: string;
   /** A mimic too: the scent of the home it fakes. */
   mimic: string;
+  /** Symbiosis: the miners' colony, and the food they live on. */
+  miner: string;
+  food: string;
   ore: string;
   trail: string;
   danger: string;
@@ -42,7 +45,7 @@ export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (n: string) => css.getPropertyValue(n).trim();
   return {
-    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), guard: v('--guard'), forger: v('--trail'), mimic: v('--trail'),
+    ground: v('--ground'), fog: v('--fog'), rock: v('--rock'), rubble: v('--rubble'), scout: v('--scout'), hauler: v('--hauler'), beacon: v('--beacon'), digger: v('--digger'), guard: v('--guard'), forger: v('--trail'), mimic: v('--trail'), miner: v('--miner'), food: v('--food'),
     ore: v('--ore'), trail: v('--trail'), danger: v('--danger'), ink: v('--ink'), mute: v('--mute'), line: v('--line'),
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'), fleetB: v('--fleet-b'),
     types: [0, 1, 2, 3].map((k) => v(`--type-${k}`)),
@@ -51,7 +54,7 @@ export function readPalette(el: Element): Palette {
 }
 
 /** How each agent type is drawn. New agent types add a shape here. */
-const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square' | 'shield' | 'hook' | 'house'> = {
+const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square' | 'shield' | 'hook' | 'house' | 'hex'> = {
   scout: 'triangle',
   hauler: 'circle',
   beacon: 'diamond',
@@ -59,6 +62,7 @@ const SHAPES: Record<Role, 'triangle' | 'circle' | 'diamond' | 'square' | 'shiel
   guard: 'shield',
   forger: 'hook',
   mimic: 'house',
+  miner: 'hex',
 };
 
 const TAU = Math.PI * 2;
@@ -128,7 +132,9 @@ function rgb(hex: string): [number, number, number] {
 
 /** A hauler's own color: its type's, on a colony that evolves, else the hauler color (or the lead color, heading out on news). */
 const haulerColor = (a: Agent, P: Palette) => (a.gene !== null ? P.types[a.gene] : a.lead && !a.carry ? P.lead : P.hauler);
-const agentColor = (a: Agent, P: Palette) => (a.carry ? P.ore : a.role !== 'hauler' ? P[a.role] : haulerColor(a, P));
+/** What an agent carries: food on Symbiosis where it carries food, else ore. */
+const cargoColor = (a: Agent, P: Palette) => (a.trader?.cargo === 'food' ? P.food : P.ore);
+const agentColor = (a: Agent, P: Palette) => (a.carry ? cargoColor(a, P) : a.role !== 'hauler' ? P[a.role] : haulerColor(a, P));
 
 /**
  * Draw one frame. Also eases each agent's render position toward its cell. `viewFleet` shows the map
@@ -295,7 +301,18 @@ export function drawMap(
   // The rival fleet's base (Contested Ground), once the fleet in view has seen it.
   // A mimic colony set to start with no mimics is no colony: no nest is drawn.
   const rb = rival && !(s.level.mimic && !rival.startCfg.crew.mimic) ? rival.base : undefined;
-  if (rb && seen[s.grid.idx(rb.x, rb.y)]) {
+  // Symbiosis: the trade zone, and the miners' home in their own color (they are partners, not rivals).
+  if (s.level.trade) drawTrade(cx, s, c, P, detailed);
+  if (rb && s.level.trade) {
+    cx.strokeStyle = P.miner;
+    cx.lineWidth = 1.5;
+    cx.strokeRect((rb.x - 1) * c + 0.5, (rb.y - 1) * c + 0.5, c * 3 - 1, c * 3 - 1);
+    if (c >= 10) {
+      cx.fillStyle = P.miner;
+      cx.font = `500 ${Math.max(8, c * 0.42)}px "IBM Plex Mono", monospace`;
+      cx.fillText('MINERS', (rb.x + 0.5) * c, (rb.y + 0.5) * c + c * 0.15);
+    }
+  } else if (rb && seen[s.grid.idx(rb.x, rb.y)]) {
     cx.strokeStyle = P.danger;
     cx.lineWidth = 1.5;
     cx.setLineDash([4, 3]);
@@ -337,7 +354,8 @@ export function drawMap(
       for (let k = 0; k < Math.min(d.amt, d.dots.length); k++) cx.fillRect(px + d.dots[k][0] * c - dot / 2, py + d.dots[k][1] * c - dot / 2, dot, dot);
       continue;
     }
-    cx.strokeStyle = P.ore;
+    const tint = d.kind === 'food' ? P.food : P.ore;
+    cx.strokeStyle = tint;
     cx.globalAlpha = d.amt > 0 ? 0.35 : 0.15;
     cx.setLineDash([3, 4]);
     cx.lineWidth = 1;
@@ -346,9 +364,9 @@ export function drawMap(
     cx.stroke();
     cx.setLineDash([]);
     cx.globalAlpha = 1;
-    const n = Math.ceil((d.amt / d.amt0) * d.dots.length);
+    const n = Math.min(d.dots.length, Math.ceil((d.amt / d.amt0) * d.dots.length));
     const dot = Math.max(1.5, c * 0.28);
-    cx.fillStyle = P.ore;
+    cx.fillStyle = tint;
     for (let k = 0; k < n; k++) {
       const [ox, oy] = d.dots[k];
       cx.fillRect(px + ox * c - dot / 2, py + oy * c - dot / 2, dot, dot);
@@ -427,7 +445,12 @@ export function drawMap(
         continue;
       }
       cx.fillStyle = a.blocked >= 8 ? P.danger : a.fleet ? P.fleetB : agentColor(a, P);
-      cx.fillRect(px - r / 2, py - r / 2, r, r);
+      if (freeloading(s, a)) {
+        // In the trade zone empty-handed, hoping for something for nothing: an outline only.
+        cx.strokeStyle = cx.fillStyle;
+        cx.lineWidth = 1.5;
+        cx.strokeRect(px - r / 2 + 0.75, py - r / 2 + 0.75, r - 1.5, r - 1.5);
+      } else cx.fillRect(px - r / 2, py - r / 2, r, r);
       // Led astray by a false trail: the false trail's red speck, at the agent's center.
       if (misled(a)) {
         cx.fillStyle = P.danger;
@@ -529,10 +552,18 @@ export function drawMap(
         cx.setLineDash([]);
       }
       cx.beginPath();
-      cx.arc(px, py, a.coat !== null ? rad * 0.8 : rad, 0, TAU);
-      cx.fill();
+      if (freeloading(s, a)) {
+        // In the trade zone empty-handed, hoping for something for nothing: a hollow ring.
+        cx.strokeStyle = cx.fillStyle;
+        cx.lineWidth = Math.max(1.2, c * 0.1);
+        cx.arc(px, py, rad - cx.lineWidth / 2, 0, TAU);
+        cx.stroke();
+      } else {
+        cx.arc(px, py, a.coat !== null ? rad * 0.8 : rad, 0, TAU);
+        cx.fill();
+      }
       if (a.carry) {
-        cx.fillStyle = P.ore;
+        cx.fillStyle = cargoColor(a, P);
         cx.fillRect(px - c * 0.2, py - c * 0.2, c * 0.4, c * 0.4);
       }
       cx.globalAlpha = 1;
@@ -609,6 +640,10 @@ export function drawMap(
     const py = (a.ry + 0.5) * c;
     cx.fillStyle = P.danger;
     cx.strokeStyle = P.danger;
+    if (a.role === 'miner') {
+      drawMiner(cx, a, px, py, c, P, detailed, freeloading(s, a));
+      continue;
+    }
     if (a.role === 'mimic') {
       // A house: what a mimic fakes is home. Outlined red, the fooled colony's trail color inside; small and faint
       // while it putters by its nest, full size when it is out or laying a false trail home.
@@ -753,6 +788,114 @@ export function drawMap(
   cx.fillRect(0, view.height - 3, view.width * frac, 3);
 }
 
+/** A hexagon's path, centred on (px, py), `k` from centre to corner. */
+function hexPath(cx: CanvasRenderingContext2D, px: number, py: number, k: number) {
+  cx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const t = Math.PI / 6 + (i * Math.PI) / 3;
+    const x = px + Math.cos(t) * k;
+    const y = py + Math.sin(t) * k;
+    if (i) cx.lineTo(x, y);
+    else cx.moveTo(x, y);
+  }
+  cx.closePath();
+}
+
+/**
+ * A miner (Symbiosis): a hexagon in the miners' color, with a core of what it carries; an outline only while it is in
+ * the trade zone empty-handed.
+ */
+function drawMiner(cx: CanvasRenderingContext2D, a: Agent, px: number, py: number, c: number, P: Palette, detailed: boolean, hollow: boolean) {
+  if (!detailed) {
+    const r = Math.max(2.5, c * 0.8);
+    cx.fillStyle = a.carry ? cargoColor(a, P) : P.miner;
+    if (hollow) {
+      cx.strokeStyle = P.miner;
+      cx.lineWidth = 1.5;
+      cx.strokeRect(px - r / 2 + 0.75, py - r / 2 + 0.75, r - 1.5, r - 1.5);
+    } else cx.fillRect(px - r / 2, py - r / 2, r, r);
+    return;
+  }
+  if (hollow) {
+    cx.strokeStyle = P.miner;
+    cx.lineWidth = Math.max(1.2, c * 0.1);
+    hexPath(cx, px, py, c * 0.46 - cx.lineWidth / 2);
+    cx.stroke();
+    return;
+  }
+  cx.fillStyle = P.miner;
+  hexPath(cx, px, py, c * 0.46);
+  cx.fill();
+  if (a.carry) {
+    cx.fillStyle = cargoColor(a, P);
+    hexPath(cx, px, py, c * 0.24);
+    cx.fill();
+  }
+}
+
+/**
+ * Symbiosis: the trade zone (a dashed outline across the canyon), each colony's stash at its own edge, goods lying in
+ * the zone (squares, ore orange and food green, with a count on a heap), and a ring where two agents just swapped.
+ */
+function drawTrade(cx: CanvasRenderingContext2D, s: Sim, c: number, P: Palette, detailed: boolean) {
+  const T = s.level.trade!;
+  const [x0, y0, x1, y1] = T.zone;
+  cx.strokeStyle = P.mute;
+  cx.globalAlpha = 0.7;
+  cx.lineWidth = 1;
+  cx.setLineDash([5, 4]);
+  cx.strokeRect(x0 * c + 0.5, y0 * c + 0.5, (x1 - x0 + 1) * c - 1, (y1 - y0 + 1) * c - 1);
+  cx.setLineDash([]);
+  cx.globalAlpha = 1;
+  if (c >= 8) {
+    cx.fillStyle = P.mute;
+    cx.font = `500 ${Math.max(8, c * 0.42)}px "IBM Plex Mono", monospace`;
+    cx.textAlign = 'center';
+    cx.fillText('TRADE ZONE', ((x0 + x1 + 1) / 2) * c, y0 * c - c * 0.3);
+  }
+  // Each colony's stash: a faint box at its own edge of the zone. Only Trade uses them.
+  if (player(s).cfg.exchange === 'trade') T.stash.forEach(([sx, sy], k) => {
+    cx.strokeStyle = k ? P.miner : P.hauler;
+    cx.globalAlpha = 0.45;
+    cx.strokeRect((sx - 0.5) * c + 0.5, (sy - 0.5) * c + 0.5, c * 2 - 1, c * 2 - 1);
+    cx.globalAlpha = 1;
+  });
+  const dot = Math.max(2, c * 0.3);
+  for (const [i, p] of s.piles) {
+    const x = i % s.grid.w;
+    const y = (i / s.grid.w) | 0;
+    const px = (x + 0.5) * c;
+    const py = (y + 0.5) * c;
+    const goods: [number, string][] = [[p.ore, P.ore], [p.food, P.food]];
+    let k = 0;
+    for (const [n, col] of goods) {
+      cx.fillStyle = col;
+      for (let j = 0; j < Math.min(n, 6); j++, k++) {
+        const ox = ((k % 3) - 1) * dot * 1.2;
+        const oy = (((k / 3) | 0) - 1) * dot * 1.2;
+        cx.fillRect(px + ox - dot / 2, py + oy - dot / 2, dot, dot);
+      }
+    }
+    if (detailed && p.ore + p.food > 6) {
+      cx.fillStyle = P.ink;
+      cx.font = `500 ${Math.max(9, c * 0.42)}px "IBM Plex Mono", monospace`;
+      cx.textAlign = 'center';
+      cx.fillText(String(p.ore + p.food), px, py - c * 0.9);
+    }
+  }
+  for (const w of s.swaps) {
+    const age = (s.tick - w.t) / (2 * TPS);
+    if (age < 0 || age > 1) continue;
+    cx.strokeStyle = P.ink;
+    cx.globalAlpha = 0.8 * (1 - age);
+    cx.lineWidth = 1.5;
+    cx.beginPath();
+    cx.arc((w.x + 0.5) * c, (w.y + 0.5) * c, c * (0.5 + 1.2 * age), 0, TAU);
+    cx.stroke();
+  }
+  cx.globalAlpha = 1;
+}
+
 function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palette, terrain: TerrainLayer, viewFleet: number | null, seen: Uint8Array) {
   const m = minimapRect(view, s.grid);
   const k = m.w / s.grid.w;
@@ -763,13 +906,13 @@ function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palett
   for (const d of s.deposits) {
     const shown = viewFleet == null ? d.seen || d.rivalSeen : !!seen[s.grid.idx(d.x, d.y)];
     if (!shown || d.amt <= 0) continue;
-    cx.fillStyle = P.ore;
+    cx.fillStyle = d.kind === 'food' ? P.food : P.ore;
     cx.fillRect(m.x + d.x * k - 1.5, m.y + d.y * k - 1.5, 3, 3);
   }
   for (const a of s.agents) {
     const rival = s.fleets[a.fleet].opponent;
     if ((rival || (viewFleet != null && a.fleet !== viewFleet)) && !seen[s.grid.idx(a.x, a.y)]) continue;
-    cx.fillStyle = rival ? P.danger : a.fleet ? P.fleetB : agentColor(a, P);
+    cx.fillStyle = a.role === 'miner' ? agentColor(a, P) : rival ? P.danger : a.fleet ? P.fleetB : agentColor(a, P);
     cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
   }
   // The part of the map the main view shows.

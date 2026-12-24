@@ -17,7 +17,7 @@ const PALETTE: AgentPalette = {
   digger: '#e9c46a',
   guard: '#8ac926',
   forger: '#2fd6b8',
-  mimic: '#2fd6b8',
+  mimic: '#2fd6b8', miner: '#c3a6ff', food: '#a8d84e',
   ore: '#ffbe0b',
   rubble: '#5e4c3c',
   trail: '#2fd6b8',
@@ -37,7 +37,7 @@ function projected(patch: Partial<ProjectedAgent> = {}): AgentFrameSnapshot {
   return {
     agents: [{
       id: 1, role: 'scout', fleet: 0, opponent: false, wx: 0, wz: 0, yaw: 0, radiusScale: 0.34, color: '#fff',
-      rigColor: null, carryingOre: false, carryingRubble: false, plantedBeacon: false, forgePhase: null, phaseAge: Infinity, aim: 0, trailLeft: 0, fork: { wx: 0, wz: 0, shown: false }, misled: false, deadEndAge: Infinity, doubting: false, wary: 0, resting: false,
+      rigColor: null, carryingOre: false, carryingFood: false, carryingRubble: false, plantedBeacon: false, forgePhase: null, phaseAge: Infinity, aim: 0, trailLeft: 0, fork: { wx: 0, wz: 0, shown: false }, misled: false, deadEndAge: Infinity, doubting: false, wary: 0, resting: false,
       coat: null, hidden: false, coverBlown: false, huntedCoat: null, huntLeft: 0, fleetRing: false, blockedRing: false,
       state: 'explore', blocked: 0, hurt: 0, worker: false, ...patch,
     }],

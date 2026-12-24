@@ -1,6 +1,6 @@
 import type { Grid, MapSize } from './grid';
 
-export type Role = 'scout' | 'hauler' | 'beacon' | 'digger' | 'guard' | 'forger' | 'mimic';
+export type Role = 'scout' | 'hauler' | 'beacon' | 'digger' | 'guard' | 'forger' | 'mimic' | 'miner';
 export type Comm = 'silent' | 'trails' | 'radio';
 /**
  * The link to the board in Common Picture: none, only when an agent is at base, or live while it is
@@ -135,6 +135,51 @@ export interface Config {
    * How your colony is built, set by the player. A coat informs nobody: it only decides what a guard can see.
    */
   dark?: number;
+  /**
+   * Missions with trade (`Level.trade`): how the two colonies exchange goods in the trade zone. 'drop': an agent sets
+   * the other colony's food down anywhere in the zone, and takes up any of its own lying there. 'trade': it swaps hand
+   * to hand, only with an agent of the other colony offering goods of its own.
+   */
+  exchange?: Exchange;
+  /**
+   * Missions with trade: 0 to 1, how willing your haulers are to give: the chance a hauler brings the miners' food on a
+   * trip, rather than going to the trade zone empty-handed, hoping to get something for nothing.
+   */
+  give?: number;
+  /** Missions with trade: the same for the miners. A setting of the world, kept with the player's own. */
+  minerGive?: number;
+}
+
+export type Exchange = 'drop' | 'trade';
+/** What a trader carries: ore (your colony lives on it) or food (the miners live on it). */
+export type Good = 'ore' | 'food';
+/** A trader's errand: fetching the other colony's food, offering it in the zone, looking there for its own, fetching its stash, or taking its own home. */
+export type TradePhase = 'gather' | 'offer' | 'look' | 'fetch' | 'stash' | 'home';
+
+/**
+ * Two colonies that each live on what the other mines (Symbiosis, docs/symbiosis.md): your haulers mine the miners'
+ * food on your side of the map, the miners mine your ore on theirs, and each colony's goods change hands in the trade
+ * zone between. Every agent of both knows the map (the mission is surveyed) and where its own side's deposits are.
+ */
+export interface Trade {
+  /** The trade zone, x0, y0, x1, y1. */
+  zone: [number, number, number, number];
+  /** Where each colony leaves goods it could not trade, your side first: at its own edge of the zone. */
+  stash: [[number, number], [number, number]];
+  /** 'trade': seconds an agent offers goods in the zone without a swap before it leaves them at its stash. 'drop': seconds an empty agent looks for its own goods before it goes home empty. */
+  patience: number;
+  /** Seconds to mine one load. */
+  mine: number;
+  /** Units one agent carries. */
+  carry: number;
+  /** Cells an agent sees goods lying in the zone from. */
+  sight: number;
+}
+
+/** Goods lying on one cell of the trade zone. */
+export interface Pile {
+  ore: number;
+  food: number;
 }
 
 /**
@@ -451,6 +496,8 @@ export interface DepositSpec {
   fades?: boolean;
   /** The share of `amt` it holds at the start (unset: all of it). Where ore regrows, it grows back toward all of `amt`. */
   fill?: number;
+  /** Missions with trade: food for the miners, mined by your haulers. Unset: ore. */
+  kind?: 'food';
 }
 
 export interface DepositEvent extends DepositSpec {
@@ -621,6 +668,12 @@ export interface Agent {
   coat: 0 | 1 | null;
   /** Guards where there is camouflage: the coat it last caught, which it sees from full sight until `until` (a tick). */
   image: { coat: 0 | 1; until: number } | null;
+  /**
+   * Missions with trade, both colonies' agents: its errand; the tick it reached the zone on this errand (-1 before);
+   * what it carries; the deposit or cell it is making for; and whether it last saw its colony's stash holding goods.
+   * null elsewhere.
+   */
+  trader: { phase: TradePhase; since: number; cargo: Good | null; dest: Deposit | null; goal: number; stash: boolean } | null;
 }
 
 /**
@@ -751,7 +804,7 @@ export interface MapBuilder {
   carve(x0: number, y0: number, x1: number, y1: number): void;
   blob(cx: number, cy: number, r: number): void;
   clearBase(): void;
-  dep(x: number, y: number, r: number, amt: number, opts?: { per?: number; fades?: boolean; fill?: number }): void;
+  dep(x: number, y: number, r: number, amt: number, opts?: { per?: number; fades?: boolean; fill?: number; kind?: 'food' }): void;
   /** A deposit under rubble, `units` per cell over it: nobody sees or reaches it until diggers clear every cell. */
   buried(x: number, y: number, r: number, amt: number, units: number): void;
   /** Fill a box with rubble, `units` per cell. */
@@ -896,6 +949,8 @@ export interface Level {
    * whose roles are ['mimic']; the player sets `suspicion`, `mimics` and `nest`.
    */
   mimic?: Mimic;
+  /** Trade (Symbiosis): your colony and the miners exchange goods in the zone. The miners are the fleet whose roles are ['miner']. */
+  trade?: Trade;
   /** Camouflage (Hidden in Plain Sight): the ground has two shades, and your haulers dark or pale coats. */
   camo?: Camo;
   /**
@@ -934,6 +989,12 @@ export interface DepositTrace {
   firstOre: number;
   emptied: number;
   delivered: number;
+  /**
+   * Missions with trade: the goods mined from it so far, and when first. Goods change hands in the trade zone, so
+   * what a deposit gave can't be followed home; what was mined from it can.
+   */
+  mined?: number;
+  firstMined?: number;
 }
 
 export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened' | 'closed' | 'cave-in' | 'knock' | 'uncovered' | 'extinct';
@@ -1041,6 +1102,25 @@ export interface Trace {
    */
   mimicry: { given: number; duped: number; doubted: number; trips: number; blind: number; byDeposit: Record<number, number> };
   mimicSeries: MimicSample[];
+  /**
+   * Missions with trade, for the record only: swaps hand to hand, failed meetings, goods left at a stash, goods set down
+   * in the zone and taken up from it, by good; and the colonies sampled with `delivered`.
+   */
+  trade: { swaps: number; free: { trips: [number, number]; got: [number, number] }; stashed: number; dropped: Record<Good, number>; taken: Record<Good, number> };
+  tradeSeries: TradeSample[];
+}
+
+/** One sample of a run with trade (Trace.tradeSeries). Goods are running totals. */
+export interface TradeSample {
+  /** Living agents of your colony, and living miners. */
+  host: number;
+  miners: number;
+  /** Ore your colony took home, food the miners took home, and swaps so far. */
+  ore: number;
+  food: number;
+  swaps: number;
+  /** Goods lying in the zone now. */
+  lying: number;
 }
 
 /** One sample of a run with mimics (Trace.mimicSeries). Ore and haulers are running totals. */
@@ -1152,6 +1232,9 @@ export interface Sim {
   shownCount: number;
   /** Ore guards knocked out of other fleets' haulers, every fleet's together (`Fleet.lost` is one fleet's); it lies where it fell. */
   spilled: number;
+  /** Missions with trade: goods lying in the trade zone, by cell, and recent swaps (where and when), for drawing. */
+  piles: Map<number, Pile>;
+  swaps: { x: number; y: number; t: number }[];
   /** Ore lying on the ground, by cell (`Deposit.dropped`), while it has any left. */
   loose: Map<number, Deposit>;
   /** Deposits under rubble, not yet uncovered. Nobody knows of them; they join `deposits` only when uncovered. */

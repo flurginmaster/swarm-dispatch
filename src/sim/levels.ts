@@ -54,6 +54,14 @@ export const COMPLEXITY: Record<ComplexityRank, { name: string; means: string }>
   5: { name: 'Advanced', means: 'Agents with competing goals, or agents that change role as the situation changes.' },
 };
 
+/**
+ * Symbiosis: the canyon's top and bottom rows, 13 rows where Shifting Ground's has 7 (18 to 24), and the food or ore
+ * each deposit grows back a minute. At 7 rows Drop and take jammed: about half the agents in the zone stood blocked.
+ */
+const TRADE_Y0 = 15;
+const TRADE_Y1 = 27;
+const TRADE_PER = 30;
+
 export const LEVELS: Level[] = [
   {
     id: 'first-light',
@@ -840,6 +848,65 @@ export const LEVELS: Level[] = [
       g.setBase(5, 21);
       for (const [x, y, r] of [[20, 10, 2], [24, 30, 3], [36, 18, 2], [46, 8, 2], [50, 32, 3], [58, 20, 2]]) g.blob(x, y, r);
       for (const [x, y] of [[16, 20], [28, 8], [30, 32], [42, 26], [52, 14], [60, 30]]) g.dep(x, y, 1, 60, { fill: 0.5 });
+    },
+  },
+  {
+    id: 'symbiosis',
+    name: 'Symbiosis',
+    concept: 'Mutualism',
+    complexity: {
+      rank: 5,
+      profile: {
+        environment: { level: 3, note: 'Shifting Ground\'s chambers: your food for the miners on one side, their ore for you on the other, and a trade zone in the canyon between.' },
+        agents: { level: 3, note: 'Two growing colonies, each mining only what the other lives on.' },
+        purpose: { level: 3, note: 'Neither colony can feed itself: each lives on what the other brings to trade.' },
+        connectivity: { level: 3, note: 'No signals, but work that steers work: what one colony brings decides what the other can bring back, swapped face to face or left in the trade zone.' },
+        time: { level: 3, note: 'Twenty-five minutes: long enough for a trade that falters to take both colonies down.' },
+      },
+    },
+    goal: 'Your colony lives on ore, but the ore lies on the miners\' side of the map. The miners live on food, which lies on yours. Each colony mines the other\'s food and brings it to the trade zone in the canyon. Choose how goods change hands there, and how often each side brings goods rather than turning up empty-handed for something for nothing, and see whether both colonies thrive, or neither.',
+    brief: 'Both colonies grow as in Boom and Bust: food home pays for new agents, every agent eats from its store, and agents wear out. Your haulers mine the miners\' food in your chamber, the miners mine your ore in theirs, and both take it to the trade zone. On a trip it is unwilling to give, an agent skips the mining and goes to the zone empty-handed, hoping to get something for nothing. With Drop and take, loads are set down anywhere in the zone, and anyone takes its own colony\'s food lying there, empty-handed or not. With Trade, goods change hands only in a swap, with an agent of the other colony offering goods of its own: nobody swaps with empty hands. An agent that offers for 20 s without a swap leaves its load at its colony\'s stash, at its own edge of the zone, and a nestmate that sees it there brings it back to offer again. The run ends when either colony dies out: neither can live without the other.',
+    quota: 0,
+    time: 1500,
+    budget: 20,
+    size: 'medium',
+    roles: ['hauler'],
+    surveyed: true,
+    growth: true,
+    growthOnly: true,
+    ore: { rule: 'regrow' },
+    fleets: [{
+      name: 'Miners', base: [60, 21], opponent: true, roles: ['miner'], budget: 20,
+      defaults: { crew: { miner: 20 }, growth: { cost: 3, upkeep: 0.4, life: 150, cap: 1000, start: 20, regrow: 0 } },
+    }],
+    trade: { zone: [19, TRADE_Y0, 44, TRADE_Y1], stash: [[20, 21], [43, 21]], patience: 20, mine: 1, carry: 2, sight: 3 },
+    experiment: {
+      question: 'When each colony lives only on what the other brings, does it pay either side to turn up empty-handed?',
+      look: [
+        'The trade zone: haulers and miners turning up empty-handed, and what they go home with.',
+        'The colonies chart: do both grow together, and does one falter first?',
+        'Lower your haulers\' willingness to give. With Trade, whose colony shrinks? With Drop and take, which colony dies out first, and how long does the other last?',
+        'Compare Drop and take with Trade at the same willingness.',
+      ],
+    },
+    fixed: { comm: 'silent', crew: {}, range: 10, hops: 0, memory: 60, curiosity: 0.1, policy: 1, rival: 'passive', contest: 'share' },
+    defaults: {
+      comm: 'silent', crew: {}, curiosity: 0.1, memory: 60, policy: 1, range: 10, hops: 0, spacing: 10, pileLimit: 40,
+      collapse: 0, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive',
+      contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread',
+      growth: { cost: 3, upkeep: 0.4, life: 150, cap: 1000, start: 20, regrow: 0, seep: 0 },
+      exchange: 'trade', give: 0.5, minerGive: 0.5,
+    },
+    // Shifting Ground's chambers and canyon, without its side galleries or the long way round.
+    build(g) {
+      g.rect(0, 0, g.w - 1, g.h - 1);
+      g.setBase(5, 21);
+      g.carve(1, 10, 18, 32); // your chamber
+      g.carve(19, TRADE_Y0, 44, TRADE_Y1); // the canyon, widened: the trade zone
+      g.carve(45, 6, 64, 36); // the miners' chamber
+      // Each grows back at a steady rate, so the field caps both colonies but is never mined out for good.
+      g.dep(11, 14, 2, 40, { kind: 'food', per: TRADE_PER }); g.dep(11, 28, 2, 40, { kind: 'food', per: TRADE_PER });
+      g.dep(54, 14, 2, 40, { per: TRADE_PER }); g.dep(54, 28, 2, 40, { per: TRADE_PER });
     },
   },
 ];

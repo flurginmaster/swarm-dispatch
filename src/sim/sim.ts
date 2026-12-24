@@ -4,7 +4,7 @@ import { cycles } from './cycles';
 import { BASIC_ROLES, FILLER, ROLES, ROLE_LIST } from './roles';
 import type {
   Point,
-  Activity, Agent, Config, DigActivity, Deposit, DepositSpec, DepositTrace, Field, Fleet, FleetSpec, IntruderReport, Level, LogKind, MapBuilder, Mind, MomentKind, Report, Rockfall, Role, Settings, Sim,
+  Activity, Agent, Config, Good, TradePhase, DigActivity, Deposit, DepositSpec, DepositTrace, Field, Fleet, FleetSpec, IntruderReport, Level, LogKind, MapBuilder, Mind, MomentKind, Report, Rockfall, Role, Settings, Sim,
 } from './types';
 
 /** The run report samples ore delivered every this many ticks. */
@@ -40,7 +40,7 @@ export const rivalFleet = (s: Sim): Fleet | null => s.fleets.find((f) => f.oppon
 /** Whether a mission fields a rival fleet the player does not set. */
 export const hasRival = (level: Level) => !!level.fleets?.some((f) => f.opponent);
 /** A rival that mines the same field (Contested Ground), not one that only forges trails (Lure) or lays a false scent of home (Mimic). */
-export const minesWithRival = (level: Level) => hasRival(level) && !level.lure && !level.mimic;
+export const minesWithRival = (level: Level) => hasRival(level) && !level.lure && !level.mimic && !level.trade;
 /** A guard of a pushy or hostile fleet: the only agent that pushes past, and outranks, other fleets' agents. */
 const pushy = (s: Sim, a: Agent) => a.role === 'guard' && s.fleets[a.fleet].cfg.aggression !== 'passive';
 /** The fleet an agent belongs to. */
@@ -303,6 +303,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       fellIn: 0, carriedOut: 0, carriedIn: 0, faultStock: [], fellSeries: [], outSeries: [], haulerSeries: [], diggerSeries: [],
       switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, lureTicks: 0, caught: { hidden: 0, shown: 0, dark: 0, pale: 0 }, caughtHidden: [], caughtShown: [], lastCatch: {}, evaded: 0, evadedSeries: [], lastSight: {}, hunts: [], misled: 0, deadEnds: 0, onLure: [], lost: [], growth: [],
       mimicry: { given: 0, duped: 0, doubted: 0, trips: 0, blind: 0, byDeposit: {} }, mimicSeries: [],
+      trade: { swaps: 0, free: { trips: [0, 0], got: [0, 0] }, stashed: 0, dropped: { ore: 0, food: 0 }, taken: { ore: 0, food: 0 } }, tradeSeries: [],
     },
     grid,
     rand,
@@ -340,6 +341,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     knockNoted: -Infinity,
     spilled: 0,
     loose: new Map(),
+    piles: new Map(),
+    swaps: [],
     buried: buried.map((b) => ({ spec: b.spec, cells: coverCells(grid, b.spec), t: 0 })),
     oreRand: mulberry32((seed ^ 0x0e5eed) >>> 0),
     nextOre: -1,
@@ -377,6 +380,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
   syncFleet(s);
   sampleFlows(s, 0);
   sampleMimicry(s, 0);
+  sampleTrade(s, 0);
   return s;
 }
 
@@ -394,6 +398,17 @@ function faultMask(s: Sim): Uint8Array {
 }
 
 /** Record, at sample `k`, the fault zones' stock and flows and what every hauler and digger is doing. */
+/** Missions with trade, for the record only: each colony's size, what each took home, and swaps, so far (Trace.tradeSeries). */
+function sampleTrade(s: Sim, k: number) {
+  if (!s.level.trade) return;
+  let host = 0;
+  let miners = 0;
+  for (const a of s.agents) if (a.role === 'miner') miners++; else if (!a.fleet && a.role !== 'beacon') host++;
+  const v = minerFleet(s);
+  s.trace.tradeSeries[k] = { host, miners, ore: s.fleets[0].delivered, food: v?.delivered ?? 0, swaps: s.trace.trade.swaps, lying: lying(s) };
+  if (s.swaps.length) s.swaps = s.swaps.filter((w) => s.tick - w.t < 2 * TPS);
+}
+
 /** Missions with mimics, for the record only: each colony's size, and where the ore went, so far (Trace.mimicSeries). */
 function sampleMimicry(s: Sim, k: number) {
   if (!s.level.mimic) return;
@@ -664,7 +679,7 @@ export function applyConfig(s: Sim, patch: Partial<Config>, fleet = 0) {
   }
 }
 
-const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'planted', digger: 'forage', guard: 'seek', forger: 'explore', mimic: 'putter' };
+const START_STATE: Record<Role, Agent['state']> = { scout: 'explore', hauler: 'seek', beacon: 'planted', digger: 'forage', guard: 'seek', forger: 'explore', mimic: 'putter', miner: 'return' };
 
 /** Whether an agent's fleet knew where the ore was before the run: from the mission's survey, or its own. */
 const surveyed = (s: Sim, a: Agent) => !!s.level.surveyed || cfgOf(s, a).prior === 'survey';
@@ -706,6 +721,8 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     born: s.tick, dies: Infinity, doubtUntil: -1, fooled: false, forge: null, coat: null, image: null,
     duped: false, trailBack: [], waryUntil: -1,
     mimic: role === 'mimic' ? { restUntil: 0, met: -1, dest: null, goal: -1, steps: 0, seen: new Map(), extra: 0, blind: false } : null,
+    // A trader starts at home, about to pick its first errand.
+    trader: s.level.trade && (role === 'hauler' || role === 'miner') ? { phase: 'home', since: -1, cargo: null, dest: null, goal: -1, stash: false } : null,
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * f.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
@@ -3977,6 +3994,7 @@ function nextRole(s: Sim, f: Fleet): Role {
 /** An agent dies where it stands: ore it carried falls to the ground there, and rubble it carried is left as a pile. */
 function kill(s: Sim, a: Agent) {
   const i = s.grid.idx(a.x, a.y);
+  if (a.trader) traderDies(s, a);
   if (a.carry > 0) dropOre(s, a.x, a.y, a.carry);
   a.carry = 0;
   if (a.load > 0 && !s.free[i]) {
@@ -4361,18 +4379,340 @@ function sampleGrowth(s: Sim, k: number) {
   }
 }
 
+// ---------------------------------------------------------------- trade (Symbiosis)
+
+/** The miners' colony on a mission with trade: the fleet that fields miners. */
+export const minerFleet = (s: Sim) => s.fleets.find((f) => f.roles.includes('miner'));
+
+/** The miners are gone, and their store cannot pay for another. Never on a run started with no miners. */
+function minersStarved(s: Sim): boolean {
+  const v = s.level.trade ? minerFleet(s) : undefined;
+  if (!v?.startCfg.crew.miner) return false;
+  return !s.agents.some((a) => a.role === 'miner') && v.store < (v.cfg.growth?.cost ?? 0);
+}
+
+/** What a trader lives on, and what it mines for the other colony. */
+export const ownGood = (a: Agent): Good => (a.role === 'miner' ? 'food' : 'ore');
+const giftGood = (a: Agent): Good => (a.role === 'miner' ? 'ore' : 'food');
+const goodOf = (d: Deposit): Good => d.kind ?? 'ore';
+
+export function inZone(s: Sim, x: number, y: number): boolean {
+  const z = s.level.trade!.zone;
+  return x >= z[0] && x <= z[2] && y >= z[1] && y <= z[3];
+}
+
+/**
+ * In the trade zone empty-handed on purpose, hoping for something for nothing (Symbiosis). For the map only: no agent
+ * sees it, and none treats another differently for it.
+ */
+export function freeloading(s: Sim, a: Agent): boolean {
+  return !!s.level.trade && a.trader?.phase === 'look' && !a.carry && inZone(s, a.x, a.y);
+}
+
+/** Goods lying in the zone, of one good or both. */
+export function lying(s: Sim, good?: Good): number {
+  let n = 0;
+  for (const p of s.piles.values()) n += good ? p[good] : p.ore + p.food;
+  return n;
+}
+
+/** Sets goods down on the ground: on a pile beside it if there is one, so goods lie in heaps, not a scatter. */
+function setGoods(s: Sim, x: number, y: number, good: Good, amt: number) {
+  const g = s.grid;
+  let at = -1;
+  for (let dy = -1; dy <= 1 && at < 0; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!g.inBounds(x + dx, y + dy)) continue;
+      const p = s.piles.get(g.idx(x + dx, y + dy));
+      if (p && p.ore + p.food > 0) {
+        at = g.idx(x + dx, y + dy);
+        break;
+      }
+    }
+  if (at < 0) at = g.idx(x, y);
+  const p = s.piles.get(at) ?? { ore: 0, food: 0 };
+  p[good] += amt;
+  s.piles.set(at, p);
+}
+
+/** Takes up to `amt` of a good from a pile; returns what it got. */
+function takeGoods(s: Sim, i: number, good: Good, amt: number): number {
+  const p = s.piles.get(i);
+  if (!p) return 0;
+  const n = Math.min(amt, p[good]);
+  p[good] -= n;
+  if (p.ore + p.food <= 0) s.piles.delete(i);
+  return n;
+}
+
+/**
+ * A trader that dies drops what it carries. With Drop and take, goods dropped in the zone lie there for anyone looking;
+ * anywhere else, and with Trade, where nobody takes up goods lying loose, they are lost.
+ */
+function traderDies(s: Sim, a: Agent) {
+  const t = a.trader!;
+  if (a.carry > 0 && t.cargo && inZone(s, a.x, a.y) && cfgOf(s, a).exchange !== 'trade') setGoods(s, a.x, a.y, t.cargo, a.carry);
+  a.carry = 0;
+}
+
+/** A random open cell of the zone. */
+function zoneCell(s: Sim, a: Agent): number {
+  const z = s.level.trade!.zone;
+  const g = s.grid;
+  for (let k = 0; k < 20; k++) {
+    const x = z[0] + ((roll(s, a) * (z[2] - z[0] + 1)) | 0);
+    const y = z[1] + ((roll(s, a) * (z[3] - z[1] + 1)) | 0);
+    if (!s.rock[g.idx(x, y)]) return g.idx(x, y);
+  }
+  return g.idx((z[0] + z[2]) >> 1, (z[1] + z[3]) >> 1);
+}
+
+/** Its colony's stash cell: at its own edge of the zone. */
+const stashOf = (s: Sim, a: Agent) => {
+  const [x, y] = s.level.trade!.stash[a.fleet ? 1 : 0];
+  return s.grid.idx(x, y);
+};
+
+/**
+ * A trader of either colony (Symbiosis). On a trip it is willing to give (`give`), it mines the other colony's food on
+ * its own side of the map and takes it to the trade zone; on the rest it goes there empty-handed, hoping to get something
+ * for nothing. 'drop': a load is set down anywhere in the zone, and anyone looks about for its own colony's food lying
+ * there. 'trade': it offers its load to an agent of the other colony beside it offering goods of its own, and the two
+ * swap; nobody swaps with empty hands. Offered too long without a swap, it leaves its load at its colony's stash, at its
+ * own edge of the zone, and a willing nestmate that saw goods there brings them back. It takes its own food home, where
+ * its colony lives on it.
+ */
+function actTrader(s: Sim, a: Agent) {
+  const T = s.level.trade!;
+  const t = a.trader!;
+  const f = fleetOf(s, a);
+  const c = cfgOf(s, a);
+  const g = s.grid;
+  const own = ownGood(a);
+  const gift = giftGood(a);
+  const give = a.role === 'miner' ? (c.minerGive ?? 0.5) : (c.give ?? 0.5);
+  const drop = c.exchange !== 'trade';
+  a.cd = a.carry ? ROLES[a.role].loadedStride : ROLES[a.role].stride;
+  const go = (i: number) => travel(s, a, (force) => cellField(s, i, force));
+  const at = (i: number) => Math.max(Math.abs(a.x - (i % g.w)), Math.abs(a.y - ((i / g.w) | 0))) <= 0;
+  const here = g.idx(a.x, a.y);
+  const zoned = inZone(s, a.x, a.y);
+  if (zoned && t.since < 0 && (t.phase === 'offer' || t.phase === 'look')) t.since = s.tick;
+  const waited = t.since >= 0 ? (s.tick - t.since) / TPS : 0;
+  // It sees its own colony's stash when it passes near.
+  const st = stashOf(s, a);
+  if (Math.max(Math.abs(a.x - (st % g.w)), Math.abs(a.y - ((st / g.w) | 0))) <= T.sight) t.stash = (s.piles.get(st)?.[gift] ?? 0) > 0;
+  const start = (phase: TradePhase) => {
+    t.phase = phase;
+    t.since = -1;
+    t.goal = -1;
+    t.dest = null;
+    a.state = phase === 'home' ? 'return' : phase === 'gather' ? 'seek' : 'explore';
+  };
+  // At home, a new errand. Willing, it brings the other colony goods (with Trade, from its stash first if it saw
+  // goods there); unwilling, it goes to the zone empty-handed, hoping to get something for nothing.
+  const decide = () => {
+    if (roll(s, a) < give) start(!drop && t.stash ? 'fetch' : 'gather');
+    else {
+      start('look');
+      s.trace.trade.free.trips[a.fleet ? 1 : 0]++;
+    }
+  };
+  // Wandering the zone: toward a cell of it drawn at random, a new one on arriving.
+  const roam = () => {
+    if (t.goal < 0 || at(t.goal)) t.goal = zoneCell(s, a);
+    if (go(t.goal) === 'none') t.goal = -1;
+  };
+
+  if (t.phase === 'home') {
+    if (atBase(s, a)) {
+      if (a.carry && t.cargo === own) {
+        f.delivered += a.carry;
+        f.store += a.carry;
+      }
+      a.carry = 0;
+      t.cargo = null;
+      decide();
+      return;
+    }
+    goHome(s, a);
+    return;
+  }
+  if (t.phase === 'gather') {
+    let d = t.dest;
+    if (!d || (d.amt <= 0 && !inArea(a, d))) {
+      // A deposit of the other colony's food on its own side: richer and nearer ones likelier.
+      const all = s.deposits.filter((e) => !e.dropped && goodOf(e) === gift);
+      const opts = all.some((e) => e.amt > 0) ? all.filter((e) => e.amt > 0) : all;
+      if (!opts.length) {
+        wander(s, a, [0, 1, -1, 2, -2]);
+        return;
+      }
+      const w = opts.map((e) => (e.amt + 1) / (1 + Math.hypot(e.x - a.x, e.y - a.y) / 8));
+      let r = roll(s, a) * w.reduce((p, q) => p + q, 0);
+      d = opts[opts.length - 1];
+      for (let k = 0; k < opts.length; k++) if ((r -= w[k]) <= 0) { d = opts[k]; break; }
+      t.dest = d;
+    }
+    if (inArea(a, d)) {
+      // Mined bare, it waits there for the deposit to grow back, unless another nearby has some now.
+      if (d.amt <= 0) {
+        a.cd = TPS;
+        if (roll(s, a) < 0.1) t.dest = null;
+        return;
+      }
+      const n = Math.min(T.carry, d.amt);
+      d.amt -= n;
+      a.carry = n;
+      t.cargo = gift;
+      const tr = s.trace.deposits[d.id - 1];
+      tr.mined = (tr.mined ?? 0) + n;
+      if (tr.firstMined === undefined) tr.firstMined = s.tick;
+      a.state = 'mining';
+      a.cd = T.mine * TPS;
+      start('offer');
+      a.state = 'mining';
+      return;
+    }
+    if (goTo(s, a, d) === 'none') t.dest = null;
+    return;
+  }
+  if (t.phase === 'fetch') {
+    if (at(st)) {
+      const n = takeGoods(s, st, gift, T.carry);
+      t.stash = (s.piles.get(st)?.[gift] ?? 0) > 0;
+      if (n > 0) {
+        a.carry = n;
+        t.cargo = gift;
+        start('offer');
+      } else start('gather');
+      return;
+    }
+    if (!t.stash) {
+      start('gather');
+      return;
+    }
+    if (go(st) === 'none') start('gather');
+    return;
+  }
+  if (t.phase === 'stash') {
+    if (at(st)) {
+      setGoods(s, a.x, a.y, t.cargo!, a.carry);
+      s.trace.trade.stashed += a.carry;
+      a.carry = 0;
+      t.cargo = null;
+      t.stash = true;
+      start('gather');
+      return;
+    }
+    if (go(st) === 'none') {
+      setGoods(s, a.x, a.y, t.cargo!, a.carry);
+      a.carry = 0;
+      t.cargo = null;
+      start('gather');
+    }
+    return;
+  }
+  if (t.phase === 'offer') {
+    if (!zoned) {
+      roam();
+      return;
+    }
+    if (drop) {
+      // Drop and take: it sets the load down at a spot of the zone drawn at random, then looks about for its own.
+      if (t.goal < 0) t.goal = zoneCell(s, a);
+      if (!at(t.goal) && go(t.goal) !== 'none') return;
+      setGoods(s, a.x, a.y, gift, a.carry);
+      s.trace.trade.dropped[gift] += a.carry;
+      a.carry = 0;
+      t.cargo = null;
+      start('look');
+      t.since = s.tick;
+      return;
+    }
+    // Hand to hand: another colony's agent beside it, offering goods of its own. Goods on both sides make a swap.
+    const willing = (b: Agent) => b.fleet !== a.fleet && b.trader?.phase === 'offer' && b.trader.cargo === own && b.carry > 0;
+    let partner: Agent | null = null;
+    let seen: Agent | null = null;
+    let sd = Infinity;
+    for (const b of s.agents) {
+      if (!willing(b)) continue;
+      const dd = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+      if (dd <= 1) { partner = b; break; }
+      if (dd <= T.sight && dd < sd) [seen, sd] = [b, dd];
+    }
+    if (partner) {
+      {
+        const pt = partner.trader!;
+        [a.carry, partner.carry] = [partner.carry, a.carry];
+        t.cargo = own;
+        pt.cargo = giftGood(a);
+        s.trace.trade.swaps++;
+        s.swaps.push({ x: (a.x + partner.x) / 2, y: (a.y + partner.y) / 2, t: s.tick });
+        start('home');
+        pt.phase = 'home';
+        pt.since = -1;
+        pt.goal = -1;
+        partner.state = 'return';
+        return;
+      }
+    }
+    if (waited >= T.patience) {
+      start('stash');
+      return;
+    }
+    // It makes for one it sees offering; else it wanders the zone.
+    if (seen && !partner) {
+      if (go(g.idx(seen.x, seen.y)) !== 'none') return;
+    }
+    roam();
+    return;
+  }
+  // 'look': empty-handed, in or on its way to the zone, for its own colony's goods lying there. With Trade there are
+  // none for the taking (a stash is its own colony's), and nobody swaps with empty hands: it goes home with nothing.
+  if (!zoned) {
+    roam();
+    return;
+  }
+  let best = -1;
+  let bd = Infinity;
+  if (drop) for (const [i, p] of s.piles) {
+    if (p[own] <= 0) continue;
+    const dd = Math.max(Math.abs(a.x - (i % g.w)), Math.abs(a.y - ((i / g.w) | 0)));
+    if (dd <= T.sight && dd < bd) [best, bd] = [i, dd];
+  }
+  if (best >= 0) {
+    if (best === here || bd === 0) {
+      const n = takeGoods(s, best, own, T.carry);
+      s.trace.trade.taken[own] += n;
+      s.trace.trade.free.got[a.fleet ? 1 : 0] += n;
+      a.carry = n;
+      t.cargo = own;
+      start('home');
+      return;
+    }
+    if (go(best) !== 'none') return;
+  }
+  if (waited >= T.patience) {
+    start('home');
+    return;
+  }
+  roam();
+}
+
 /** Living agents of the player's fleet, beacons apart: the colony's size. */
 export const population = (s: Sim) => s.agents.filter((a) => !a.fleet && a.role !== 'beacon').length;
 
 /** What each agent type does on its turn. */
 const BEHAVIORS: Record<Role, (s: Sim, a: Agent) => void> = {
   scout: actScout,
-  hauler: actHauler,
+  hauler: (s, a) => (s.level.trade ? actTrader(s, a) : actHauler(s, a)),
   beacon: actBeacon,
   digger: actDigger,
   guard: actGuard,
   forger: actForger,
   mimic: actMimic,
+  miner: actTrader,
 };
 
 // ---------------------------------------------------------------- tick
@@ -4469,7 +4809,7 @@ export function step(s: Sim) {
   s.stuck = stuck;
   s.peakStuck = Math.max(s.peakStuck, stuck);
   if (s.level.experiment) {
-    if (s.tick >= s.limit || (s.level.endsMinedOut && minedOut(s)) || (s.level.growth && (extinct(s) || mimicsStarved(s)))) s.over = 'done';
+    if (s.tick >= s.limit || (s.level.endsMinedOut && minedOut(s)) || (s.level.growth && (extinct(s) || mimicsStarved(s) || minersStarved(s)))) s.over = 'done';
   } else if (s.fleets[0].delivered >= s.quota) s.over = 'win';
   else if (s.tick >= s.limit) s.over = 'lose';
   if (s.tick % TRACE_EVERY === 0 || s.over) {
@@ -4482,6 +4822,7 @@ export function step(s: Sim) {
     }
     if (s.level.route) sampleRoute(s);
     sampleMimicry(s, k);
+    sampleTrade(s, k);
     if (s.level.camo) {
       s.trace.caughtHidden[k] = s.trace.caught.hidden;
       s.trace.caughtShown[k] = s.trace.caught.shown;
@@ -4569,6 +4910,37 @@ function lureObservations(s: Sim): string[] {
 }
 
 /** Mimic: what to try next, from how suspicious your haulers were and what became of each colony. */
+/** Symbiosis: what to try next, from how the goods changed hands and what became of each colony. */
+function tradeObservations(s: Sim): string[] {
+  const out: string[] = [];
+  const c = player(s).cfg;
+  const v = minerFleet(s);
+  const t = s.trace.trade;
+  const trade = c.exchange === 'trade';
+  const give = c.give ?? 0.5;
+  const minerGive = c.minerGive ?? 0.5;
+  const yoursGone = !s.agents.some((a) => !a.fleet && a.role !== 'beacon');
+  const minersGone = !s.agents.some((a) => a.role === 'miner');
+  const clock = (k: number) => { const v = Math.round(k / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
+  out.push(
+    trade
+      ? `Your colony took ${player(s).delivered} ore home and the miners ${v?.delivered ?? 0} food, in ${t.swaps} swaps. Your haulers went to the zone empty-handed ${t.free.trips[0]} times and the miners ${t.free.trips[1]} times, and came back with nothing: nobody swaps with empty hands.`
+      : `Your colony took ${player(s).delivered} ore home and the miners ${v?.delivered ?? 0} food. Haulers left ${t.dropped.food} food in the zone and took up ${t.taken.ore} ore; miners left ${t.dropped.ore} ore and took up ${t.taken.food} food.`,
+  );
+  if (s.tick < s.limit && yoursGone) out.push(`Your colony died out at ${clock(s.tick)}, so the run ended there: the miners cannot live without the food your haulers bring.`);
+  else if (s.tick < s.limit && minersGone) out.push(`The miners died out at ${clock(s.tick)}, so the run ended there: your colony cannot live without the ore they bring.`);
+  else out.push(`Both colonies lived the whole run.`);
+  if (give !== minerGive)
+    out.push(`The two sides were not equally willing to give (yours ${give}, the miners ${minerGive}). Which colony was smaller at the end, and is that the one that gave less?`);
+  out.push(
+    trade
+      ? 'Now try Drop and take at the same willingness: does the side that gives less still get its food?'
+      : 'Now try Trade at the same willingness: does the side that gives less still get its food?',
+  );
+  out.push('Lower one side\'s willingness to 0.1 and keep the other at 0.5, under each way of trading. Which colony dies out first?');
+  return out;
+}
+
 function mimicObservations(s: Sim): string[] {
   const suspicion = player(s).cfg.suspicion ?? 0;
   const m = s.trace.mimicry;
@@ -4728,6 +5100,7 @@ function observations(s: Sim): string[] {
   if (s.level.growth && s.fleets.length === 1) return growthObservations(s);
   if (s.level.lure) return lureObservations(s);
   if (s.level.camo) return camoObservations(s);
+  if (s.level.trade) return tradeObservations(s);
   if (s.level.mimic) return mimicObservations(s);
   if (s.fleets.length > 1) return fleetObservations(s);
   if (s.level.switching) return switchObservations(s);
