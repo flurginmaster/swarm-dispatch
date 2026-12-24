@@ -38,6 +38,8 @@ export interface WorldLayersPalette {
   radio: string;
   ore: string;
   beacon: string;
+  /** Symbiosis: the miners' base, drawn solid in their colour (they are partners, not rivals). */
+  miner?: string;
 }
 
 export interface WorldLayersUpdateOptions {
@@ -454,8 +456,8 @@ export class WorldLayers3D {
       slot.wz = rival.base.y + 0.5 - halfH;
       slot.fleet = rival.id;
       slot.opponent = true;
-      slot.dashed = true;
-      slot.color = palette.danger;
+      slot.dashed = !s.level.trade;
+      slot.color = s.level.trade ? (palette.miner ?? palette.danger) : palette.danger;
       // The rival's store, score and alarm are its own: its station stands empty and quiet.
       slot.fill = 0;
       slot.alarm = 0;
@@ -496,6 +498,8 @@ export class WorldLayers3D {
       for (let di = 0; di < s.deposits.length; di++) {
         const d = s.deposits[di];
         if (Boolean(d.dropped) !== (pass === 0)) continue;
+        // Symbiosis: food deposits are drawn in the food colour by map3d's trade layer, not as ore.
+        if (d.kind === 'food') continue;
         const shown =
           vf == null
             ? d.seen || d.rivalSeen

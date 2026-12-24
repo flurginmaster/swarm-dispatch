@@ -48,6 +48,7 @@ import {
 import type { Intersection, Texture } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TPS } from '../sim';
 import type { Role, Sim } from '../sim';
 import type { Speed } from '../game/frame';
 import type { Camera } from '../render/camera';
@@ -583,7 +584,10 @@ interface AgentPools {
   /** Mimic: the house's red roof, and its walls in the fooled colony's trail colour. */
   mimic: InstancedMesh;
   mimicCore: InstancedMesh;
+  /** Symbiosis: a miner's raised hexagon, and food carried. */
+  miner: InstancedMesh;
   orePayload: InstancedMesh;
+  foodPayload: InstancedMesh;
   orePayloadHidden: InstancedMesh;
   rubblePayload: InstancedMesh;
   beaconHalo: InstancedMesh;
@@ -1159,6 +1163,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
   tracker.add(() => headlampMat.dispose());
   const beaconHaloMat = new MeshBasicMaterial({ color: 0xffffff, fog: false });
   const orePayloadMat = new MeshStandardMaterial({ color: palette.ore, roughness: 0.35, metalness: 0.25 });
+  const foodPayloadMat = new MeshStandardMaterial({ color: palette.food, roughness: 0.6, metalness: 0.05 });
   const orePayloadHiddenMat = orePayloadMat.clone();
   orePayloadHiddenMat.transparent = true;
   orePayloadHiddenMat.opacity = HIDDEN_OPACITY;
@@ -1185,7 +1190,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
     tracker.add(() => geo.dispose());
   }
   for (const mat of [
-    agentMat, forgerCoreMat, agentHiddenMat, mechMat, mechHiddenMat, beaconHaloMat, orePayloadMat, orePayloadHiddenMat, rubblePayloadMat,
+    agentMat, forgerCoreMat, agentHiddenMat, mechMat, mechHiddenMat, beaconHaloMat, orePayloadMat, orePayloadHiddenMat, rubblePayloadMat, foodPayloadMat,
     fleetRingMat, blockedRingMat, waryRingMat, misledMarkMat, coatRingMat, coatRingHiddenMat,
   ]) {
     tracker.add(() => mat.dispose());
@@ -1209,6 +1214,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
   let guardIds = new Int32Array(0);
   let forgerIds = new Int32Array(0);
   let mimicIds = new Int32Array(0);
+  let minerIds = new Int32Array(0);
   const pickIdMap = new Map<InstancedMesh, Int32Array>();
 
   const refreshAgentStyle = () => {
@@ -1227,6 +1233,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
         agentPools.forger,
         agentPools.mimic,
         agentPools.mimicCore,
+        agentPools.miner,
       ];
       pickIdMap.set(agentPools.scout, scoutIds);
       pickIdMap.set(agentPools.hauler, haulerIds);
@@ -1237,6 +1244,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       pickIdMap.set(agentPools.forger, forgerIds);
       pickIdMap.set(agentPools.mimic, mimicIds);
       pickIdMap.set(agentPools.mimicCore, mimicIds);
+      pickIdMap.set(agentPools.miner, minerIds);
     } else if (currentStyle === 'diorama' && dioramaPools) {
       for (const [role, ids] of [
         ['scout', scoutIds],
@@ -1246,6 +1254,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
         ['guard', guardIds],
         ['forger', forgerIds],
         ['mimic', mimicIds],
+        ['miner', minerIds],
       ] as const) {
         const pool = dioramaPools[role];
         pickTargets.push(pool.chassis, pool.rig);
@@ -1335,7 +1344,9 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       forgerCore: createInstancedMesh(forgerCoreGeo, forgerCoreMat, agentPoolCapacity, false, tacticalAgents),
       mimic: createInstancedMesh(tacticalGeos.mimic, agentMat, agentPoolCapacity, true, tacticalAgents),
       mimicCore: createInstancedMesh(mimicCoreGeo, forgerCoreMat, agentPoolCapacity, false, tacticalAgents),
+      miner: createInstancedMesh(tacticalGeos.miner, agentMat, agentPoolCapacity, true, tacticalAgents),
       orePayload: createInstancedMesh(orePayloadGeo, orePayloadMat, agentPoolCapacity, true),
+      foodPayload: createInstancedMesh(orePayloadGeo, foodPayloadMat, agentPoolCapacity, true),
       orePayloadHidden: createInstancedMesh(orePayloadGeo, orePayloadHiddenMat, agentPoolCapacity, false),
       rubblePayload: createInstancedMesh(rubblePayloadGeo, rubblePayloadMat, agentPoolCapacity, true),
       beaconHalo: createInstancedMesh(beaconHaloGeo, beaconHaloMat, agentPoolCapacity, false),
@@ -1366,6 +1377,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       guard: mechPool('guard'),
       forger: mechPool('forger'),
       mimic: mechPool('mimic'),
+      miner: mechPool('miner'),
     };
     dioramaHaulerHidden = {
       chassis: createInstancedMesh(mechGeometries.hauler.chassis, mechHiddenMat, agentPoolCapacity, false, dioramaAgents),
@@ -1384,6 +1396,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
     guardIds = new Int32Array(agentPoolCapacity);
     forgerIds = new Int32Array(agentPoolCapacity);
     mimicIds = new Int32Array(agentPoolCapacity);
+    minerIds = new Int32Array(agentPoolCapacity);
     refreshAgentStyle();
     return agentPools;
   };
@@ -1444,6 +1457,81 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
   const beaconPulsePool = new DynamicInstancedPool(scene, beaconPulseGeo, beaconPulseMat, 32, false);
   let lastSurveyCount = -1;
   let lastSurveyRef: Float32Array | null = null;
+
+  // Symbiosis: food deposits, goods lying in the trade zone (tinted per instance), and the zone's outline, stashes and swaps.
+  const tradeChunkMat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.15 });
+  tracker.add(() => tradeChunkMat.dispose());
+  const tradeChunkPool = new DynamicInstancedPool(scene, oreChunkGeo, tradeChunkMat, 64, true);
+  tracker.add(() => tradeChunkPool.dispose());
+  const tradeLines = new DynamicLinePool(
+    scene,
+    new LineDashedMaterial({ vertexColors: true, dashSize: 0.35, gapSize: 0.35, transparent: true, opacity: 0.75, depthWrite: false }),
+    true,
+    true,
+  );
+  const tradeSolidLines = new DynamicLinePool(scene, new LineBasicMaterial({ vertexColors: true }), false, true);
+  for (const pool of [tradeLines, tradeSolidLines]) tracker.add(() => { pool.line.removeFromParent(); pool.line.geometry.dispose(); pool.material.dispose(); });
+  const tradeColor = new Color();
+  /** Symbiosis's trade layer, drawn straight from the run each frame: it reads the Sim and never changes it. */
+  const applyTrade = (s: Sim) => {
+    tradeLines.begin();
+    tradeSolidLines.begin();
+    const T = s.level.trade;
+    let n = 0;
+    if (T) {
+      const halfW = s.grid.w / 2;
+      const halfH = s.grid.h / 2;
+      const wx = (x: number) => x + 0.5 - halfW;
+      const wz = (y: number) => y + 0.5 - halfH;
+      const [x0, y0, x1, y1] = T.zone;
+      tradeColor.set(palette.mute);
+      let d = 0;
+      const ax = x0 - halfW, bx = x1 + 1 - halfW, az = y0 - halfH, bz = y1 + 1 - halfH;
+      d = tradeLines.pushSegment(ax, BASE_Y, az, bx, BASE_Y, az, tradeColor, d);
+      d = tradeLines.pushSegment(bx, BASE_Y, az, bx, BASE_Y, bz, tradeColor, d);
+      d = tradeLines.pushSegment(bx, BASE_Y, bz, ax, BASE_Y, bz, tradeColor, d);
+      tradeLines.pushSegment(ax, BASE_Y, bz, ax, BASE_Y, az, tradeColor, d);
+      if (s.fleets[0].cfg.exchange === 'trade') T.stash.forEach(([sx, sy], k) => {
+        tradeColor.set(k ? palette.miner : palette.hauler).multiplyScalar(0.6);
+        tradeSolidLines.pushRect(wx(sx) + 0.5, BASE_Y, wz(sy) + 0.5, 1, tradeColor);
+      });
+      const foodDeps = s.deposits.filter((e) => e.kind === 'food' && !e.dropped);
+      let need = 0;
+      for (const e of foodDeps) need += e.dots.length;
+      for (const p of s.piles.values()) need += Math.min(6, p.ore) + Math.min(6, p.food);
+      const { mesh } = tradeChunkPool.ensure(Math.max(1, need));
+      const put = (x: number, z: number, scale: number, yaw: number, col: string) => {
+        scratchPos.set(x, 0.1 * scale, z);
+        scratchQuat.setFromAxisAngle(scratchUp, yaw);
+        scratchMat.compose(scratchPos, scratchQuat, scratchScale.set(scale, scale, scale));
+        mesh.setMatrixAt(n, scratchMat);
+        mesh.setColorAt(n++, tradeColor.set(col));
+      };
+      for (const e of foodDeps) {
+        tradeColor.set(palette.food);
+        if (e.amt > 0) tradeLines.pushCircle(wx(e.x), DEPOSIT_RING_Y, wz(e.y), e.r + 0.9, 32, tradeColor);
+        else tradeLines.pushCircle(wx(e.x), DEPOSIT_RING_Y, wz(e.y), e.r + 0.9, 32, tradeColor.multiplyScalar(0.4));
+        const k = e.amt > 0 ? Math.min(e.dots.length, Math.ceil((e.amt / e.amt0) * e.dots.length)) : 0;
+        for (let j = 0; j < k; j++) put(wx(e.x) + e.dots[j][0], wz(e.y) + e.dots[j][1], 1.1, (e.id * 1.3 + j * 1.9) % TAU, palette.food);
+      }
+      for (const [i, p] of s.piles) {
+        const px = wx(i % s.grid.w);
+        const pz = wz((i / s.grid.w) | 0);
+        let j = 0;
+        for (const [amt, col] of [[p.ore, palette.ore], [p.food, palette.food]] as const)
+          for (let q = 0; q < Math.min(6, amt); q++, j++) put(px + ((j % 3) - 1) * 0.26, pz + (((j / 3) | 0) - 1) * 0.26, 0.9, j * 0.7, col);
+      }
+      for (const w of s.swaps) {
+        const age = (s.tick - w.t) / (2 * TPS);
+        if (age < 0 || age > 1) continue;
+        tradeColor.set(palette.ink).multiplyScalar(1 - age);
+        tradeSolidLines.pushCircle(wx(w.x), PING_RING_Y, wz(w.y), 0.5 + 1.2 * age, 24, tradeColor);
+      }
+    }
+    if (tradeChunkPool.mesh) finalizeInstancedMesh(tradeChunkPool.mesh, n, true);
+    tradeLines.commit();
+    tradeSolidLines.commit();
+  };
 
   for (const pool of [scentPool, forgedPool, wearPool, surveyPool, oreChunkPool, pingRingPool, forkRingPool, beaconPulsePool]) {
     tracker.add(() => pool.dispose());
@@ -1697,8 +1785,10 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
     let guardCount = 0;
     let forgerCount = 0;
     let mimicCount = 0;
+    let minerCount = 0;
     let forkRingCount = 0;
     let oreCount = 0;
+    let foodCount = 0;
     let oreHiddenCount = 0;
     let rubbleCount = 0;
     let haloCount = 0;
@@ -1811,6 +1901,10 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
               roleIdx = mimicCount++;
               mimicIds[roleIdx] = p.id;
               break;
+            case 'miner':
+              roleIdx = minerCount++;
+              minerIds[roleIdx] = p.id;
+              break;
           }
           rolePool.chassis.setMatrixAt(roleIdx, scratchChassisMat);
           rolePool.chassis.setColorAt(roleIdx, scratchColor);
@@ -1834,6 +1928,11 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
           }
         }
 
+        if (p.carryingFood) {
+          scratchPos.set(p.wx, 0.66 + pose.payloadLift + bodyLift, p.wz);
+          scratchMat.compose(scratchPos, scratchIdentityQuat, scratchScale.set(1, 1, 1));
+          pools.foodPayload.setMatrixAt(foodCount++, scratchMat);
+        }
         if (p.carryingOre) {
           scratchPos.set(p.wx, 0.66 + pose.payloadLift + bodyLift, p.wz);
           scratchScale.set(1, 1, 1);
@@ -1942,6 +2041,16 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
             mimicCount++;
             break;
           }
+          case 'miner':
+            minerIds[minerCount] = p.id;
+            writeOrientedAgent(pools.miner, minerCount++, p.wx, p.wz, p.yaw);
+            break;
+        }
+        if (p.carryingFood) {
+          const bob = Math.sin(snap.ambientTime * 3.5 + p.id) * 0.03;
+          scratchPos.set(p.wx, 0.58 + bob, p.wz);
+          scratchMat.compose(scratchPos, scratchIdentityQuat, scratchScale.set(1, 1, 1));
+          pools.foodPayload.setMatrixAt(foodCount++, scratchMat);
         }
 
         if (p.carryingOre) {
@@ -2031,6 +2140,8 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       finalizeInstancedMesh(dioramaPools.forger.rig, forgerCount, true);
       finalizeInstancedMesh(dioramaPools.mimic.chassis, mimicCount, true);
       finalizeInstancedMesh(dioramaPools.mimic.rig, mimicCount, true);
+      finalizeInstancedMesh(dioramaPools.miner.chassis, minerCount, true);
+      finalizeInstancedMesh(dioramaPools.miner.rig, minerCount, true);
       for (const { marks } of [dioramaPools.hauler, dioramaPools.forger]) if (marks) marks.needsUpdate = true;
       if (dioramaExtras) {
         finalizeInstancedMesh(dioramaExtras.contactShadow, shadowCount, false);
@@ -2047,7 +2158,9 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       finalizeInstancedMesh(pools.forgerCore, forgerCount, true);
       finalizeInstancedMesh(pools.mimic, mimicCount, true);
       finalizeInstancedMesh(pools.mimicCore, mimicCount, true);
+      finalizeInstancedMesh(pools.miner, minerCount, true);
     }
+    finalizeInstancedMesh(pools.foodPayload, foodCount, false);
     finalizeInstancedMesh(pools.beaconHalo, haloCount, true);
     finalizeInstancedMesh(pools.orePayload, oreCount, false);
     finalizeInstancedMesh(pools.orePayloadHidden, oreHiddenCount, false);
@@ -2474,6 +2587,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
     fogMat.color.set(p.fog);
     orePayloadMat.color.set(p.ore);
     orePayloadHiddenMat.color.set(p.ore);
+    foodPayloadMat.color.set(p.food);
     rubblePayloadMat.color.set(p.rubble);
     fleetRingMat.color.set(p.fleetB);
     blockedRingMat.color.set(p.danger);
@@ -3052,6 +3166,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       viewFleet: vf,
       cellPx,
     });
+    applyTrade(s);
     accumulatedDtMs = 0;
     setGlow();
     const animFrame = currentStyle === 'diorama' ? agentAnimation.update(agentSnap, { speed, running }) : null;

@@ -26,6 +26,8 @@ export function Hud({ sim }: { sim: Sim }) {
   const lure = !!sim.level.lure;
   // Mimic's colony of mimics carries nothing either: its tile counts the mimics, and the ore your haulers gave them.
   const mimic = !!sim.level.mimic;
+  // Symbiosis's miners are partners: their tile counts the miners and the food they took home.
+  const trade = !!sim.level.trade;
   const rival = rivalFleet(sim);
   const total = tiles.reduce((n, f) => n + f.delivered, 0);
   const multi = tiles.length > 1;
@@ -89,7 +91,7 @@ export function Hud({ sim }: { sim: Sim }) {
         <span className="stat-label">Ore / min</span>
         <output title={oreRate}>
           {oreRate}
-          {rival && <Sub text={`${mimic ? 'to the mimics' : 'rival'} ${rate(rival.delivered)}`} />}
+          {rival && <Sub text={trade ? `food to the miners ${rate(rival.delivered)}` : `${mimic ? 'to the mimics' : 'rival'} ${rate(rival.delivered)}`} />}
         </output>
       </div>
       {mimic && rival && (
@@ -101,7 +103,16 @@ export function Hud({ sim }: { sim: Sim }) {
           </output>
         </div>
       )}
-      {rival && !mimic && (
+      {trade && rival && (
+        <div className={`stat wide${rival.hunger > 0 ? ' warn' : ''}`}>
+          <span className="stat-label">Miners</span>
+          <output>
+            {sim.agents.filter((a) => a.role === 'miner').length}{' '}
+            <Sub text={`${Math.floor(rival.store)} food in store · ${rival.delivered} food taken home · ${sim.trace.trade.swaps} swaps`} />
+          </output>
+        </div>
+      )}
+      {rival && !mimic && !trade && (
         <div className={`stat wide${player(sim).lost ? ' warn' : ''}`}>
           <span className="stat-label">Rival's ore</span>
           <output>

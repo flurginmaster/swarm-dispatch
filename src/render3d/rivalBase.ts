@@ -12,4 +12,4 @@ export function drawnRival(s: Sim): Fleet | null {
 }
 
 /** The label on the rival's base: the mimics' nest on Mimic. */
-export const rivalBaseLabel = (s: Sim) => (s.level.mimic ? 'MIMICS' : 'RIVAL');
+export const rivalBaseLabel = (s: Sim) => (s.level.trade ? 'MINERS' : s.level.mimic ? 'MIMICS' : 'RIVAL');

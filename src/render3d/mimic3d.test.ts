@@ -10,7 +10,7 @@ import type { WorldLayersPalette } from './worldLayers';
 
 const PALETTE: AgentPalette = {
   scout: '#4cc9f0', hauler: '#f4a261', beacon: '#a8dadc', digger: '#e9c46a', guard: '#8ac926', forger: '#2fd6b8',
-  mimic: '#2fd6b8', ore: '#ffbe0b', rubble: '#5e4c3c', trail: '#2fd6b8', danger: '#e63946', lead: '#90be6d',
+  mimic: '#2fd6b8', miner: '#c3a6ff', food: '#a8d84e', ore: '#ffbe0b', rubble: '#5e4c3c', trail: '#2fd6b8', danger: '#e63946', lead: '#90be6d',
   fleetB: '#b5179e', types: ['#4895ef', '#4cc9f0', '#f4a261', '#f77f00'],
 };
 const WORLD: WorldLayersPalette = {

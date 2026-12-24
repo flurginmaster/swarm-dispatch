@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Icon, ROLE_ICON, dot, forgerIcon, house, leadIcon } from './agentIcons';
+import { Icon, ROLE_ICON, dot, forgerIcon, hex, house, leadIcon } from './agentIcons';
 import { hasRival, played, rivalFleet, rolesOf, player } from '../sim';
 import type { Sim } from '../sim';
 
@@ -25,6 +25,16 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       { icon: <Icon><circle cx="8" cy="8" r="4" fill="var(--type-0)" /></Icon>, label: 'Light hauler, empty: the lighter the type, the smaller and paler' },
       { icon: <Icon><circle cx="8" cy="8" r="6.5" fill="var(--type-3)" /></Icon>, label: 'Heavy hauler, empty' },
       { icon: <Icon>{dot('var(--type-2)', 'var(--ore)')}</Icon>, label: 'Hauler carrying ore home' },
+    );
+  else if (sim.level.trade)
+    yours.push(
+      { icon: <Icon>{dot('var(--hauler)')}</Icon>, label: 'Hauler, empty' },
+      { icon: <Icon>{dot('var(--hauler)', 'var(--food)')}</Icon>, label: "Hauler carrying the miners' food, to trade" },
+      { icon: <Icon>{dot('var(--hauler)', 'var(--ore)')}</Icon>, label: 'Hauler carrying ore home' },
+      {
+        icon: <Icon><circle cx="8" cy="8" r="5.2" fill="none" stroke="var(--hauler)" strokeWidth="1.6" /></Icon>,
+        label: 'Hauler in the trade zone empty-handed, hoping for something for nothing',
+      },
     );
   else
     yours.push(
@@ -115,7 +125,19 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       <line x1="3" y1="13" x2="13" y2="3" stroke="var(--danger)" strokeWidth="2" />
     </Icon>
   );
-  const rivals: Item[] = sim.level.mimic
+  const trade = sim.level.trade;
+  const rivals: Item[] = trade
+    ? [
+        { icon: hex(), label: 'Miner, empty' },
+        { icon: hex('var(--ore)'), label: 'Miner carrying your ore, to trade' },
+        { icon: hex('var(--food)'), label: 'Miner carrying food home' },
+        {
+          icon: <Icon><polygon points="13.2,11 8,14 2.8,11 2.8,5 8,2 13.2,5" fill="none" stroke="var(--miner)" strokeWidth="1.5" /></Icon>,
+          label: 'Miner in the trade zone empty-handed',
+        },
+        { icon: <Icon><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="var(--miner)" strokeWidth="1.5" /></Icon>, label: "The miners' base" },
+      ]
+    : sim.level.mimic
     ? [
         { icon: house(false), label: 'Mimic out searching, or laying a false trail home to its nest' },
         { icon: house(true), label: 'Mimic puttering by its nest, resting between trips' },
@@ -168,6 +190,24 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       label: 'Deposit, with ore left (empty once mined out)',
     },
   ];
+  if (trade)
+    map.push(
+      {
+        icon: (
+          <Icon>
+            <circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--food)" strokeOpacity="0.6" strokeDasharray="2 2" />
+            <rect x="5" y="6" width="2" height="2" fill="var(--food)" /><rect x="9" y="8" width="2" height="2" fill="var(--food)" />
+          </Icon>
+        ),
+        label: "Food deposit: the miners' food, on your side",
+      },
+      { icon: <Icon><rect x="1.5" y="4.5" width="13" height="7" fill="none" stroke="var(--mute)" strokeDasharray="3 2" /></Icon>, label: 'Trade zone: where goods change hands' },
+      ...(player(sim).cfg.exchange === 'trade'
+        ? [{ icon: <Icon><rect x="3" y="3" width="10" height="10" fill="none" stroke="var(--hauler)" opacity="0.6" /></Icon>, label: "Your stash, at your edge of the zone (the miners' at theirs): loads left there after no swap" }]
+        : []),
+      { icon: <Icon><rect x="4" y="6" width="3" height="3" fill="var(--ore)" /><rect x="9" y="6" width="3" height="3" fill="var(--food)" /></Icon>, label: 'Goods lying in the zone (a number on a heap)' },
+      { icon: <Icon><circle cx="8" cy="8" r="6" fill="none" stroke="var(--ink)" strokeWidth="1.5" opacity="0.8" /></Icon>, label: 'White ring: a hauler and a miner just swapped' },
+    );
   if (trails) map.push({ icon: <Icon><rect x="2" y="2" width="12" height="12" fill="var(--trail)" opacity="0.5" /></Icon>, label: 'Scent trail' });
   if (camo)
     map.push(
@@ -226,11 +266,11 @@ export function AgentLegend({ sim }: { sim: Sim }) {
       </summary>
       <div className="legend-groups">
         {group('Your fleet', yours)}
-        {group(sim.level.mimic ? 'The mimics' : 'The rival fleet', rivals)}
+        {group(trade ? 'The miners' : sim.level.mimic ? 'The mimics' : 'The rival fleet', rivals)}
         {group('The fleets', fleets)}
         {group('The map', map)}
       </div>
-      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival ? 'a rival, or ' : ''}one of yours blocked for a while{camo ? '; your haulers are a square of their coat with their doing at the center, faint while hidden, edged in red when a guard sees through its coat' : ''}{lure ? '; a red square with a trail-colored center is a forger, a red speck on a trail marks forged scent, and a red speck on one of your haulers marks one led astray' : ''}{sim.level.mimic ? '; a red square with a trail-colored center is a mimic (smaller while it putters), and a red speck on a trail marks the scent of home they lay' : ''}.</p>
+      <p className="note">Zoomed far out, every agent is a small square in its color. A red square is {rival && !trade ? 'a rival, or ' : ''}one of yours blocked for a while{camo ? '; your haulers are a square of their coat with their doing at the center, faint while hidden, edged in red when a guard sees through its coat' : ''}{lure ? '; a red square with a trail-colored center is a forger, a red speck on a trail marks forged scent, and a red speck on one of your haulers marks one led astray' : ''}{sim.level.mimic ? '; a red square with a trail-colored center is a mimic (smaller while it putters), and a red speck on a trail marks the scent of home they lay' : ''}.</p>
     </details>
   );
 }

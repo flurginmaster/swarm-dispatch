@@ -10,7 +10,7 @@ interface Props {
   onClose: () => void;
 }
 
-const ROLE_ORDER: Role[] = ['scout', 'hauler', 'beacon', 'digger', 'guard', 'forger', 'mimic'];
+const ROLE_ORDER: Role[] = ['scout', 'hauler', 'beacon', 'digger', 'guard', 'forger', 'mimic', 'miner'];
 const ROLE_JOB: Record<Role, string> = {
   scout: 'Explores. Sees far, carries nothing.',
   hauler: 'Carries ore home. Sees little.',
@@ -19,6 +19,7 @@ const ROLE_JOB: Record<Role, string> = {
   guard: "Claims a deposit and drives another fleet's haulers off it, or knocks their ore loose. Only where fleets meet.",
   forger: "Lays another fleet's scent, out to nothing, so that fleet's haulers follow it. Only a rival fields them.",
   mimic: "Carries nothing. Lays the scent of your home back to its own nest, so your loaded haulers carry ore there. Only a mimic colony fields them.",
+  miner: 'Mines your ore and trades it for food your haulers bring. Lives on that food. Only the miners\' colony fields them.',
 };
 const RANKS = [1, 2, 3, 4, 5] as ComplexityRank[];
 

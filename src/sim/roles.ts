@@ -62,6 +62,11 @@ export const ROLES: Record<Role, RoleDef> = {
     role: 'mimic', name: 'mimic', letter: 'M', vision: 4, capacity: 0, cost: 1,
     stride: 4, loadedStride: 4, rank: 0, blurb: 'lay the scent of your home, back to their own nest',
   },
+  // Only the miners' colony fields them (Symbiosis): a hauler's build, mining your ore and living on the food you bring.
+  miner: {
+    role: 'miner', name: 'miner', letter: 'N', vision: 2, capacity: 1, cost: 1,
+    stride: 3, loadedStride: 4, rank: 1, blurb: 'mine your ore, trade it for their food',
+  },
 };
 
 /** The role that fills whatever budget the other roles leave. */

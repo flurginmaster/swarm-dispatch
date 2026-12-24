@@ -101,6 +101,9 @@ const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth' | 'evolve' | 
   suspicion: 'hauler suspicion of trails home',
   mimics: 'the number of starting mimics',
   nest: 'where the mimics nest',
+  exchange: 'how goods change hands',
+  give: "your haulers' willingness to give",
+  minerGive: "the miners' willingness to give",
 };
 const ROLE_NAMES: Record<Role, string> = {
   scout: 'the number of scouts',
@@ -110,6 +113,7 @@ const ROLE_NAMES: Record<Role, string> = {
   guard: 'the number of guards',
   forger: 'the number of forgers',
   mimic: 'the number of mimics',
+  miner: 'the number of miners',
 };
 const GROWTH_NAMES: Record<keyof Growth, string> = {
   cost: 'birth cost',
@@ -202,6 +206,13 @@ const bothLived = (s: Sim) =>
     : !s.agents.some((a) => a.fleet === 0 && a.role !== 'beacon')
       ? `your colony died out at ${clock(s.tick)}`
       : `the mimics starved out at ${clock(s.tick)}`;
+/** How long both of Symbiosis's colonies lived, in words: the run ends when either dies out. */
+const bothTraded = (s: Sim) =>
+  s.tick >= s.limit
+    ? `both lived the full ${Math.round(s.limit / TPS / 60)} minutes`
+    : !s.agents.some((a) => a.fleet === 0 && a.role !== 'beacon')
+      ? `your colony died out at ${clock(s.tick)}`
+      : `the miners died out at ${clock(s.tick)}`;
 const at = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
 
 /**
@@ -527,6 +538,28 @@ export const LESSONS: Record<string, Lesson> = {
     },
     caveat:
       'Where the mimics nest matters: from a nest away from your roads they catch too few haulers, and can starve out beside a colony that doubts only a little. A colony that barely doubts (0.05) is on a knife edge, and either colony can crash.',
+  },
+  symbiosis: {
+    concept: 'Mutualism',
+    idea:
+      'Your colony lives on ore it cannot mine; the miners live on food they cannot mine. Each mines the other\'s food and brings it to the trade zone, so neither lives without the other: an obligate mutualism, like a coral and its algae, or a legume and the bacteria in its roots. A symbiosis lasts only while both sides gain from it. When each side brings goods half the time, the two are in balance: each colony takes home about as much as it gives, and both last. Neither side has a reason to short-change the other, because it only short-changes itself. With Trade, goods change hands only in a swap, so an agent that turns up empty-handed, hoping for something for nothing, goes home with nothing, and every load your haulers hold back is a load of ore your colony does without. With Drop and take, an empty-handed agent can take what the other side left, so holding back pays for a while: your colony grows on the miners\' work while they starve. Then they die out, the ore stops coming, and the partnership is over.',
+    // studies/symbiosis.study.ts and docs/symbiosis.md, 10 seeds, the miners' willingness 0.5: at 0.5 both colonies lived
+    // the full run in 10 of 10 under either exchange, at 34 to 37 agents each; at 0.05 the run ended after 3.0 min on
+    // average with Trade and 5.4 min with Drop and take, one colony or the other dead in every run.
+    claim: 'When your haulers and the miners each bring goods half the time, both colonies live the whole run, each taking home about as much as it gives. Haulers that short-change the miners, bringing goods only 5 times in 100, short-change their own colony too: under either way of trading, the partnership collapses within minutes.',
+    other: (c) =>
+      (c.give ?? 0.5) >= 0.5
+        ? { label: 'your haulers giving at 0.05', patch: { give: 0.05 }, mineBetter: true }
+        : { label: 'your haulers giving at 0.5', patch: { give: 0.5 }, mineBetter: false },
+    measure: {
+      name: 'minutes both colonies lived',
+      of: (s) => s.tick / TPS / 60,
+      higher: true,
+      tol: 1,
+      show: (s) => `${bothTraded(s)}; ${player(s).delivered} ore home, ${s.fleets.find((f) => f.roles.includes('miner'))?.delivered ?? 0} food to the miners`,
+    },
+    caveat:
+      'Giving more than half the time adds little: the deposits, not the trade, set how big the colonies grow. Near 0.35 a partnership may last or fail, depending on the dice: with Trade, both colonies lasted in half the runs.',
   },
   'two-fleets': {
     concept: 'Competing approaches',

@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, runBaseOf, fleetLetter, rolesOf, routeOpen, runFrom, starsFor, player, hasRival, rivalFleet, isRich, mimicFleet } from './sim';
+import { TRACE_EVERY, runBaseOf, fleetLetter, rolesOf, routeOpen, runFrom, starsFor, player, hasRival, rivalFleet, isRich, mimicFleet, minerFleet } from './sim';
 import type { RunBase } from './sim';
 import { cycles } from './cycles';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
@@ -382,7 +382,12 @@ export function story(s: Sim): string[] {
     const remainingText = remaining < 1 ? 'less than 1' : String(Math.round(remaining));
     const extinct = !!s.level.growth && cycles(s).shape === 'extinct';
     const mimicsOut = !!s.level.mimic && !extinct && s.tick < s.limit && !s.agents.some((a) => a.role === 'mimic');
-    const end = mimicsOut
+    const minersOut = !!s.level.trade && !extinct && s.tick < s.limit && !s.agents.some((a) => a.role === 'miner');
+    const end = s.level.trade && s.tick < s.limit
+      ? minersOut
+        ? `The miners died out at ${clock(s.tick)}, and with them your colony's only ore, so the run ended there`
+        : `Your colony died out at ${clock(s.tick)}, and with it the miners' only food, so the run ended there`
+      : mimicsOut
       ? `The mimics starved out at ${clock(s.tick)} and your colony outlived them, so the run ended there`
       : s.level.mimic && extinct && s.tick < s.limit
         ? s.agents.some((a) => a.role === 'mimic')
@@ -394,7 +399,9 @@ export function story(s: Sim): string[] {
           ? `The field was mined out at ${clock(s.tick)}`
           : `The storm ended the run at ${clock(s.tick)}`;
     out.push(
-      s.level.mimic
+      s.level.trade
+        ? `${end}. Your colony gave the miners ${minerFleet(s)?.delivered ?? 0} food, and they gave it ${player(s).delivered} ore.`
+        : s.level.mimic
         ? `${end}, with ${player(s).delivered} ore home and ${s.trace.mimicry.given} handed to the mimics.`
         : s.fleets.length > 1
         ? `${end}, with ${s.fleets.map((f, i) => `${f.delivered}${i ? '' : ' ore home'} for ${f.opponent ? 'the rival' : `fleet ${fleetLetter(f.id)}`}`).join(' and ')}: ${Math.round(shareOf(s) * 100)}% of the field to you.`
@@ -620,7 +627,14 @@ export function variantsFor(s: Sim): Variant[] {
   if (fixed.comm === undefined)
     for (const comm of ['silent', 'trails', 'radio'] as Comm[])
       if (comm !== c.comm) out.push({ label: `${COMM_NAME[comm]} instead of ${COMM_NAME[c.comm]}`, patch: { comm } });
-  if (s.level.mimic) {
+  if (s.level.trade) {
+    // Symbiosis: the other way of trading, and how willing each colony is to give.
+    out.push(c.exchange === 'drop' ? { label: 'Trade hand to hand', patch: { exchange: 'trade' } } : { label: 'Drop and take', patch: { exchange: 'drop' } });
+    const g = c.give ?? 0.5;
+    for (const give of [0.1, 0.5, 1]) if (Math.abs(give - g) > 0.001) out.push({ label: `Your haulers give at ${give}`, patch: { give } });
+    const m = c.minerGive ?? 0.5;
+    for (const minerGive of [0.1, 0.5, 1]) if (Math.abs(minerGive - m) > 0.001) out.push({ label: `The miners give at ${minerGive}`, patch: { minerGive } });
+  } else if (s.level.mimic) {
     // Mimic: how often haulers doubt a trail home, and how many mimics there are (a setting of the world).
     const d = c.suspicion ?? 0;
     for (const suspicion of [0, 0.05, 0.2, 0.5, 1])
@@ -718,7 +732,7 @@ export function variantsFor(s: Sim): Variant[] {
     if (e.fade && e.fadeFor >= 120) evo(`Fading takes ${at(Math.round(e.fadeFor / 2))}`, { fadeFor: Math.round(e.fadeFor / 2) });
   }
   // Mimic sets its colony's growth for the player: the study behind it held growth fixed (docs/mimic.md).
-  if (s.level.growth && c.growth && fixed.growth === undefined && !s.level.mimic) {
+  if (s.level.growth && c.growth && fixed.growth === undefined && !s.level.mimic && !s.level.trade) {
     // A few changes to how the colony grows, each one alone. Kept short: every row is rerun on five sets of dice.
     const g = c.growth;
     const grow = (label: string, patch: Partial<typeof g>) => out.push({ label, patch: { growth: { ...g, ...patch } } });

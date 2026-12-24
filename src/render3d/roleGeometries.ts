@@ -258,6 +258,45 @@ function buildMimic(): MechGeometrySet {
   return { chassis: mergeParts(chassis), rig: mergeParts(rig), pivot: { x: 0, y: MIMIC_DECK, z: 0 } };
 }
 
+/**
+ * A miner (Symbiosis): a six-sided body, as 2D draws it, on four stubby legs, with a pick arm swung out to one side
+ * and a glowing band round its front. The pick is its rig, so it swings as it works.
+ */
+function buildMiner(): MechGeometrySet {
+  const chassis: BufferGeometry[] = [];
+  const body = new CylinderGeometry(0.33, 0.36, 0.3, 6);
+  body.rotateY(Math.PI / 6);
+  body.translate(0, 0.42, 0);
+  part(chassis, body);
+  const under = new CylinderGeometry(0.22, 0.24, 0.12, 6);
+  under.rotateY(Math.PI / 6);
+  under.translate(0, 0.22, 0);
+  part(chassis, under, 'joint');
+  for (const x of [-0.18, 0.18])
+    for (const z of [-0.2, 0.2]) box(chassis, [0.12, 0.2, 0.12], [x, 0.1, z], 'joint');
+  box(chassis, [0.025, 0.07, 0.28], [0.31, 0.45, 0], 'glow');
+  const rig: BufferGeometry[] = [];
+  // The arm: a bent rod out from the shoulder, forward and down.
+  const arm = new TubeGeometry(new CatmullRomCurve3([new Vector3(-0.08, 0, 0), new Vector3(0.14, 0.1, 0), new Vector3(0.36, 0.02, 0)]), 12, 0.035, 6);
+  arm.translate(0, 0, 0.3);
+  part(rig, arm, 'joint');
+  const shoulder = new CylinderGeometry(0.07, 0.07, 0.1, 8);
+  shoulder.rotateX(Math.PI / 2);
+  shoulder.translate(-0.08, 0, 0.3);
+  part(rig, shoulder, 'joint');
+  // The pick head: a point down and a point back, across the end of the arm.
+  const down = new ConeGeometry(0.05, 0.22, 4);
+  down.rotateZ(Math.PI);
+  down.translate(0.38, -0.1, 0.3);
+  part(rig, down);
+  const back = new ConeGeometry(0.04, 0.16, 4);
+  back.rotateZ(Math.PI / 2);
+  back.translate(0.3, 0.03, 0.3);
+  part(rig, back);
+  box(rig, [0.08, 0.06, 0.08], [0.38, 0.02, 0.3], 'glow');
+  return { chassis: mergeParts(chassis), rig: mergeParts(rig), pivot: { x: 0, y: 0.5, z: 0 } };
+}
+
 export function createMechGeometries(): MechGeometryLibrary {
   return {
     scout: buildScout(),
@@ -267,6 +306,7 @@ export function createMechGeometries(): MechGeometryLibrary {
     guard: buildGuard(),
     forger: buildForger(),
     mimic: buildMimic(),
+    miner: buildMiner(),
   };
 }
 
@@ -410,7 +450,11 @@ export function createTacticalGeometries(): TacticalGeometryLibrary {
   digger.translate(0, 0.22, 0);
   const beacon = new OctahedronGeometry(0.38, 0);
   beacon.translate(0, 0.4, 0);
-  return { scout: tacticalScout(), hauler, digger, beacon, guard: tacticalGuard(), forger: tacticalForger(), mimic: tacticalMimic() };
+  // A miner (Symbiosis): 2D's hexagon, raised.
+  const miner = new CylinderGeometry(0.4, 0.4, 0.42, 6);
+  miner.rotateY(Math.PI / 6);
+  miner.translate(0, 0.21, 0);
+  return { scout: tacticalScout(), hauler, digger, beacon, guard: tacticalGuard(), forger: tacticalForger(), mimic: tacticalMimic(), miner };
 }
 
 /** Height of Tactical 3D's mimic house walls, under its roof. */

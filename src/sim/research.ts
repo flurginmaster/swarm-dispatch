@@ -211,6 +211,20 @@ export const RESEARCH: Record<string, Finding[]> = {
       sources: [{ authors: 'Alizon, Hurford, Mideo & van Baalen', year: 2009, title: 'Virulence evolution and the trade-off hypothesis: history, current state of affairs and the future', where: 'Journal of Evolutionary Biology 22: 245–259', url: doi('10.1111/j.1420-9101.2008.01658.x') }],
     },
   ],
+  symbiosis: [
+    {
+      text: 'Plants send more carbohydrates to the root fungi that deliver them the most nutrients, and the fungi in turn deliver more only to the roots that supply more carbon. Each partner rewards the one that gives more, so cooperation is held up from both sides.',
+      sources: [{ authors: 'Kiers, Duhamel, Beesetty, Mensah, Franken, Verbruggen, Fellbaum, Kowalchuk, Hart, Bago, Palmer, West, Vandenkoornhuyse, Jansa & Bücking', year: 2011, title: 'Reciprocal rewards stabilize cooperation in the mycorrhizal symbiosis', where: 'Science 333: 880–882', url: doi('10.1126/science.1208473') }],
+    },
+    {
+      text: 'Soybeans penalize the root bacteria that fail to fix nitrogen inside their nodules: bacteria that live on the plant and give nothing back do worse than those that give.',
+      sources: [{ authors: 'Kiers, Rousseau, West & Denison', year: 2003, title: 'Host sanctions and the legume–rhizobium mutualism', where: 'Nature 425: 78–81', url: doi('10.1038/nature01931') }],
+    },
+    {
+      text: 'Yucca moths pollinate yucca flowers and lay eggs in them, and their larvae eat some of the seeds. The more eggs a flower carries, the likelier the yucca is to drop it, so a moth that takes too much loses its young: the mutualism holds because taking too much costs the taker.',
+      sources: [{ authors: 'Pellmyr & Huth', year: 1994, title: 'Evolutionary stability of mutualism between yuccas and yucca moths', where: 'Nature 372: 257–260', url: doi('10.1038/372257a0') }],
+    },
+  ],
   'two-fleets': [
     {
       text: 'Of nine woodland ant species taking the same prey, the species best at finding food first were the worst at holding it against others, and that let the weaker species get their share.',
