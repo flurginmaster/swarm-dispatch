@@ -85,6 +85,29 @@ export function AgentLegend({ sim }: { sim: Sim }) {
         label: `Pale ring: doubted a false trail, and ignores the scent of home for ${sim.level.mimic.wary} s; it fades as that runs out`,
       },
     );
+  if (sim.level.relocate)
+    yours.push(
+      {
+        icon: <Icon><path d="M13 8 L4 12.5 L4 3.5 Z" fill="var(--scout)" /><circle cx="8" cy="8" r="7" fill="none" stroke="var(--site-2)" strokeWidth="1.6" /></Icon>,
+        label: 'Scout recruiting at base, a ring pulsing in the color of the site it recruits for',
+      },
+      {
+        icon: <Icon><circle cx="8" cy="8" r="4" fill="var(--hauler)" /><circle cx="8" cy="8" r="6.6" fill="none" stroke="var(--site-2)" strokeWidth="1.6" /></Icon>,
+        label: 'Hauler willing to move, ringed in the color of the site it would move to',
+      },
+      {
+        icon: <Icon><circle cx="8" cy="8" r="3.4" fill="var(--hauler)" /><circle cx="8" cy="8" r="5.2" fill="none" stroke="var(--site-2)" strokeWidth="1.1" /><circle cx="8" cy="8" r="7.2" fill="none" stroke="var(--site-2)" strokeWidth="1.1" /></Icon>,
+        label: 'Double ring: a hauler that committed to a move, shuttling between the old nest and the new to gather any left behind',
+      },
+      {
+        icon: <Icon><circle cx="8" cy="8" r="4" fill="var(--hauler)" /><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="var(--ink)" strokeWidth="1.3" /></Icon>,
+        label: 'Square ring: a carrier, carrying the old nest\'s store over trip after trip: the haulers that committed to the move, and nestmates they enlist',
+      },
+      {
+        icon: <Icon><circle cx="8" cy="8" r="4" fill="var(--hauler)" /><circle cx="8" cy="8" r="6.6" fill="none" stroke="var(--mute)" strokeWidth="1.3" strokeDasharray="2 2" /></Icon>,
+        label: 'Dashed grey ring: it has not heard that the colony moved. A hauler waits at the old nest, and a scout keeps up its rounds, until it meets someone who knows where the colony went',
+      },
+    );
   if (has('beacon'))
     yours.push(
       {
@@ -217,6 +240,13 @@ export function AgentLegend({ sim }: { sim: Sim }) {
   if (lure) map.push({ icon: falseTrailIcon, label: 'False trail: your scent, forged by the rival (red stripe). Your haulers cannot tell.' });
   if (sim.level.mimic) map.push({ icon: falseTrailIcon, label: 'False trail home: the scent of your home, laid by the mimics back to their nest (red stripe). Your haulers cannot tell.' });
   if (radio) map.push({ icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--radio)" strokeWidth="1.5" opacity="0.7" /></Icon>, label: 'Radio ring: someone heard news' });
+  if (sim.level.relocate)
+    map.push(
+      { icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--site-1)" strokeWidth="1.5" strokeDasharray="3 2" /></Icon>, label: 'A site the colony could live at, in its own color, named on the map' },
+      { icon: <Icon><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--ink)" strokeWidth="1" strokeDasharray="1 2" opacity="0.5" /></Icon>, label: `Faint dotted rings: how far haulers forage from home, ${sim.level.relocate.forage} cells at first, out to ${sim.level.relocate.reach} as their searches lengthen` },
+      { icon: <Icon><circle cx="8" cy="8" r="6" fill="none" stroke="var(--ink)" strokeWidth="1" opacity="0.55" /><rect x="6" y="6" width="4" height="4" fill="var(--ink)" /></Icon>, label: 'Ringed hauler: out exploring beyond foraging range for ore farther afield' },
+      { icon: <Icon><rect x="2" y="2" width="12" height="12" fill="none" stroke="var(--ink)" strokeWidth="1.3" /><rect x="4" y="9" width="3" height="3" fill="var(--ore)" /><rect x="9" y="9" width="3" height="3" fill="var(--ore)" /><rect x="4" y="4.5" width="3" height="3" fill="var(--ore)" /></Icon>, label: 'Boxed stockpile: the store the colony left at its old nest. Carriers take it over a load at a time while the rest spoils' },
+    );
   if (sim.hasRubble)
     map.push(
       { icon: <Icon><rect x="3" y="3" width="10" height="10" fill="var(--rubble)" /></Icon>, label: 'Rubble (block size: how much)' },

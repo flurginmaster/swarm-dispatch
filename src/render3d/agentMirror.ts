@@ -349,6 +349,8 @@ export class AgentMirror3D {
       const a = s.agents[i];
       const opponent = Boolean(s.fleets[a.fleet]?.opponent);
       const cellIdx = a.y * w + a.x;
+      // Resting inside the nest (Relocation): off the map, as in 2D.
+      if (a.nest && a.nest.inside >= 0) continue;
 
       if (opponent) {
         if (!seen[cellIdx]) continue;

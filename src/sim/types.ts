@@ -148,6 +148,128 @@ export interface Config {
   give?: number;
   /** Missions with trade: the same for the miners. A setting of the world, kept with the player's own. */
   minerGive?: number;
+  /**
+   * Missions where the colony may move (`Level.relocate`): 0 to 1, the share of the haulers a willing hauler meets at
+   * base that must be willing to move to the same site before it commits and gives the signal to move. Each hauler
+   * judges the share from the haulers it meets there itself; nobody counts the colony.
+   */
+  quorum?: number;
+  /**
+   * Missions where the colony may move: seconds a hauler searches before its next load at which it is half ready to
+   * listen to scouts recruiting for another site. Shorter searches leave it all but deaf to them; longer, all ears.
+   */
+  listen?: number;
+  /** Missions where the colony may move: 0 to 1, the most of the colony's haulers out exploring beyond foraging range at once. */
+  explore?: number;
+}
+
+/**
+ * A colony that may move its nest (Relocation, docs/relocation.md), as house-hunting ants do. Scouts sample candidate
+ * sites and recruit at base for one that looks better than home; haulers that search longer and longer for ore listen
+ * more and more, and become willing to move; a willing hauler that meets enough willing nestmates at base commits, and
+ * the signal to move spreads from agent to agent, until the whole colony has moved.
+ */
+export interface Relocate {
+  /** Candidate nest sites, the colony's starting home first. */
+  sites: { name: string; at: [number, number] }[];
+  /**
+   * Cells from its nest, by its own route, a hauler forages at first, and the most it forages as its own searches lengthen:
+   * it takes no ore farther out. Scouts judge each site by the ore within `forage` of it.
+   */
+  forage: number;
+  reach: number;
+  /** Seconds a hauler's searches must take for its range to widen all the way to `reach`. */
+  widen: number;
+  /** Cells around a site a scout samples, and the steps it takes there, sampling. */
+  radius: number;
+  sample: number;
+  /** A scout's sense of what a move costs: ore taken off a site's worth for each cell of the walk from home. */
+  toll: number;
+  /** How much better than home a site must look, after the cost of the move, for a scout to recruit for it: 1.1, a tenth better. */
+  margin: number;
+  /** The most seconds a scout recruits at base for a site, scaled by how good the site looks (see quality), and the share of that it keeps each later time it recruits for the same site. */
+  most: number;
+  fade: number;
+  /** Seconds a scout's sample of a site stays fresh before it samples it again when it passes. */
+  stale: number;
+  /** Cells around base within which agents see recruiters and meet nestmates. */
+  near: number;
+  /** Cells the signal to move carries, agent to agent. */
+  signal: number;
+  /** Seconds a hauler that committed shuttles between the old nest and the new, gathering any left behind. */
+  shuttle: number;
+  /** Seconds a hauler stays willing without hearing a recruiter for its site again. */
+  willing: number;
+  /** Seconds an empty hauler searches without finding ore before it gives up and goes home to look around. */
+  giveUp: number;
+  /** Seconds, on average, a hauler back from a fruitless search rests inside the nest, off the map, before it goes out again. */
+  rest: number;
+  /** Seconds, on average, a hauler out exploring beyond foraging range goes on before it turns back with nothing. */
+  exploreFor: number;
+  /**
+   * Seconds a scout lingers at a site that beats home before it takes word of it home, at most: the poorer the site in
+   * itself, the nearer this; a rich site sends it home almost at once.
+   */
+  hesitate: number;
+  /** Cells' walk from home a roaming scout keeps within when it takes up a home. */
+  scoutRange: number;
+  /** Cells a minute that range widens by, the longer it lives there. */
+  scoutWiden: number;
+  /** Ticks a scout takes to step while it patrols, or goes to a site it has not seen: at a hauler's pace. */
+  scoutStride: number;
+  /** Ticks a scout takes to step racing home with news of a site, or back to a site it has seen before. */
+  scoutRush: number;
+  /** The worth a scout reckons a site at which it counts as half as good as a site can be: how long it lingers and recruits go by it. */
+  quality: number;
+  /** Share of the store left at an old nest lost each minute it lies there. */
+  spoil: number;
+  /** Chance that a carrier, unloading a load of the old store at the new home, enlists a nestmate it meets there to carry too. */
+  enlist: number;
+  /** Ore in store at which a hauler that has just unloaded is half as ready to move as its searches alone would make it. */
+  sated: number;
+  /** Seconds after one move within which a move to another site splits the colony. */
+  split: number;
+}
+
+/** A move of the colony, for the record: when, from which site to which, and whether it split the colony. */
+export interface Move {
+  t: number;
+  from: number;
+  to: number;
+  split: boolean;
+  /** The hauler that committed first. */
+  by: string;
+  /** For the report only: ore within foraging range of each site at the move, and haulers willing for each. */
+  ore?: number[];
+  willing?: number[];
+}
+
+/** One sample of a run where the colony may move (Trace.relocSeries), by site. */
+export interface RelocSample {
+  /** Haulers willing to move to each site, and scouts recruiting for each at base. */
+  willing: number[];
+  recruit: number[];
+  /** Haulers at home (within `Relocate.near` of the home they believe in), and of those, how many are willing for each site. */
+  atHome: number;
+  willingHome: number[];
+  /** Haulers in all; and the average readiness to listen (0 to 1) of those at home, among whom the vote is counted. */
+  haulers: number;
+  interest: number;
+  /**
+   * How long the haulers' searches for ore take, in seconds, as each feels it (its recent searches, or the one it is
+   * on if that is longer): the middle hauler's, and that of the longest-searching tenth.
+   */
+  search: number;
+  searchLong: number;
+  /**
+   * For each site, the share willing for it that the haulers willing to move there sense, each from the haulers it has
+   * lately met at base: the highest (the hauler closest to committing; a hauler commits on reaching the threshold, so
+   * at a move this is the share it committed on) and the middle one's. 0 where no hauler is willing for the site.
+   */
+  sensed?: number[];
+  sensedMid?: number[];
+  /** The colony's homes (one, or two while it is split). */
+  homes: number[];
 }
 
 export type Exchange = 'drop' | 'trade';
@@ -435,6 +557,8 @@ export interface Field {
   v: number;
   /** Tick it was planned. */
   t: number;
+  /** Cell it leads to, where that can change (home, on a mission where the colony moves). */
+  at?: number;
 }
 
 /**
@@ -492,6 +616,9 @@ export interface DepositSpec {
   dropped?: boolean;
   /** Ore that grows back each minute, whatever is left, up to its starting size (on missions with `OreSupply` 'regrow'). */
   per?: number;
+  /** The colony's store, left at a nest it moved from (Relocation): carried over by haulers, and spoiling (rot, its fraction lost so far). */
+  cache?: boolean;
+  rot?: number;
   /** Its `per` slows on the colony's schedule (`Evolve.fade`): the pressure on a colony that evolves. */
   fades?: boolean;
   /** The share of `amt` it holds at the start (unset: all of it). Where ore regrows, it grows back toward all of `amt`. */
@@ -624,7 +751,8 @@ export interface Agent {
   closest: number;
   closestTo: Deposit | null;
   closerAt: number;
-  /** A deposit it gave up on because it could not get near for the crowd, and until when it leaves it alone (HAUL.putOff). */
+  /** A deposit it gave up on because it could not get near for the crowd, or (where the colony may move) found as many
+   * nestmates digging as ore left, and until when it leaves it alone (HAUL.putOff). */
   putOff: Deposit | null;
   putOffUntil: number;
   /** Missions where colonies breed guards: ore a guard has knocked out of it since it was last home, the mark it carries home. */
@@ -674,6 +802,76 @@ export interface Agent {
    * null elsewhere.
    */
   trader: { phase: TradePhase; since: number; cargo: Good | null; dest: Deposit | null; goal: number; stash: boolean } | null;
+  /** Missions where the colony may move: what this agent knows and feels about where home is. null elsewhere. */
+  nest: Nest | null;
+}
+
+/** What a scout is doing about nest sites: roaming, sampling one, taking word of one home, or recruiting for it at base. */
+export type NestPhase = 'roam' | 'sample' | 'report' | 'recruit';
+
+/**
+ * One agent's own view of where home is, on missions where the colony may move (`Level.relocate`). Everything in it
+ * comes from what the agent saw, met or was told itself.
+ */
+export interface Nest {
+  /** The site it believes is home, and the tick of the news it took that from (0: home from the start). */
+  home: number;
+  heard: number;
+  /** Haulers: the tick it set out from home empty (-1 while it carries), and its searches before a load, averaged, in seconds. */
+  from: number;
+  search: number;
+  /** Haulers: the store as it last saw it, unloading at home. */
+  sawStore: number;
+  /** Haulers: ticks spent walking to find ore since its last load (not held up by others, not loading). */
+  look: number;
+  /** Haulers: whether it carries the store left at the old nest over, trip after trip (it had committed to the new home); ferryFor is unused. */
+  ferry: boolean;
+  ferryFor: number;
+  /** Haulers: resting inside the nest, off the map, until this tick; -1 while out. */
+  inside: number;
+  /** Haulers: exploring beyond foraging range until this tick; -2 on its way back from it with nothing; -1 not. And its bearing. */
+  explore: number;
+  exploreDir: number;
+  /** Haulers: walking to a new home after a move; its search begins again inside the new home's foraging range. */
+  transit: boolean;
+  /** Haulers: the site it is willing to move to (-1 none), and until when it stays willing without hearing more. */
+  willing: number;
+  until: number;
+  /** Haulers: haulers it met at base on recent visits, averaged; of those, how many were willing for each site; and nestmates at home. */
+  met: number;
+  metFor: number[];
+  crowd: number;
+  /** Haulers: it committed to a move and shuttles between the old nest and the new until this tick (-1 not), and which way it is going. */
+  shuttle: number;
+  back: boolean;
+  /** Haulers: it gave up a search and is going home; and the tick until which it rests at home, the store being full. */
+  giving: boolean;
+  rest: number;
+  /** Scouts: what it is doing, the site it is on, steps sampled and ore seen, and until when it recruits. */
+  phase: NestPhase;
+  site: number;
+  steps: number;
+  seen: number;
+  /** Scouts: each deposit seen on this sampling, within foraging range of the site, and the ore it held. */
+  census: Map<number, number>;
+  /** Scouts: which point of its loop about the site it is walking to, the loop's first heading, and turns spent on this point. */
+  wp: number;
+  wp0: number;
+  wpSteps: number;
+  /** Scouts: a site that looked better than home, waiting on a fresh look at home before it recruits for it (-1 none). */
+  cand: number;
+  until2: number;
+  /** Scouts: lingering at a site that beats home until this tick, before it takes word of it home. */
+  hold: number;
+  /** Scouts: the tick it took up its present home, from which its search range widens. */
+  settled: number;
+  /** Scouts: the cell it is patrolling toward while it roams (-1 none), and steps taken toward it. */
+  patrol: number;
+  patrolSteps: number;
+  /** Scouts: its latest worth of each site (-1 not sampled), when, and times it has recruited for each since home last changed. */
+  worth: number[];
+  at: number[];
+  told: number[];
 }
 
 /**
@@ -758,6 +956,12 @@ export interface Fleet {
   alarm: number;
   /** Ore other fleets' guards have knocked out of its haulers. */
   lost: number;
+  /** Missions where the colony may move: the sites it lives at now (two while split), and the tick of its last move. */
+  homes: number[];
+  movedAt: number;
+  /** Stores left at nests the colony moved from, still being carried to the new home; and the ore lost from them to spoiling. */
+  caches: Deposit[];
+  spoilt?: number;
 }
 
 /** Ore brought home, and the type of the hauler that brought it. */
@@ -951,6 +1155,8 @@ export interface Level {
   mimic?: Mimic;
   /** Trade (Symbiosis): your colony and the miners exchange goods in the zone. The miners are the fleet whose roles are ['miner']. */
   trade?: Trade;
+  /** Relocation: the colony may move its nest to another site. The player sets `quorum` and `listen`. */
+  relocate?: Relocate;
   /** Camouflage (Hidden in Plain Sight): the ground has two shades, and your haulers dark or pale coats. */
   camo?: Camo;
   /**
@@ -997,7 +1203,7 @@ export interface DepositTrace {
   firstMined?: number;
 }
 
-export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened' | 'closed' | 'cave-in' | 'knock' | 'uncovered' | 'extinct';
+export type MomentKind = 'surfaced' | 'found' | 'known' | 'first-ore' | 'emptied' | 'planted' | 'deadlock' | 'trail' | 'dug' | 'opened' | 'closed' | 'cave-in' | 'knock' | 'uncovered' | 'extinct' | 'moved';
 
 export interface Moment {
   t: number;
@@ -1108,6 +1314,9 @@ export interface Trace {
    */
   trade: { swaps: number; free: { trips: [number, number]; got: [number, number] }; stashed: number; dropped: Record<Good, number>; taken: Record<Good, number> };
   tradeSeries: TradeSample[];
+  /** Missions where the colony may move, for the record only: its moves, and the vote by site, sampled with `delivered`. */
+  moves: Move[];
+  relocSeries: RelocSample[];
 }
 
 /** One sample of a run with trade (Trace.tradeSeries). Goods are running totals. */
@@ -1168,8 +1377,9 @@ export interface RichOut {
 
 export interface Sim {
   level: Level;
-  /** The seed the run was built from, so the report can replay it with an alternative rule set. */
+  /** The seed the run's map was built from, and the dice its chances were rolled from, so the report can replay it with an alternative rule set. */
   seed: number;
+  dice: number;
   /**
    * Every side in the run: each fleet's rules, base, score, trails, radio rings and board. fleets[0] is
    * the player's (`player(s)` in sim.ts); agents act by their own fleet's (cfgOf, fleetOf).

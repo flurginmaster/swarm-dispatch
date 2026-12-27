@@ -709,6 +709,67 @@ export function TradePanel({ sim, configure }: ConfigProps) {
 }
 
 /**
+ * Relocation: how much agreement a hauler waits to see at base before it commits to a move, and how long a search makes
+ * it listen to scouts. Nobody counts the colony: each hauler judges the share from the haulers it meets.
+ */
+export function RelocPanel({ sim, configure }: ConfigProps) {
+  const c = sim.fleets[0].cfg;
+  const R = sim.level.relocate!;
+  const f = sim.fleets[0];
+  const quorum = c.quorum ?? 0.15;
+  const listen = c.listen ?? 10;
+  const explore = c.explore ?? 0.03;
+  const count = (pred: (a: Agent) => boolean) => sim.agents.filter(pred).length;
+  const homes = f.homes.map((h) => R.sites[h].name).join(' and ');
+  return (
+    <section className="panel">
+      <h3>
+        <em>R</em>Moving home
+      </h3>
+      <div className="note">
+        Home: {homes}{f.homes.length > 1 ? ' (split)' : ''}. Your colony: {count((a) => !a.fleet && a.role !== 'beacon')} agents, {Math.floor(f.store)} ore in store.
+        Moves so far: {sim.trace.moves.length}.
+        {f.caches.length > 0 && <> Store left at the old nest: {f.caches.reduce((n, d) => n + d.amt, 0)} ore, being carried over by the haulers that committed to the move.</>}
+        {(f.spoilt ?? 0) > 0 && <> Spoiled before it was carried: {f.spoilt} ore.</>}
+      </div>
+      <div className="ctl">
+        <div className="row">
+          <label htmlFor="reloc-quorum">Willing nestmates before a hauler commits</label>
+          <b>{Math.round(quorum * 100)}%</b>
+        </div>
+        <input type="range" id="reloc-quorum" min={0.02} max={0.8} step={0.01} value={quorum} onChange={(e) => configure({ quorum: Number(e.target.value) })} />
+        <div className="note">
+          A hauler willing to move commits, and gives the signal to move, once about {Math.round(quorum * 100)} in 100 of the haulers it has lately met at base
+          are willing to move to the same site. It judges by the haulers it meets itself.
+        </div>
+      </div>
+      <div className="ctl">
+        <div className="row">
+          <label htmlFor="reloc-listen">Search before haulers listen to scouts</label>
+          <b>{listen} s</b>
+        </div>
+        <input type="range" id="reloc-listen" min={2} max={16} step={0.5} value={listen} onChange={(e) => configure({ listen: Number(e.target.value) })} />
+        <div className="note">
+          A hauler whose searches for ore take about {listen} s is half ready to be swayed by scouts recruiting at base; much shorter searches leave it all but
+          deaf to them. It forages within {R.forage} cells of home, ranging out to {R.reach} as its searches lengthen.
+        </div>
+      </div>
+      <div className="ctl">
+        <div className="row">
+          <label htmlFor="reloc-explore">Haulers out exploring</label>
+          <b>{Math.round(explore * 100)}%</b>
+        </div>
+        <input type="range" id="reloc-explore" min={0} max={0.1} step={0.01} value={explore} onChange={(e) => configure({ explore: Number(e.target.value) })} />
+        <div className="note">
+          Up to {Math.round(explore * 100)} in 100 of the haulers at a time leave base on a bearing of their own to look for ore beyond {R.reach} cells, for about {R.exploreFor} s.
+          One that finds some brings a load home, and the rest hear of it; ringed on the map. Now out: {count((a) => !a.fleet && !!a.nest && a.nest.explore !== -1)}.
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
  * Lure: how long a hauler doubts trails after one led it to nothing, and how many of the rival's agents are forgers (a
  * setting of the world). Nothing tells a hauler a trail was forged: it only knows that a trail ended in nothing.
  */

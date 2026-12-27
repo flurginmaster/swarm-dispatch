@@ -1,4 +1,4 @@
-import { fleetLetter, played } from '../sim';
+import { fleetLetter, played, player } from '../sim';
 import type { Deposit, Sim } from '../sim';
 import { minimapRect } from '../render/camera';
 import { CAMERA_FOV_DEG, cellToWorld, clampWithCloseLimit, worldToCell } from './sceneController';
@@ -297,6 +297,21 @@ export class BillboardLabelCache3D {
           rival.base.y + 0.5 - halfH,
         );
       }
+    }
+
+    const R = s.level.relocate;
+    if (R && cellPx >= BASE_LABEL_CELL_PX) {
+      const f = player(s);
+      const sites = (palette as { sites?: string[] }).sites ?? [];
+      R.sites.forEach((site, k) => {
+        const home = f.homes.includes(k);
+        const inside = home ? s.agents.filter((a) => a.nest && a.nest.inside >= 0 && a.nest.home === k).length : 0;
+        const text = site.name + (home ? ` · home${inside ? ` · ${inside} inside` : ''}` : '');
+        const color = k === 0 || !sites.length ? palette.ink : sites[(k - 1) % sites.length];
+        this.upsert(`site:${k}`, 'base', text, color, site.at[0] + 0.5 - halfW, BASE_LABEL_Y, site.at[1] + 0.5 - halfH - R.radius - 0.6);
+      });
+      for (const d of f.caches)
+        if (d.amt > 0) this.upsert(`cache:${d.id}`, 'deposit', `store left · ${d.amt}`, palette.ink, d.x + 0.5 - halfW, DEPOSIT_LABEL_Y, d.y + 2.5 - halfH);
     }
 
     if (cellPx >= DETAIL_CELL_PX) {

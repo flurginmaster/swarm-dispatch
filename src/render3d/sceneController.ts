@@ -341,11 +341,11 @@ export function camera3dTo2d(
 }
 
 /**
- * Mirror 2D's `sameStart` rule: rule edits before the mission starts (tick 0 on the same level and seed)
- * preserve camera framing; mission switches, resets after ticks, or new maps (new seed) reset to Fit.
+ * Mirror 2D's `sameStart` rule: rule edits before the mission starts (tick 0 on the same level, seed and dice)
+ * preserve camera framing; mission switches, resets, or new maps reset to Fit.
  */
 export function shouldPreserveCameraOnSimChange(prev: Sim | null, next: Sim): boolean {
-  return Boolean(prev && prev.level === next.level && prev.seed === next.seed && prev.tick === 0 && next.tick === 0);
+  return Boolean(prev && prev.level === next.level && prev.seed === next.seed && prev.dice === next.dice && prev.tick === 0 && next.tick === 0);
 }
 
 /** Tracks GPU allocations, controls, observers, and DOM listeners for clean LIFO disposal. */

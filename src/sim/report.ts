@@ -1,5 +1,5 @@
 import { TPS } from './grid';
-import { TRACE_EVERY, runBaseOf, fleetLetter, rolesOf, routeOpen, runFrom, starsFor, player, hasRival, rivalFleet, isRich, mimicFleet, minerFleet } from './sim';
+import { TRACE_EVERY, runBaseOf, fleetLetter, rolesOf, routeOpen, runFrom, starsFor, player, hasRival, rivalFleet, isRich, mimicFleet, minerFleet, population } from './sim';
 import type { RunBase } from './sim';
 import { cycles } from './cycles';
 import type { Activity, Comm, DigActivity, DropRule, Outcome, Policy, Settings, Sim } from './types';
@@ -17,6 +17,42 @@ const at = (sec: number) => clock(sec * TPS);
  * How a growing colony went (docs/growth.md): the shape of its run, its booms and busts, and its births and
  * deaths. Read off the population the trace sampled, as the colony chart shows it.
  */
+/** How far a pinch must take a colony, as a share of the most it had been before. */
+export const PINCH = 0.2;
+
+/**
+ * The deepest pinch a colony went through: the sample where it was smallest against the most it had been before,
+ * if that was a fifth of it or less, from 30 agents or more, and the colony lived on to the end. Null if none.
+ */
+export function pinch(s: Sim): { from: number; fromK: number; low: number; lowK: number; end: number } | null {
+  const g = s.trace.growth;
+  const pop = g.map((x) => Object.values(x.pop).reduce((a, b) => a + (b ?? 0), 0));
+  const end = pop[pop.length - 1] ?? 0;
+  if (!end) return null;
+  let top = 0;
+  let best: { from: number; fromK: number; low: number; lowK: number; end: number } | null = null;
+  for (let k = 0; k < pop.length; k++) {
+    if (pop[k] > pop[top]) top = k;
+    const v = pop[k];
+    if (v > 0 && pop[top] >= 30 && v <= pop[top] * PINCH && (!best || v / pop[top] < best.low / best.from))
+      best = { from: pop[top], fromK: top, low: v, lowK: k, end };
+  }
+  return best;
+}
+
+/** A pinch, in words for the report: when it came, how deep, and what it means for a population that breeds. */
+export function pinchStory(s: Sim): string | null {
+  const p = pinch(s);
+  if (!p) return null;
+  const tAt = (k: number) => clock(Math.min(k * TRACE_EVERY, s.tick));
+  const after = p.lowK === s.trace.growth.length - 1 ? 'and ended the run that small' : p.end > p.low * 1.5 ? `and grew back to ${p.end} by the end` : `and was still ${p.end} at the end`;
+  return (
+    `The colony went through a pinch: from ${p.from} agents at ${tAt(p.fromK)} it fell to ${p.low} at ${tAt(p.lowK)}, ` +
+    `${Math.round((p.low / p.from) * 100)}% of what it had been, ${after}. In animals that breed, every later generation ` +
+    `descends from the few that came through a pinch like this, so the population carries less genetic variety long after its numbers recover.`
+  );
+}
+
 export function colonyStory(s: Sim): string[] {
   const g = s.trace.growth;
   if (g.length < 2) return [];
@@ -41,6 +77,8 @@ export function colonyStory(s: Sim): string[] {
   } else if (r.shape === 'collapse') out.push(`${who} grew to ${r.peak} agents by ${at(top.t)}, then fell to ${r.end} and never grew back.`);
   else if (r.peak >= cap && r.end >= cap * 0.9) out.push(`${who} grew to its limit of ${cap} agents and held there.`);
   else out.push(`${who} settled at about ${r.end} agents, after peaking at ${r.peak}.`);
+  const pinched = pinchStory(s);
+  if (pinched) out.push(pinched);
   const last = g[g.length - 1];
   out.push(
     `${last.born} agents were built, ${last.aged} wore out and ${last.starved} died of hunger. ` +
@@ -397,6 +435,8 @@ export function story(s: Sim): string[] {
         ? `The colony died out at ${clock(s.tick)} with ${remainingText} ore still in the deposits`
         : s.tick < s.limit
           ? `The field was mined out at ${clock(s.tick)}`
+          : s.level.relocate
+          ? `The run ended at ${clock(s.tick)}`
           : `The storm ended the run at ${clock(s.tick)}`;
     out.push(
       s.level.trade
@@ -536,6 +576,9 @@ export interface Replay extends Variant {
    * only a run cut short with the colony alive (Mimic, when the mimics starve) counts over less.
    */
   rate: number;
+  /** The player's colony at the end of the run (0 if it died out), and how many times it moved (Relocation). */
+  pop: number;
+  moves: number;
 }
 
 /**
@@ -732,7 +775,16 @@ export function variantsFor(s: Sim): Variant[] {
     if (e.fade && e.fadeFor >= 120) evo(`Fading takes ${at(Math.round(e.fadeFor / 2))}`, { fadeFor: Math.round(e.fadeFor / 2) });
   }
   // Mimic sets its colony's growth for the player: the study behind it held growth fixed (docs/mimic.md).
-  if (s.level.growth && c.growth && fixed.growth === undefined && !s.level.mimic && !s.level.trade) {
+  if (s.level.relocate) {
+    // Relocation: how much agreement a hauler waits for, and how soon it listens to scouts, each alone.
+    const q = c.quorum ?? 0.15;
+    const l = c.listen ?? 20;
+    out.push({ label: `Commit at ${Math.round(Math.max(0.03, q / 3) * 100)}% willing`, patch: { quorum: Math.max(0.03, q / 3) } });
+    if (q * 2.5 <= 0.8) out.push({ label: `Commit at ${Math.round(q * 250)}% willing`, patch: { quorum: q * 2.5 } });
+    out.push({ label: `Listen after ${Math.max(5, Math.round(l / 2))} s of search`, patch: { listen: Math.max(5, Math.round(l / 2)) } });
+    if (l * 2 <= 90) out.push({ label: `Listen after ${l * 2} s of search`, patch: { listen: l * 2 } });
+  }
+  if (s.level.growth && c.growth && fixed.growth === undefined && !s.level.mimic && !s.level.trade && !s.level.relocate) {
     // A few changes to how the colony grows, each one alone. Kept short: every row is rerun on five sets of dice.
     const g = c.growth;
     const grow = (label: string, patch: Partial<typeof g>) => out.push({ label, patch: { growth: { ...g, ...patch } } });
@@ -762,17 +814,17 @@ export function variantsFor(s: Sim): Variant[] {
 }
 
 /**
- * Rerun with the opening rules plus one change. Deterministic: with the run's own seed it is the
- * same map and the same dice. Other seeds roll new dice (and, on random missions, a new map).
+ * Rerun with the opening rules plus one change, on the run's map. Deterministic: with the run's own dice it is the
+ * same run but for the change. Other dice roll new chances.
  */
-export function replay(s: Sim, v: Variant, seed = s.seed, mine = false): Replay {
-  return replayFrom(runBaseOf(s), v, seed, mine);
+export function replay(s: Sim, v: Variant, dice = s.dice, mine = false): Replay {
+  return replayFrom(runBaseOf(s), v, dice, mine);
 }
 
 /** As replay, from a RunBase rather than the run, so a worker can run it. */
-export function replayFrom(b: RunBase, v: Variant, seed = b.seed, mine = false): Replay {
-  const r = runFrom(b, v.patch, seed);
-  return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), share: shareOf(r), mine, series: r.trace.delivered, endType: endType(r), rate: oreRate(r) };
+export function replayFrom(b: RunBase, v: Variant, dice = b.dice, mine = false): Replay {
+  const r = runFrom(b, v.patch, dice);
+  return { ...v, over: r.over, delivered: player(r).delivered, tick: r.tick, stars: starsFor(r), open: routeOpen(r), share: shareOf(r), mine, series: r.trace.delivered, endType: endType(r), rate: oreRate(r), pop: population(r), moves: r.trace.moves.length };
 }
 
 /** The player's fleet's share of all the ore delivered, by every fleet. */
@@ -783,7 +835,7 @@ export function shareOf(s: Sim): number {
 
 /** The player's own opening rules, replayed: matches the run exactly unless rules changed mid-run. */
 export const MINE: Variant = { label: 'Your rules', patch: {} };
-export const replayMine = (s: Sim, seed = s.seed) => replay(s, MINE, seed, true);
+export const replayMine = (s: Sim, dice = s.dice) => replay(s, MINE, dice, true);
 
-/** Seeds for the extra runs that show whether a result was luck. */
-export const extraSeeds = (s: Sim, n = 4) => Array.from({ length: n }, (_, i) => s.seed + 1000 + i * 7919);
+/** New dice for the extra runs, on the same map, that show whether a result was luck. */
+export const extraSeeds = (s: Sim, n = 4) => Array.from({ length: n }, (_, i) => s.dice + 1000 + i * 7919);

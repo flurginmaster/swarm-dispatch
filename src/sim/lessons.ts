@@ -30,6 +30,8 @@ export interface Measure {
   tol: number;
   /** A run on this measure, for a sentence: "31% of agent time", "38 ore home at 2:14". */
   show: (s: Sim) => string;
+  /** True once the rest of the run can no longer change this measure: a run made only to measure it may stop there. */
+  done?: (s: Sim) => boolean;
 }
 
 export interface Side {
@@ -104,6 +106,9 @@ const RULE_NAMES: Record<Exclude<keyof Settings, 'crew' | 'growth' | 'evolve' | 
   exchange: 'how goods change hands',
   give: "your haulers' willingness to give",
   minerGive: "the miners' willingness to give",
+  quorum: 'the share of willing nestmates a hauler waits for',
+  listen: 'how long a search makes haulers listen to scouts',
+  explore: 'how many haulers go out exploring',
 };
 const ROLE_NAMES: Record<Role, string> = {
   scout: 'the number of scouts',
@@ -172,6 +177,19 @@ const SHARE: Measure = {
   higher: true,
   tol: 0.03,
   show: (s) => `${pct(shareOfField(s))} of the field (${player(s).delivered} of ${s.fleets.reduce((n, f) => n + f.delivered, 0)} ore)`,
+};
+/** Relocation: when the colony first moved, the whole run if it never did. Within 20 seconds counts as even. */
+const firstMove = (s: Sim) => s.trace.moves[0]?.t ?? s.limit;
+const FIRST_MOVE: Measure = {
+  name: 'how soon the colony first moved',
+  of: firstMove,
+  higher: false,
+  tol: 20 * TPS,
+  show: (s) => {
+    const m = s.trace.moves[0];
+    return m ? `first moved at ${clock(m.t)}, to ${s.level.relocate!.sites[m.to].name}` : 'never moved';
+  },
+  done: (s) => s.trace.moves.length > 0,
 };
 /** Ore home by the end of a run with no quota. Within 5 ore counts as even. */
 const ORE: Measure = {
@@ -561,6 +579,19 @@ export const LESSONS: Record<string, Lesson> = {
     caveat:
       'Giving more than half the time adds little: the deposits, not the trade, set how big the colonies grow. Near 0.35 a partnership may last or fail, depending on the dice: with Trade, both colonies lasted in half the runs.',
   },
+  relocation: {
+    concept: 'Collective decision making',
+    idea:
+      'No agent chooses the colony\'s new home, yet the colony chooses one. Scouts search outward from home, sample the sites they find, and recruit at base for any that looks better than home; haulers whose searches for ore grow long listen to them, and become willing to move. A willing hauler that meets enough willing nestmates commits, and the signal to move spreads agent to agent until the whole colony has gone. How much agreement a hauler waits for trades speed against care: too little, and the colony may settle on the first site it hears of; too much, and it lingers on ground that is running out, and shrinks.',
+    claim: 'A colony whose haulers wait for less agreement moves sooner than one whose haulers wait for more, and more often to the nearest site it hears of.',
+    other: (c) =>
+      (c.quorum ?? 0.15) <= 0.2
+        ? { label: 'commit at 40% willing', patch: { quorum: 0.4 }, mineBetter: true }
+        : { label: 'commit at 10% willing', patch: { quorum: 0.1 }, mineBetter: false },
+    measure: FIRST_MOVE,
+    caveat:
+      'Scouts nearly always find the nearest site first. Waiting for more agreement gives a richer site found later time to catch up: its scouts recruit for longer, and more haulers grow willing for it. How long haulers search before they listen matters as much: haulers that listen after only a few seconds are willing before scouts have found a second site, and then the agreement they wait for hardly changes where the colony goes.',
+  },
   'two-fleets': {
     concept: 'Competing approaches',
     idea:
@@ -694,8 +725,8 @@ export function checkText(lesson: Lesson, side: Side, here: PairResult, more: Pa
 }
 
 /** Runs a mission with the run's opening rules plus a patch, on a seed. */
-export function runWith(s: Sim, patch: Partial<Settings>, seed: number): Sim {
-  return runFrom(runBaseOf(s), patch, seed);
+export function runWith(s: Sim, patch: Partial<Settings>, seed: number, stop?: (s: Sim) => boolean): Sim {
+  return runFrom(runBaseOf(s), patch, seed, stop);
 }
 
 /** The lesson for a run's mission, with the side to compare against, or null if it makes no testable claim. */

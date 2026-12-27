@@ -1300,3 +1300,117 @@ export function MimicTrust({ sim, compact }: { sim: Sim; compact?: boolean }) {
     </div>
   );
 }
+
+// ---------------------------------------------------------------- a colony that may move (Relocation)
+
+/** The color of candidate site `k`: home in ink, each other site one of the type colors. */
+export const siteColor = (k: number) => (k === 0 ? 'var(--ink)' : `var(--site-${((k - 1) % 5) + 1})`);
+
+/**
+ * The vote, by site: the share of haulers willing to move to each, against the share a hauler waits to see willing
+ * at base before it commits (the threshold, dashed), with each move marked. A hauler judges the share from the
+ * nestmates it meets, so a site's line need not cross the threshold for the colony to move, nor move it when it does.
+ */
+export function RelocVote({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const R = sim.level.relocate!;
+  const ser = sim.trace.relocSeries;
+  const n = ser.length;
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const ks = samples(n, compact);
+  const quorum = sim.fleets[0].cfg.quorum ?? 0.15;
+  // What the willing haulers sense, each from the haulers it meets at base: the one closest to committing (the line),
+  // and down to the middle one (the band). A hauler commits on reaching the threshold, so the line meets it at a move.
+  // Thinned to fit, each point drawn stands for the samples since the last: it keeps the highest, so no commitment is skipped.
+  const from = new Map(ks.map((k, i) => [k, i ? ks[i - 1] + 1 : 0]));
+  const most = (k: number, f: (i: number) => number) => {
+    let v = 0;
+    for (let i = from.get(k) ?? k; i <= k; i++) v = Math.max(v, f(i));
+    return v;
+  };
+  const hi = (k: number, j: number) => most(k, (i) => ser[i]?.sensed?.[j] ?? 0);
+  const mid = (k: number, j: number) => most(k, (i) => ser[i]?.sensedMid?.[j] ?? 0);
+  const active = R.sites.map((_, j) => ks.some((k) => hi(k, j) > 0));
+  const top = Math.min(1, Math.max(0.2, quorum * 1.5, ...ks.flatMap((k) => R.sites.map((_, j) => hi(k, j)))));
+  const H = compact ? 120 : 150;
+  const y = (v: number) => H - PAD.b - (v / top) * (H - PAD.t - PAD.b);
+  const pt = (k: number, v: number) => `${x(tickOf(sim, k)).toFixed(1)},${y(v).toFixed(1)}`;
+  const line = (j: number) => ks.map((k) => pt(k, hi(k, j))).join(' ');
+  const band = (j: number) => [...ks.map((k) => pt(k, hi(k, j))), ...[...ks].reverse().map((k) => pt(k, mid(k, j)))].join(' ');
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const homeAt = (k: number) => (ser[k]?.homes ?? []).map((h) => R.sites[h].name).join(' and ');
+  const read = (k: number) =>
+    `home ${homeAt(k)}; ${R.sites.map((s, j) => (hi(k, j) > 0 ? `${s.name}: ${ser[k]?.willing[j] ?? 0} willing, closest to committing senses ${pct(hi(k, j))}, the middle one ${pct(mid(k, j))}` : '')).filter(Boolean).join('; ') || 'no hauler willing to move'}`;
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  const pctTicks = [0, Math.round(top * 100) / 100];
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`The vote by site: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={pctTicks} y={y} />
+        <line x1={PAD.l} x2={CW - PAD.r} y1={y(quorum)} y2={y(quorum)} style={{ stroke: 'var(--ink)', strokeDasharray: '5 4', opacity: 0.7 }} />
+        {sim.trace.moves.map((m) => (
+          <line key={m.t} className="move-mark" x1={x(m.t)} x2={x(m.t)} y1={PAD.t} y2={H - PAD.b} style={{ stroke: siteColor(m.to) }} />
+        ))}
+        {R.sites.map((_, j) => active[j] && <polygon key={`b${j}`} points={band(j)} style={{ fill: siteColor(j), opacity: 0.25, stroke: 'none' }} />)}
+        {R.sites.map((_, j) => active[j] && <polyline key={j} points={line(j)} style={{ fill: 'none', stroke: siteColor(j), strokeWidth: 2, strokeLinejoin: 'round' }} />)}
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        {R.sites.map((s, j) => (
+          <li key={j}><i style={{ background: siteColor(j) }} /> {s.name}</li>
+        ))}
+        <li><i style={{ height: 0, width: 16, borderRadius: 0, borderTop: '2px solid var(--ink)', verticalAlign: 3 }} /> the willing hauler closest to committing</li>
+        <li><i style={{ background: 'var(--ink)', opacity: 0.3 }} /> down to the middle willing hauler</li>
+        <li><i style={{ height: 0, width: 16, borderRadius: 0, borderTop: '2px dashed var(--ink)', verticalAlign: 3 }} /> threshold, {Math.round(quorum * 100)}%: where a hauler commits</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? <><b>{clock(ht)}</b><span> · {read(hover)}</span></> : <span>{compact ? `Now: ${read(n - 1)}. ` : ''}Each hauler willing to move judges, from the haulers it meets at base, what share of them are willing for the same site. The first to sense the threshold commits, and the colony moves. The line is the willing hauler closest to committing, for each site; the band reaches down to the middle willing hauler, so a band rising together is willingness spreading. A vertical line marks each move, in the color of the site moved to. A line can stay up a while after a move: haulers out in the field have not heard of it yet, and still count the nestmates they last met. Hover to read it.</span>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * How long the haulers' searches for ore take, in seconds: the middle hauler's (the line) and, above it up to the band's
+ * top, the longest-searching tenth's, against the listen time (dashed), at which a hauler is half ready to be swayed by
+ * scouts. The longest searchers cross it first: they are the minority whose willingness can move the colony.
+ */
+export function RelocSearch({ sim, compact }: { sim: Sim; compact?: boolean }) {
+  const ser = sim.trace.relocSeries;
+  const n = ser.length;
+  const { hover, x, onMove, onLeave, minutes } = useTimeAxis(sim, n);
+  if (n < 2) return null;
+  const ks = samples(n, compact);
+  const listen = sim.fleets[0].cfg.listen ?? 10;
+  const H = compact ? 110 : 140;
+  const top = Math.ceil(Math.max(listen * 1.5, ...ks.map((k) => ser[k]?.searchLong ?? 0)) / 5) * 5;
+  const y = (v: number) => H - PAD.b - (Math.min(v, top) / top) * (H - PAD.t - PAD.b);
+  const mid = (k: number) => ser[k]?.search ?? 0;
+  const long = (k: number) => ser[k]?.searchLong ?? 0;
+  const pts = ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(mid(k)).toFixed(1)}`).join(' ');
+  const band = [...ks.map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(long(k)).toFixed(1)}`), ...[...ks].reverse().map((k) => `${x(tickOf(sim, k)).toFixed(1)},${y(mid(k)).toFixed(1)}`)].join(' ');
+  const read = (k: number) => `searches ${mid(k).toFixed(1)} s for the middle hauler, ${long(k).toFixed(1)} s for the longest-searching tenth`;
+  const ht = hover != null ? tickOf(sim, hover) : 0;
+  return (
+    <div className="chart timeline">
+      <svg viewBox={`0 0 ${CW} ${H}`} role="img" aria-label={`Haulers' search for ore: ${read(n - 1)}`} onPointerMove={onMove} onPointerLeave={onLeave}>
+        <Axis h={H} x={x} minutes={minutes} yTicks={[0, listen, top]} y={y} />
+        {sim.trace.moves.map((m) => (
+          <line key={m.t} className="move-mark" x1={x(m.t)} x2={x(m.t)} y1={PAD.t} y2={H - PAD.b} style={{ stroke: siteColor(m.to) }} />
+        ))}
+        <polygon className="search-band" points={band} />
+        <line x1={PAD.l} x2={CW - PAD.r} y1={y(listen)} y2={y(listen)} style={{ stroke: 'var(--ink)', strokeDasharray: '5 4', opacity: 0.7 }} />
+        <polyline className="series" points={pts} />
+        {hover != null && <line className="cross" x1={x(ht)} x2={x(ht)} y1={PAD.t} y2={H - PAD.b} />}
+      </svg>
+      <ul className="legend-row">
+        <li><i style={{ height: 0, width: 16, borderRadius: 0, borderTop: '2px solid var(--s1)', verticalAlign: 3 }} /> the middle hauler</li>
+        <li><i className="search-band-key" /> up to the longest-searching tenth</li>
+        <li><i style={{ height: 0, width: 16, borderRadius: 0, borderTop: '2px dashed var(--ink)', verticalAlign: 3 }} /> listen time, {listen} s: half ready to be swayed</li>
+      </ul>
+      <div className="chart-read" aria-live="polite">
+        {hover != null ? <><b>{clock(ht)}</b><span> · {read(hover)}</span></> : <span>{compact ? `Now: ${read(n - 1)}. ` : ''}How long the haulers' searches for ore take, in seconds. As the ground thins they lengthen; the longest searchers pass the listen time first, and those few can win the colony over. A thin line marks each move, in the color of the site moved to. Hover to read it.</span>}
+      </div>
+    </div>
+  );
+}

@@ -211,6 +211,32 @@ export const RESEARCH: Record<string, Finding[]> = {
       sources: [{ authors: 'Alizon, Hurford, Mideo & van Baalen', year: 2009, title: 'Virulence evolution and the trade-off hypothesis: history, current state of affairs and the future', where: 'Journal of Evolutionary Biology 22: 245–259', url: doi('10.1111/j.1420-9101.2008.01658.x') }],
     },
   ],
+  relocation: [
+    {
+      text: 'When a rock ant colony moves house, only about a third of its workers ever recruit. They lead nestmates to a new site one at a time, in slow tandem runs, until they meet enough nestmates there; then they switch to carrying the rest of the colony, about three times faster.',
+      sources: [{ authors: 'Pratt, Mallon, Sumpter & Franks', year: 2002, title: 'Quorum sensing, recruitment, and collective decision-making during colony emigration by the ant Leptothorax albipennis', where: 'Behavioral Ecology and Sociobiology 52: 117–127', url: doi('10.1007/s00265-002-0487-x') }],
+    },
+    {
+      text: 'An ant senses the quorum by how often it bumps into nestmates at the new site: made to meet them more often, in a smaller nest, ants started carrying at a smaller population.',
+      sources: [{ authors: 'Pratt', year: 2005, title: 'Quorum sensing by encounter rates in the ant Temnothorax albipennis', where: 'Behavioral Ecology 16: 488–496', url: doi('10.1093/beheco/ari020') }],
+    },
+    {
+      text: 'Most scouts see only one site, yet the colony picks the better of two: a scout waits less before it recruits to a better site, so the better site gathers its quorum first.',
+      sources: [{ authors: 'Mallon, Pratt & Franks', year: 2001, title: 'Individual and collective decision-making during nest site selection by the ant Leptothorax albipennis', where: 'Behavioral Ecology and Sociobiology 50: 352–359', url: doi('10.1007/s002650100377') }],
+    },
+    {
+      text: 'Colonies trade accuracy for speed: in harsh conditions they lower the quorum, and decide faster and less carefully.',
+      sources: [{ authors: 'Franks, Dornhaus, Fitzsimmons & Stevens', year: 2003, title: 'Speed versus accuracy in collective decision making', where: 'Proceedings of the Royal Society B 270: 2457–2463', url: doi('10.1098/rspb.2003.2527') }],
+    },
+    {
+      text: 'Real colonies can choose a better site up to nine times farther away than a poor one in their path: scouts that find a poor site keep looking. In this colony, a scout takes the length of the walk off what a site is worth, so a near site can win.',
+      sources: [{ authors: 'Franks, Hardcastle, Collins, Smith, Sullivan, Robinson & Sendova-Franks', year: 2008, title: 'Can ant colonies choose a far-and-away better nest over an in-the-way poor one?', where: 'Animal Behaviour 76: 323–334', url: doi('10.1016/j.anbehav.2008.02.009') }],
+    },
+    {
+      text: 'A Matabele ant scout that finds termites takes the fastest way home to recruit a raid, not the shortest: on laid roads, raids saved about a third of the time. In this colony a scout with news simply goes faster.',
+      sources: [{ authors: 'Frank, Hönle & Linsenmair', year: 2018, title: 'Time-optimized path choice in the termite-hunting ant Megaponera analis', where: 'Journal of Experimental Biology 221: jeb174854', url: doi('10.1242/jeb.174854') }],
+    },
+  ],
   symbiosis: [
     {
       text: 'Plants send more carbohydrates to the root fungi that deliver them the most nutrients, and the fungi in turn deliver more only to the roots that supply more carbon. Each partner rewards the one that gives more, so cooperation is held up from both sides.',

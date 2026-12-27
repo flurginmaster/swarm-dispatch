@@ -62,6 +62,10 @@ const TRADE_Y0 = 15;
 const TRADE_Y1 = 27;
 const TRADE_PER = 30;
 
+/** Relocation's home field: how many deposits, and the least and most ore in each. None grows back. */
+const HOME_DEPOSITS = 24;
+const HOME_ORE = [20, 70];
+
 export const LEVELS: Level[] = [
   {
     id: 'first-light',
@@ -909,7 +913,110 @@ export const LEVELS: Level[] = [
       g.dep(54, 14, 2, 40, { per: TRADE_PER }); g.dep(54, 28, 2, 40, { per: TRADE_PER });
     },
   },
+  {
+    id: 'relocation',
+    name: 'Relocation',
+    concept: 'Collective decision making',
+    complexity: {
+      rank: 4,
+      profile: {
+        environment: { level: 3, note: 'The ore around home runs out for good; other sites, each its own distance away, hold ore that grows back.' },
+        agents: { level: 3, note: 'Scouts that sample sites and recruit for them, and haulers that grow willing to move as their searches lengthen.' },
+        purpose: { level: 3, note: 'The colony lives on what it brings home, and must choose where home is.' },
+        connectivity: { level: 3, note: 'Recruiting at base, willingness shown to nestmates, and a signal to move passed agent to agent.' },
+        time: { level: 3, note: 'Twenty-five minutes: the ground thins over minutes, the vote builds, then the colony moves in a rush.' },
+      },
+    },
+    goal: 'The ore around your colony\'s home is running out, and none of it grows back. Scouts find other sites and recruit for them at base; haulers that search longer and longer for ore listen more and more. Set how many willing nestmates a hauler must meet before it commits to a move, and how long a search makes it listen, and see where your colony lives, and whether it lives.',
+    brief: 'Your colony grows as in Boom and Bust: ore home pays for new agents, every agent eats from the store, and agents wear out. A hauler forages within a range of home that widens as its own searches lengthen, so as the ore near home runs out the colony fans out farther. Scouts patrol the ground about home, near it at first and farther out the longer the colony has lived there, at a hauler\'s pace. They sample the sites they pass, home among them, counting the ore they see, and judge each by the ore within foraging range of it. A scout that finds a site better than home by enough lingers there a while, the poorer the site the longer, then hurries home with word of it and recruits for it at base: the better it looks, the longer, and less each time. It hurries, too, back to a site it has seen before. A hauler at base that sees scouts recruiting may become willing to move to their site: the readier, the longer its own searches for ore have been. A willing hauler that meets enough nestmates at base willing for the same site commits, and the colony moves there. Its store stays at the old nest: the haulers that had committed to the new home carry it over a load at a time, trip after trip, each now and then enlisting a nestmate it meets at the new home to carry too, while what is still there spoils, so a far move, or few carriers, costs more. Scouts judge each site less what the move would cost, the more the farther. Word of the new home passes agent to agent; the hauler that committed shuttles between the old nest and the new a while, gathering any left behind. If two sites win almost at once the colony splits, and the half with fewer nestmates at home rejoins the other as they meet. A few haulers at a time, a share you set, go out exploring beyond foraging range for ore farther afield. A hauler back from a fruitless search rests inside the nest a while, off the map. On a move, each hauler begins its search again once it reaches foraging range of the new home, and scouts look at the new home afresh before they weigh other sites against it. Nobody counts the colony or knows how much ore is left.',
+    quota: 0,
+    time: 1500,
+    budget: 20,
+    size: 'xl',
+    roles: ['scout', 'hauler'],
+    growth: true,
+    growthOnly: true,
+    ore: { rule: 'regrow', work: 2 },
+    relocate: {
+      sites: [
+        { name: 'First nest', at: [24, 42] },
+        { name: 'East flats', at: [70, 42] },
+        { name: 'Far ridge', at: [104, 20] },
+        { name: 'South gully', at: [46, 64] },
+        { name: 'Deep basin', at: [106, 62] },
+      ],
+      forage: 10, reach: 18, widen: 15, radius: 6, sample: 150, toll: 3, margin: 1.1, most: 60, fade: 0.7, stale: 60,
+      near: 4, signal: 3, shuttle: 90, willing: 40, split: 20, giveUp: 20, rest: 30, exploreFor: 60, hesitate: 45, quality: 50, scoutRange: 20, scoutWiden: 16, scoutStride: 3, scoutRush: 2, spoil: 0.1, enlist: 0.5, sated: 100,
+    },
+    experiment: {
+      question: 'How much agreement should a colony wait for before it moves, when the ground at home is running out?',
+      look: [
+        'Scouts recruiting at base, ringed in the color of their site, and haulers willing to move, dotted in it.',
+        'The vote chart: willing haulers for each site, rising toward the line where a hauler commits.',
+        'Set a hauler to commit on very few willing nestmates, then on very many. Where did the colony go, how soon, and did it live?',
+        'Make haulers listen sooner, or later. When did the colony start to decide?',
+      ],
+    },
+    fixed: {
+      comm: 'radio', crew: { scout: 3 }, range: 10, hops: 1, memory: 60, curiosity: 0.1, policy: 2,
+      // Births are the colony's own, not a rule the player sets here: a copy saved in this browser never overrides them.
+      growth: { cost: 6, upkeep: 0.4, life: 300, cap: 1000, start: 20, regrow: 0, seep: 0 },
+    },
+    defaults: {
+      comm: 'radio', crew: { scout: 3 }, curiosity: 0.1, memory: 60, policy: 2, range: 10, hops: 1, spacing: 10, pileLimit: 40,
+      collapse: 0, avoidPaths: true, drop: 'clear', threshold: 40, spread: 0.5, gap: 0.5, board: 'none', rival: 'passive',
+      contest: 'share', prior: 'none', aggression: 'passive', pick: 'spread',
+      growth: { cost: 6, upkeep: 0.4, life: 300, cap: 1000, start: 20, regrow: 0, seep: 0 },
+      quorum: 0.15, listen: 10, explore: 0.03,
+    },
+    // The extra-large map: home's field and a hauler's range keep their size, the sites stand far apart, and each has room
+    // about it, clear of rock and of the map's edge, for a colony that has grown large. None feeds a large colony for long.
+    build(g) {
+      // No modest site close by: the nearest is poor and the rich ones are far, so word of each comes at its own time.
+      const fields: SiteField[] = [
+        [13, 8, 3, 11, [40, 65], 7], // East flats: farther, and rich.
+        [17, 8, 3, 11, [40, 65], 8], // Far ridge: far, and rich.
+        [19, 4, 3, 9, [25, 40], 4], // South gully: near, and poor.
+        [23, 8, 3, 11, [50, 75], 8], // Deep basin: farthest, and richest.
+      ];
+      relocGround(g, [24, 42], [[70, 42], [104, 20], [46, 64], [106, 62]], fields);
+    },
+  },
 ];
+
+/** A site's field: seed, deposits, from r0 to r1 cells out, ore each between amt[0] and amt[1], growing back per ore a minute. */
+type SiteField = [number, number, number, number, readonly number[], number];
+
+/**
+ * Relocation's ground. Home's field: deposits of mixed sizes scattered about the nest, none close in, and none growing
+ * back, so a hauler's search lengthens as the colony works it down, and the colony must move or starve. Each other site:
+ * a field of deposits that grow back, at its own rate. Rock is kept clear of home's field and of the sites.
+ */
+function relocGround(g: MapBuilder, home: number[], sites: number[][], fields: SiteField[]) {
+  g.setBase(home[0], home[1]);
+  const rocks = [[39, 24, 3], [36, 62, 3], [60, 28, 4], [62, 62, 4], [93, 33, 4], [95, 56, 3], [81, 15, 3], [56, 44, 3],
+    [99, 78, 3], [27, 8, 3], [24, 74, 3], [88, 44, 3], [124, 42, 3], [72, 78, 3], [90, 5, 2], [126, 80, 2], [12, 20, 3], [80, 70, 3]]
+    .filter(([x, y, r]) => Math.hypot(x - home[0], y - home[1]) > 17 + r && sites.every(([sx, sy]) => Math.hypot(x - sx, y - sy) > 13 + r));
+  for (const [x, y, r] of rocks) g.blob(x, y, r);
+  // Scattered by a fixed sequence, so every run starts on the same ground: 3 or more apart.
+  const field = (seed: number, [cx, cy]: number[], n: number, r0: number, r1: number, amt: readonly number[], per = 0) => {
+    const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const placed: number[][] = [];
+    for (let tries = 0; placed.length < n && tries < 2000; tries++) {
+      const a = rand() * 2 * Math.PI;
+      const r = r0 + (r1 - r0) * Math.sqrt(rand());
+      const x = Math.round(cx + r * Math.cos(a));
+      const y = Math.round(cy + r * Math.sin(a));
+      if (x < 2 || y < 2 || x > g.w - 3 || y > g.h - 3) continue;
+      if (rocks.some(([bx, by, br]) => Math.hypot(x - bx, y - by) < br + 2)) continue;
+      if (placed.some(([px, py]) => Math.hypot(x - px, y - py) < 3)) continue;
+      placed.push([x, y]);
+      g.dep(x, y, 1, Math.round(amt[0] + (amt[1] - amt[0]) * rand()), per ? { per } : undefined);
+    }
+  };
+  field(7, home, HOME_DEPOSITS, 5, 16, HOME_ORE);
+  fields.forEach(([seed, n, r0, r1, amt, per], i) => field(seed, sites[i], n, r0, r1, amt, per));
+}
 
 /**
  * Random rocks and deposits, scaled to the map. On the small map this draws exactly the

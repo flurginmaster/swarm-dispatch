@@ -127,8 +127,10 @@ describe('mission lessons', () => {
 
   it('defaults every mission to Shuffle, including missions with a fixed policy', () => {
     for (const level of LEVELS) {
-      expect(level.defaults.policy, level.id).toBe(1);
-      if (level.fixed?.policy !== undefined) expect(level.fixed.policy, level.id).toBe(1);
+      // Relocation fixes Priority: in its large colonies, Shuffle's sidestepping made jams of its own at base.
+      const policy = level.id === 'relocation' ? 2 : 1;
+      expect(level.defaults.policy, level.id).toBe(policy);
+      if (level.fixed?.policy !== undefined) expect(level.fixed.policy, level.id).toBe(policy);
     }
   });
 
@@ -191,12 +193,15 @@ describe('Running Dry', () => {
 describe('debrief', () => {
   it('never points past the last mission', () => {
     const last = LEVELS.length - 1;
-    for (let seed = 1; seed <= 5; seed++) {
-      const s = play(last, {}, seed);
-      if (s.over === 'win') expect(debrief(s).join(' ')).not.toContain('next mission');
+    // Whatever the outcome, and on any dice. The last missions are long open-ended runs with large colonies, so each
+    // run ends after 2 minutes: the debrief reads the run so far.
+    const level = LEVELS[last];
+    for (let seed = 1; seed <= 3; seed++) {
+      const s = runToEnd(createSim(level, withDefaults(level), levelSeed(last), seed), (r) => r.tick >= 120 * TPS);
+      s.over ||= 'done';
+      expect(debrief(s).join(' ')).not.toContain('next mission');
     }
-    // The last mission is Co-evolution: five 25-minute runs of two colonies took 86 s on CI.
-  }, 300_000);
+  }, 120_000);
 });
 
 describe('scale', () => {
@@ -823,7 +828,7 @@ describe('Stigmergy', () => {
     expect(on(kept) * 10).toBeLessThan(on(ignored));
   }, 60_000);
 
-  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Free Play, Sandbox, Two Fleets, Contested Ground, Boom and Bust, Evolution, Co-evolution, Lure, Hidden in Plain Sight, Mimic and Symbiosis are experiments', () => {
+  it('only Shifting Ground and All Hands have rubble, only Shifting Ground fields diggers, and only they, Free Play, Sandbox, Two Fleets, Contested Ground, Boom and Bust, Evolution, Co-evolution, Lure, Hidden in Plain Sight, Mimic, Symbiosis and Relocation are experiments', () => {
     for (const level of LEVELS.filter((l) => l.id !== 'shifting-ground')) {
       const s = createSim(level, withDefaults(level), 1);
       expect(s.hasRubble).toBe(level.id === 'all-hands');
@@ -831,7 +836,7 @@ describe('Stigmergy', () => {
       // All Hands has no quota: the ore home only stands for how quickly the crew turns to digging and back.
       // Boom and Bust, Evolution, Co-evolution, Mimic and Symbiosis have no quota: the colony lives on what it brings home, and the run ends at the storm.
       // Free Play and Sandbox have no quota: the run goes on until every unit of ore is home.
-      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution', 'co-evolution', 'lure', 'hidden-in-plain-sight', 'mimic', 'symbiosis'].includes(level.id)) expect(level.experiment).toBeUndefined();
+      if (!['free-play', 'sandbox', 'two-fleets', 'contested-ground', 'all-hands', 'boom-and-bust', 'evolution', 'co-evolution', 'lure', 'hidden-in-plain-sight', 'mimic', 'symbiosis', 'relocation'].includes(level.id)) expect(level.experiment).toBeUndefined();
       expect(s.agents.some((a) => a.role === 'digger')).toBe(false);
     }
   });
