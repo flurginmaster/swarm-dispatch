@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { LEVELS, levelSeed } from './levels';
@@ -51,30 +51,43 @@ const VARIANTS: Record<string, Partial<Settings>> = {
   beacons: { comm: 'radio', crew: { beacon: 4 } },
 };
 
-function all(): Record<string, string> {
+/** One mission's fingerprints: its defaults on its own seed and the others, and the variants on two of them. */
+function mission(i: number): Record<string, string> {
+  const level = LEVELS[i];
   const out: Record<string, string> = {};
-  LEVELS.forEach((level, i) => {
-    const run = (patch: Partial<Settings>, seed: number) => {
-      const d = level.defaults;
-      return fingerprint(runToEnd(createSim(level, withDefaults(level, { ...d, ...patch, crew: { ...d.crew, ...patch.crew } }), seed)));
-    };
-    for (const seed of [levelSeed(i), ...SEEDS]) out[`${level.id}@${seed}`] = run({}, seed);
-    // A mission that fixes everything but growth would only replay its defaults under these, at length.
-    const variants = level.growthOnly ? { held: { growth: { ...level.defaults.growth!, cap: 40 } } } : VARIANTS;
-    for (const [name, patch] of Object.entries(variants))
-      for (const seed of [levelSeed(i), SEEDS[0]]) out[`${level.id}/${name}@${seed}`] = run(patch, seed);
-  });
+  const run = (patch: Partial<Settings>, seed: number) => {
+    const d = level.defaults;
+    return fingerprint(runToEnd(createSim(level, withDefaults(level, { ...d, ...patch, crew: { ...d.crew, ...patch.crew } }), seed)));
+  };
+  for (const seed of [levelSeed(i), ...SEEDS]) out[`${level.id}@${seed}`] = run({}, seed);
+  // A mission that fixes everything but growth would only replay its defaults under these, at length; one that fixes
+  // growth too (Evolution, Co-evolution, Relocation) would replay them under a cap as well.
+  const variants = level.growthOnly ? (level.fixed?.growth ? {} : { held: { growth: { ...level.defaults.growth!, cap: 40 } } }) : VARIANTS;
+  for (const [name, patch] of Object.entries(variants))
+    for (const seed of [levelSeed(i), SEEDS[0]]) out[`${level.id}/${name}@${seed}`] = run(patch, seed);
   return out;
 }
 
+const was = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, string>;
+const mine = (id: string, all: Record<string, string>) =>
+  Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith(`${id}@`) || k.startsWith(`${id}/`)));
+
+// One test a mission, so each has its own time limit, and a failure names its mission. Missions run in order, and with
+// FINGERPRINT_WRITE the whole fixture is written once all have run.
 describe('fingerprint', () => {
-  it('every mission plays out exactly as recorded', () => {
-    const now = all();
-    if (process.env.FINGERPRINT_WRITE) {
-      writeFileSync(FIXTURE, JSON.stringify(now, null, 2) + '\n');
-      return;
-    }
-    const was = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, string>;
-    expect(now).toEqual(was);
-  }, 900_000); // 148 s locally; GitHub runners have taken 208 to 352 s
+  const now: Record<string, string> = {};
+  it.each(LEVELS.map((l, i) => [l.id, i] as const))('%s plays out exactly as recorded', (id, i) => {
+    const got = mission(i);
+    Object.assign(now, got);
+    if (!process.env.FINGERPRINT_WRITE) expect(got).toEqual(mine(id, was));
+  }, 600_000); // Relocation, the longest, takes about 140 s locally
+  afterAll(() => {
+    // Only once every mission has run: a run of some missions only would leave the others out of the fixture.
+    const ran = (id: string) => Object.keys(now).some((k) => k.startsWith(`${id}@`));
+    if (process.env.FINGERPRINT_WRITE && LEVELS.every((l) => ran(l.id))) writeFileSync(FIXTURE, JSON.stringify(now, null, 2) + '\n');
+  });
+  it('records no mission that no longer exists', () => {
+    const ids = new Set(LEVELS.map((l) => l.id));
+    expect(Object.keys(was).filter((k) => !ids.has(k.split(/[@/]/)[0]))).toEqual([]);
+  });
 });

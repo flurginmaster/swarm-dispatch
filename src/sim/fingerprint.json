@@ -345,14 +345,10 @@
   "evolution@1000": "done:15000:4189:a459760a:6c1454b5:7ac7a368:06c3b7a4",
   "evolution@8919": "done:15000:4198:3fc9c130:29617353:a7089901:28f923f1",
   "evolution@16838": "done:15000:4133:d2b66700:2d478f2e:79558c60:7a145d14",
-  "evolution/held@1320": "done:15000:4197:a32aebc0:4d78edc6:653611b3:f195649a",
-  "evolution/held@1000": "done:15000:4189:a459760a:6c1454b5:7ac7a368:06c3b7a4",
   "co-evolution@1421": "done:15000:1496:028880ba:65eada91:abfbe7a2:a06cb74f",
   "co-evolution@1000": "done:15000:1579:416efc95:5cf3318a:14705748:217a7c62",
   "co-evolution@8919": "done:15000:1308:7fdfb04a:54660ce8:d21ff1e3:f020cdde",
   "co-evolution@16838": "done:15000:1653:999a7aee:61d0537b:1a56354c:8044983e",
-  "co-evolution/held@1421": "done:15000:1496:028880ba:65eada91:abfbe7a2:a06cb74f",
-  "co-evolution/held@1000": "done:15000:1579:416efc95:5cf3318a:14705748:217a7c62",
   "lure@1522": "done:6000:237:06b712d5:5d39dd31:c3a0d0bc:9a8e54a2",
   "lure@1000": "done:6000:224:7c7ce73f:c1147ce1:17bfc31d:b5c588ff",
   "lure@8919": "done:4907:277:d551b632:03425c34:c3a0d0bc:101ff20c",
@@ -424,7 +420,5 @@
   "relocation@1926": "done:15000:4691:1d66d912:2449f334:d97fb598:a0767dbc",
   "relocation@1000": "done:15000:5026:38c57a54:d6a164b4:037efc25:03b4d182",
   "relocation@8919": "done:15000:4937:6b881c12:3b772618:5d70a29e:acd89ad7",
-  "relocation@16838": "done:15000:5008:5c4e1cf1:134dfe40:bb52ea0c:c936cc25",
-  "relocation/held@1926": "done:15000:4691:1d66d912:2449f334:d97fb598:a0767dbc",
-  "relocation/held@1000": "done:15000:5026:38c57a54:d6a164b4:037efc25:03b4d182"
+  "relocation@16838": "done:15000:5008:5c4e1cf1:134dfe40:bb52ea0c:c936cc25"
 }
