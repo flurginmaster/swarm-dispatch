@@ -420,5 +420,11 @@
   "symbiosis@8919": "done:15000:1372:cbeef4fa:6841b0bb:f1650ab8:62ade9cb",
   "symbiosis@16838": "done:15000:1361:0eecd3a3:117d0012:aa008831:a700264b",
   "symbiosis/held@1825": "done:15000:1323:d3eaa3d8:b0bd6755:44261ccc:2729af48",
-  "symbiosis/held@1000": "done:15000:1329:52e6e960:33fd2308:c434185c:dacd5242"
+  "symbiosis/held@1000": "done:15000:1329:52e6e960:33fd2308:c434185c:dacd5242",
+  "relocation@1926": "done:15000:4691:1d66d912:2449f334:d97fb598:a0767dbc",
+  "relocation@1000": "done:15000:5026:38c57a54:d6a164b4:037efc25:03b4d182",
+  "relocation@8919": "done:15000:4937:6b881c12:3b772618:5d70a29e:acd89ad7",
+  "relocation@16838": "done:15000:5008:5c4e1cf1:134dfe40:bb52ea0c:c936cc25",
+  "relocation/held@1926": "done:15000:4691:1d66d912:2449f334:d97fb598:a0767dbc",
+  "relocation/held@1000": "done:15000:5026:38c57a54:d6a164b4:037efc25:03b4d182"
 }

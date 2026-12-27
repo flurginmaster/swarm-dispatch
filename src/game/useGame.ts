@@ -3,7 +3,7 @@ import { LEVELS, applyConfig, createSim, fleetDefaults, runToEnd, settingsOf, st
 import type { Config, Level, Settings, Sim } from '../sim';
 import { runFrame } from './frame';
 import type { Speed } from './frame';
-import { freshSeed, newSeedLabel, seedForNext } from './seeds';
+import { freshDice, mapSeedFor, newSeedLabel } from './seeds';
 import { loadFleetSettings, loadSettings, loadStars, saveFleetSettings, saveSettings, saveStars } from './storage';
 
 export type { Speed } from './frame';
@@ -27,10 +27,10 @@ function configsFor(level: Level, saved: Saved): Config[] {
   return [withDefaults(level, saved.a[level.id]), ...others];
 }
 
-/** A fresh run of a mission, on the rules last used there (or its defaults the first time). */
-function buildSim(levelIndex: number, seed: number, saved: Saved): Sim {
+/** A fresh run of a mission, on the rules last used there (or its defaults the first time), its map and new dice. */
+function buildSim(levelIndex: number, seed: number, dice: number, saved: Saved): Sim {
   const level = LEVELS[levelIndex];
-  return createSim(level, configsFor(level, saved), seed);
+  return createSim(level, configsFor(level, saved), seed, dice);
 }
 
 
@@ -38,7 +38,7 @@ export function useGame() {
   const settingsRef = useRef<Saved | null>(null);
   settingsRef.current ??= { a: loadSettings(), others: loadFleetSettings() };
   const simRef = useRef<Sim | null>(null);
-  if (simRef.current === null) simRef.current = buildSim(0, freshSeed(0), settingsRef.current);
+  if (simRef.current === null) simRef.current = buildSim(0, mapSeedFor('open', 0, 0), freshDice(), settingsRef.current);
 
   const [levelIndex, setLevelIndex] = useState(0);
   const [running, setRunning] = useState(false);
@@ -117,13 +117,13 @@ export function useGame() {
   }, [finish, refresh]);
 
   /**
-   * Builds a fresh run of mission i. Opening a mission, or asking for a new map, deals afresh; everything else
-   * (Reset map, Try again, starting again after a run) keeps the seed, so the map and its falls stay the same.
+   * Builds a fresh run of mission i, on new dice every time: the same rules never play out quite the same way twice.
+   * A random map is dealt afresh on opening the mission or asking for a new map, and kept otherwise.
    */
   const startRun = useCallback(
     (i: number, how: 'open' | 'new' | 'again') => {
-      const seed = seedForNext(how, i, simRef.current!.seed);
-      simRef.current = buildSim(i, seed, settingsRef.current!);
+      const seed = mapSeedFor(how, i, simRef.current!.seed);
+      simRef.current = buildSim(i, seed, freshDice(), settingsRef.current!);
       setLevelIndex(i);
       setRunning(false);
       setSelectedId(null);
@@ -137,7 +137,7 @@ export function useGame() {
 
   const loadLevel = useCallback((i: number) => startRun(i, 'open'), [startRun]);
   const reset = useCallback(() => startRun(levelIndex, 'again'), [startRun, levelIndex]);
-  /** A new map, or new falls, on the missions that deal them. */
+  /** A new map, on the missions whose maps are random. */
   const newMap = useCallback(() => startRun(levelIndex, 'new'), [startRun, levelIndex]);
 
   const toggleRun = useCallback(() => {
@@ -177,9 +177,9 @@ export function useGame() {
       const s = simRef.current!;
       applyConfig(s, patch, fleetIndex);
       remember(s);
-      // Before the start, rebuild the run from its seed, so a replay of these rules (in the run
+      // Before the start, rebuild the run on its map and dice, so a replay of these rules (in the run
       // report) is exactly what the player is about to watch.
-      if (s.tick === 0 && !s.over) simRef.current = createSim(s.level, configsFor(s.level, settingsRef.current!), s.seed);
+      if (s.tick === 0 && !s.over) simRef.current = createSim(s.level, configsFor(s.level, settingsRef.current!), s.seed, s.dice);
       refresh();
     },
     [refresh, remember],
@@ -193,7 +193,7 @@ export function useGame() {
       applyConfig(s, { ...d, crew: { ...d.crew } }, f.id);
     }
     remember(s, true);
-    if (s.tick === 0 && !s.over) simRef.current = createSim(s.level, configsFor(s.level, settingsRef.current!), s.seed);
+    if (s.tick === 0 && !s.over) simRef.current = createSim(s.level, configsFor(s.level, settingsRef.current!), s.seed, s.dice);
     refresh();
   }, [refresh, remember]);
 

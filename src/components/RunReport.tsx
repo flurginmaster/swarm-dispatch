@@ -9,7 +9,7 @@ import type { Job } from '../sim/jobs';
 import { runJobs } from '../game/replayPool';
 import type { DigActivity, Moment, Observed, PairResult, Replay, Sim, Variant, Verdict } from '../sim';
 import { pct, pct1 } from '../game/format';
-import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, ShareChart, CamoChart, HuntChart, MimicLoads, MimicPop, MimicTrust, TradeGiven, TradeGoods, TradePop, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, PhasePlot, RoleTimeline, ShareChart, CamoChart, HuntChart, MimicLoads, MimicPop, MimicTrust, RelocSearch, RelocVote, TradeGiven, TradeGoods, TradePop, TypeMix, TypeYield } from './Dynamics';
 
 const DIGGER_KEYS: DigActivity[] = ['search', 'dig', 'carry', 'wait'];
 
@@ -47,7 +47,9 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           ? allHome(sim) && sim.level.endsMinedOut
             ? `All the ore home at ${clock(sim.tick)}`
             : `The run ended at ${clock(sim.tick)}`
-          : `The storm ended the run at ${clock(sim.tick)}`);
+          : sim.level.relocate
+            ? `The run ended at ${clock(sim.tick)}`
+            : `The storm ended the run at ${clock(sim.tick)}`);
   const { explored, waitFrac } = stats(sim);
   const lines = useMemo(() => story(sim), [sim]);
   const tips = useMemo(() => debrief(sim), [sim]);
@@ -263,6 +265,15 @@ export function RunReport({ sim, hasNext, onRetry, onNext, onClose }: Props) {
           </section>
         )}
 
+        {sim.level.relocate && (
+          <section>
+            <h3>The vote: haulers willing to move, by site</h3>
+            <RelocVote sim={sim} />
+            <h3>Haulers' search for ore, in seconds</h3>
+            <RelocSearch sim={sim} />
+          </section>
+        )}
+
         {sim.level.lure && (
           <section>
             <h3>Your share of the field, over time</h3>
@@ -376,7 +387,7 @@ function Lesson({ sim }: { sim: Sim }) {
     // The run itself needs no replay, unless rules changed mid-run.
     const own = !!sim.changes;
     if (!own) setSeen(observe.of(sim));
-    const jobs: Job[] = [...(own ? [sim.seed] : []), ...seeds].map((seed) => ({ kind: 'observe', seed }));
+    const jobs: Job[] = [...(own ? [sim.dice] : []), ...seeds].map((seed) => ({ kind: 'observe', seed }));
     return runJobs(runBaseOf(sim), jobs, (i, r) => {
       if (r.kind !== 'observe') return;
       if (own && i === 0) setSeen(r.observed);
@@ -391,7 +402,7 @@ function Lesson({ sim }: { sim: Sim }) {
     const { lesson, side } = found;
     // Same seed first. The run itself is the player's side, unless rules changed mid-run.
     const jobs: Job[] = [
-      { kind: 'pair', seed: sim.seed, withMine: !!sim.changes },
+      { kind: 'pair', seed: sim.dice, withMine: !!sim.changes },
       ...seeds.map((seed): Job => ({ kind: 'pair', seed, withMine: true })),
     ];
     return runJobs(runBaseOf(sim), jobs, (i, r) => {
@@ -605,7 +616,7 @@ function OreChart({ sim, others }: { sim: Sim; others: Replay[] }) {
         {played(sim).slice(1).map((f) => (
           <li key={f.id}><i className="fleet-key" /> {f.name}'s ore</li>
         ))}
-        <li><i className="ghost-key" /> your rules on new dice{sim.level.random ? ' and new maps' : ''}{others.length ? ` (${others.length})` : ', running…'}</li>
+        <li><i className="ghost-key" /> your rules on new dice{others.length ? ` (${others.length})` : ', running…'}</li>
       </ul>
       {others.length > 0 && (
         <p className="spread">
@@ -848,7 +859,7 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
     // Same seed first for every row (the true counterfactual), then the new seeds. Rows fill in as replays finish,
     // each in its own place, whatever order they finish in.
     const where: [number, number][] = [];
-    variants.forEach((_, i) => where.push([i, sim.seed]));
+    variants.forEach((_, i) => where.push([i, sim.dice]));
     variants.forEach((_, i) => seeds.forEach((seed) => where.push([i, seed])));
     const jobs: Job[] = where.map(([i, seed]) => ({ kind: 'replay', variant: variants[i], seed, mine: i === 0 }));
     const mineMore: (Replay | undefined)[] = seeds.map(() => undefined);
@@ -859,12 +870,12 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
       if (res.kind !== 'replay') return;
       const r = res.replay;
       const [i, seed] = where[k];
-      if (i === 0 && seed !== sim.seed) {
+      if (i === 0 && seed !== sim.dice) {
         mineMore[seeds.indexOf(seed)] = r;
         onMine(mineMore.filter((m): m is Replay => !!m));
       }
       const put = (prev: Row[]) =>
-        prev.map((row, j) => (j !== i ? row : seed === sim.seed ? { ...row, here: r } : { ...row, more: [...row.more, r] }));
+        prev.map((row, j) => (j !== i ? row : seed === sim.dice ? { ...row, here: r } : { ...row, more: [...row.more, r] }));
       local = put(local);
       setRows(put);
       setDone(++count);
@@ -885,6 +896,8 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   // The mimics are a setting of the world, not a fleet that mines: there the measure is the ore your colony brought home.
   // Symbiosis's miners are partners, part of the world: there the measure is how long both colonies lived.
   const byLife = !!sim.level.trade;
+  // Relocation is judged on survival: the measure is the colony at the end of the run, as a share of the largest.
+  const byPop = !!sim.level.relocate;
   const multi = sim.fleets.length > 1 && !breeds && !sim.level.mimic && !byLife;
   const exp = multi || !!sim.level.experiment;
   // A growing colony's experiment has no road: there the measure is ore home, as a share of the most any replay brought.
@@ -892,7 +905,7 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   // ore was home. A replay the storm ended first counts as taking the whole run.
   const byTime = !multi && !!sim.level.experiment && !!sim.level.endsMinedOut;
   const doneAt = (r: Replay) => (r.over === 'done' && r.tick < sim.limit ? r.tick : sim.limit);
-  const byOre = !multi && !!sim.level.experiment && !sim.level.route && !byTime && !byLife;
+  const byOre = !multi && !!sim.level.experiment && !sim.level.route && !byTime && !byLife && !byPop;
   // Mimic ends a run once the mimics starve, with the colony alive: there the measure is ore home a minute, so a run
   // cut short that way is not scored as less ore. A colony that died out counts to the full run (Replay.rate).
   const byRate = byOre && !!sim.level.mimic;
@@ -902,16 +915,19 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
   const heaviest = GENE.types - 1;
   const typeWord = (v: number) => (v < 0.75 ? 'mostly light' : v < 1.5 ? 'mixed, lighter' : v < 2.25 ? 'mixed, heavier' : 'mostly heavy');
   const oreTop = Math.max(1, ...rows.flatMap((r) => [r.here?.delivered ?? 0, ...r.more.map((m) => m.delivered)]));
+  const popTop = Math.max(1, ...rows.flatMap((r) => [r.here?.pop ?? 0, ...r.more.map((m) => m.pop)]));
   const rateTop = Math.max(1e-9, ...rows.flatMap((r) => [r.here?.rate ?? 0, ...r.more.map((m) => m.rate)]));
   // For byTime the bar is the time taken, out of the whole run, and the rank puts the soonest first.
   const measure = (r: Replay) =>
-    byLife ? r.tick / sim.limit : multi ? r.share : byType ? (r.endType || 0) / heaviest : byTime ? doneAt(r) / sim.limit : byRate ? r.rate / rateTop : byOre ? r.delivered / oreTop : r.open;
+    byLife ? r.tick / sim.limit : byPop ? r.pop / popTop : multi ? r.share : byType ? (r.endType || 0) / heaviest : byTime ? doneAt(r) / sim.limit : byRate ? r.rate / rateTop : byOre ? r.delivered / oreTop : r.open;
   const rank = byTime ? (r: Row) => (r.here ? -doneAt(r.here) : -Infinity) : exp ? (r: Row) => (r.here ? measure(r.here) : -1) : score;
   // Rows keep their place while replays come in, then sort by the measure, highest first, once every bar is known.
   const sorted = rows.every((r) => r.here) && !byType ? [rows[0], ...rows.slice(1).sort((a, b) => rank(b) - rank(a))] : rows;
   const random = sim.level.random;
   const avg = (rs: Replay[]) =>
-    byLife
+    byPop
+      ? `lived in ${rs.filter((r) => r.pop > 0).length} of ${rs.length}; ${Math.round(rs.reduce((n, r) => n + r.pop, 0) / (rs.length || 1))} agents at the end`
+      : byLife
       ? `both lived the whole run in ${rs.filter((r) => r.tick >= sim.limit).length} of ${rs.length}; ended at ${clock(rs.reduce((n, r) => n + r.tick, 0) / (rs.length || 1))} on average`
       : byType
       ? `mean type ${(rs.reduce((n, r) => n + (r.endType || 0), 0) / (rs.length || 1)).toFixed(1)}`
@@ -925,10 +941,11 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
       <p className="note">
         Each row reruns this {random ? 'map' : 'mission'} from the rules you started with, changing the setting or settings named in the row. The bar is the same
         map and the same dice as your run, so any difference comes from those changes. The last column reruns it {seeds.length} more
-        times with new dice{random ? ' on new random maps' : ''}, to show whether the result was luck.
+        times with new dice on the same map, to show whether the result was luck.
         {multi && (rivalFleet(sim)
           ? ' The measure is your share of all the ore both fleets brought home.'
           : ' Each change is to your fleet (A); the other fleets keep the rules they started with. The measure is your share of all the ore every fleet brought home.')}
+        {byPop && ' The measure is the size of your colony at the end of the run: a colony that died out counts as none.'}
         {byLife && ' The miners are part of the world, not a fleet you set; their willingness to give is a setting of it. The measure is how long both colonies lived: a run ends when either dies out.'}
         {sim.level.mimic && ' The mimics are part of the world, not a fleet you set. The measure is the ore your colony brought home a minute, not counting what it gave the mimics: a run ends early when either colony dies out, and a colony that died out counts to the full run.'}
         {breeds && ' The rival breeds by the same rules as your colony, so each change applies to both colonies (a passive rival apart). The measure is the ore your colony brought home.'}
@@ -937,9 +954,9 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
       <div className="wi-rows" role="table" aria-label="What-if replays">
         <div className="wi-row wi-headrow" role="row">
           <span role="columnheader">Change</span>
-          <span role="columnheader">{byLife ? 'How long both colonies lived, this map and dice' : byType ? `Mean type at the end (0 light, ${heaviest} heavy), this map and dice` : byTime ? 'Time to bring all the ore home, this map and dice' : multi ? 'Share of all ore, this map and dice' : byRate ? 'Ore home a minute, this map and dice' : exp && !byOre ? 'Short way open, this map and dice' : 'Ore home, this map and dice'}</span>
+          <span role="columnheader">{byPop ? 'Colony at the end, this run' : byLife ? 'How long both colonies lived, this run' : byType ? `Mean type at the end (0 light, ${heaviest} heavy), this run` : byTime ? 'Time to bring all the ore home, this run' : multi ? 'Share of all ore, this run' : byRate ? 'Ore home a minute, this run' : exp && !byOre ? 'Short way open, this run' : 'Ore home, this run'}</span>
           <span role="columnheader">Result</span>
-          <span role="columnheader">{byLife ? `Both lived, ${seeds.length} more runs` : byType ? `Mean type, ${seeds.length} more runs` : byTime ? `All home, ${seeds.length} more runs` : multi ? `Share, ${seeds.length} more runs` : byRate ? `Ore home a minute, ${seeds.length} more runs` : byOre ? `Ore home, ${seeds.length} more runs` : exp ? `Open, ${seeds.length} more runs` : `Quota met, ${seeds.length} more runs`}</span>
+          <span role="columnheader">{byPop ? `Colony at the end, ${seeds.length} more runs` : byLife ? `Both lived, ${seeds.length} more runs` : byType ? `Mean type, ${seeds.length} more runs` : byTime ? `All home, ${seeds.length} more runs` : multi ? `Share, ${seeds.length} more runs` : byRate ? `Ore home a minute, ${seeds.length} more runs` : byOre ? `Ore home, ${seeds.length} more runs` : exp ? `Open, ${seeds.length} more runs` : `Quota met, ${seeds.length} more runs`}</span>
         </div>
         {sorted.map((row) => (
           <div key={row.v.label} className={`wi-row${row.mine ? ' mine' : ''}`} role="row">
@@ -958,6 +975,8 @@ function WhatIf({ sim, onMine }: { sim: Sim; onMine: (runs: Replay[]) => void })
             <span role="cell">
               {!row.here
                 ? '…'
+                : byPop
+                  ? row.here.pop > 0 ? `${row.here.pop} agents, ${row.here.moves} moves` : `died out at ${clock(row.here.tick)}, ${row.here.moves} moves`
                 : byLife
                   ? row.here.tick >= sim.limit ? `both lived; ${row.here.delivered} ore` : `ended at ${clock(row.here.tick)}; ${row.here.delivered} ore`
                 : byType

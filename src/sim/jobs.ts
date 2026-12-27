@@ -33,9 +33,10 @@ export function runJob(base: RunBase, job: Job): JobResult {
     return { kind: 'observe', observed: found.lesson.observe.of(runFrom(base, {}, job.seed)) };
   }
   if (!found.side) throw new Error(`Mission "${base.levelId}" has no other side to compare against`);
+  const stop = found.lesson.measure?.done;
   return {
     kind: 'pair',
-    mine: job.withMine ? scoreOf(found.lesson, runFrom(base, {}, job.seed)) : null,
-    other: scoreOf(found.lesson, runFrom(base, found.side.patch, job.seed)),
+    mine: job.withMine ? scoreOf(found.lesson, runFrom(base, {}, job.seed, stop)) : null,
+    other: scoreOf(found.lesson, runFrom(base, found.side.patch, job.seed, stop)),
   };
 }

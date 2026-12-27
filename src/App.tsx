@@ -11,7 +11,7 @@ import { LiveStrip } from './components/LiveStrip';
 import { RunReport } from './components/RunReport';
 import { Intro } from './components/Intro';
 import { introSeen, markIntroSeen } from './game/storage';
-import { BriefPanel, CommsPanel, DigPanel, FleetPanel, GrowthPanel, Inspector, LurePanel, MimicPanel, TradePanel, CoatPanel, PolicyPanel, RivalPanel, WorkPanel } from './components/Panels';
+import { BriefPanel, CommsPanel, DigPanel, FleetPanel, GrowthPanel, Inspector, LurePanel, MimicPanel, RelocPanel, TradePanel, CoatPanel, PolicyPanel, RivalPanel, WorkPanel } from './components/Panels';
 import { Segmented } from './components/Segmented';
 
 const SPEEDS: Speed[] = [1, 2, 4, 8, 16, 64, 'max'];
@@ -134,11 +134,11 @@ export default function App() {
                 View report
               </button>
             )}
-            <button type="button" className="btn" onClick={g.reset} title="Start this run again from the beginning, on the same map and dice">
+            <button type="button" className="btn" onClick={g.reset} title="Start again from the beginning, on the same map, with new dice">
               Reset map
             </button>
             {g.newMapLabel && (
-              <button type="button" className="btn" onClick={g.newMap} title="Start again with new dice: Reset map and Try again keep the ones you have">
+              <button type="button" className="btn" onClick={g.newMap} title="Start again on a new map: Reset map and Try again keep this one">
                 {g.newMapLabel}
               </button>
             )}
@@ -169,7 +169,7 @@ export default function App() {
               ))}
             </div>
           )}
-          {sim.level.growth && !sim.level.mimic && !sim.level.trade && <GrowthPanel sim={sim} fleet={fleet} configure={configure} />}
+          {sim.level.growth && !sim.level.mimic && !sim.level.trade && !sim.level.relocate && <GrowthPanel sim={sim} fleet={fleet} configure={configure} />}
           {!sim.level.rivalOnly && !sim.level.growthOnly && (
             <>
               <FleetPanel sim={sim} fleet={fleet} configure={configure} />
@@ -182,6 +182,7 @@ export default function App() {
           {sim.level.camo && <CoatPanel sim={sim} configure={g.configure} />}
           {sim.level.mimic && <MimicPanel sim={sim} configure={g.configure} />}
           {sim.level.trade && <TradePanel sim={sim} configure={g.configure} />}
+          {sim.level.relocate && <RelocPanel sim={sim} configure={g.configure} />}
           {rival && !sim.fleets[0].cfg.breed && !sim.level.lure && !sim.level.camo && !sim.level.mimic && !sim.level.trade && <RivalPanel sim={sim} configure={g.configure} />}
           {sim.level.switching && <WorkPanel sim={sim} fleet={fleet} configure={configure} />}
           {sim.hasRubble && <DigPanel sim={sim} fleet={fleet} configure={configure} />}

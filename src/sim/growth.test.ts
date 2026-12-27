@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TPS } from './grid';
 import { LEVELS, levelSeed } from './levels';
 import { cycles, turns } from './cycles';
-import { colonyStory, story } from './report';
+import { colonyStory, pinch, pinchStory, story } from './report';
 import { applyConfig, createSim, debrief, player, population, runToEnd, step, withDefaults } from './sim';
 import type { Growth, Level, MapBuilder, OreSupply, Sim } from './types';
 
@@ -243,4 +243,24 @@ describe('booms and busts', () => {
     expect(cycles(s).shape).toBe('steady');
     expect(colonyStory(s)[0]).toBe('The colony grew to its limit of 40 agents and held there.');
   }, 60_000);
+});
+
+describe('a pinch', () => {
+  const sized = (sizes: number[]) => {
+    const s = make(colony({ start: 8 }));
+    s.trace.growth = sizes.map((n) => ({ ...s.trace.growth[0], pop: { hauler: n } }));
+    return s;
+  };
+  it('is the colony at a fifth or less of the most it had been, from 30 or more, if it lived on', () => {
+    expect(pinch(sized([20, 200, 120, 11, 40, 90]))).toMatchObject({ from: 200, fromK: 1, low: 11, lowK: 3, end: 90 });
+    expect(pinchStory(sized([20, 200, 120, 11, 40, 90]))).toMatch(/fell to 11 .* 6% of what it had been, and grew back to 90 by the end/);
+    // Not deep enough, too small to start with, or the colony died out: no pinch.
+    expect(pinch(sized([20, 200, 120, 41, 90]))).toBeNull();
+    expect(pinch(sized([5, 25, 3, 20]))).toBeNull();
+    expect(pinch(sized([20, 200, 10, 0]))).toBeNull();
+  });
+  it('takes the deepest one, against the most the colony had been before it', () => {
+    expect(pinch(sized([100, 15, 300, 30, 50]))).toMatchObject({ from: 300, low: 30, end: 50 });
+    expect(pinch(sized([100, 5, 300, 50, 50]))).toMatchObject({ from: 100, low: 5 });
+  });
 });

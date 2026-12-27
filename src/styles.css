@@ -42,6 +42,12 @@
   /* Symbiosis: the miners, and the food they live on (your haulers mine it for them). */
   --miner: #c3a6ff;
   --food: #a8d84e;
+  /* Relocation: the candidate sites other than the first nest, apart from every agent color on that mission. */
+  --site-1: #2fd6b8;
+  --site-2: #e3d28a;
+  --site-3: #f07ab8;
+  --site-4: #8a7dff;
+  --site-5: #a6e35a;
   --ground: #0f1b21;
   --fog: #070c0f;
   --rock: #2b3d47;
@@ -242,6 +248,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chart .axis { fill: var(--mute); font: 400 10px var(--font-mono); }
 .chart .quota { stroke: var(--mute); stroke-width: 1; stroke-dasharray: 4 4; }
 .chart .series { fill: none; stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+/* Relocation: a move, marked thin and dashed so it reads as a moment, not data; and the band of the longest searches. */
+.chart .move-mark { stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.8; }
+.chart .search-band { fill: var(--s1); opacity: 0.22; stroke: none; }
+.legend-row .search-band-key { background: var(--s1); opacity: 0.35; }
 .chart .series-end { fill: var(--s1); stroke: var(--panel); stroke-width: 2; }
 .chart .moment { stroke: var(--mute); stroke-width: 1.5; }
 .chart .phase-edge { stroke: var(--panel); stroke-width: 2.5; }

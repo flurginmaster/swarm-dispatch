@@ -1,4 +1,4 @@
-import { DIG, DIRS, PING_TICKS, TPS, cfgOf, coverBlown, fleetLetter, freeloading, hidden, huntedCoat, misled, played, reach, rivalFleet, vision, player } from '../sim';
+import { DIG, DIRS, PING_TICKS, TPS, cfgOf, coverBlown, fleetLetter, freeloading, hidden, homeActive, huntedCoat, misled, played, reach, recruitingFor, rivalFleet, vision, player } from '../sim';
 import type { Agent, Role, Sim } from '../sim';
 import type { View } from './camera';
 import { minimapRect } from './camera';
@@ -38,6 +38,8 @@ export interface Palette {
   shade: string;
   coatPale: string;
   coatDark: string;
+  /** Relocation: the candidate sites after the first nest. */
+  sites: string[];
 }
 
 /** Read the canvas palette from the CSS custom properties, so the page and the map share one set of tokens. */
@@ -50,6 +52,7 @@ export function readPalette(el: Element): Palette {
     lead: v('--lead'), radio: v('--radio'), bg: v('--bg'), fleetB: v('--fleet-b'),
     types: [0, 1, 2, 3].map((k) => v(`--type-${k}`)),
     sand: v('--sand'), shade: v('--shade'), coatPale: v('--coat-pale'), coatDark: v('--coat-dark'),
+    sites: [1, 2, 3, 4, 5].map((k) => v(`--site-${k}`)),
   };
 }
 
@@ -339,6 +342,8 @@ export function drawMap(
     cx.globalAlpha = 1;
   }
 
+  if (s.level.relocate) drawSites(cx, s, c, P);
+
   // Deposits anyone has seen (or the fleet in view has).
   for (const d of s.deposits) {
     const shown =
@@ -346,6 +351,24 @@ export function drawMap(
     if (!shown) continue;
     const px = (d.x + 0.5) * c;
     const py = (d.y + 0.5) * c;
+    // The store a colony left at its old nest (Relocation): stacked in rows in a box, a stockpile, not a seam of ore.
+    if (d.cache) {
+      if (d.amt <= 0) continue;
+      const side = 2.6 * c;
+      cx.strokeStyle = P.ink;
+      cx.lineWidth = 1.5;
+      cx.strokeRect(px - side / 2, py - side / 2, side, side);
+      const cells = Math.min(16, Math.ceil(d.amt / 15));
+      const step = side / 4;
+      const sq = step * 0.62;
+      cx.fillStyle = P.ore;
+      for (let k = 0; k < cells; k++) {
+        const col = k % 4;
+        const row = 3 - Math.floor(k / 4);
+        cx.fillRect(px - side / 2 + col * step + (step - sq) / 2, py - side / 2 + row * step + (step - sq) / 2, sq, sq);
+      }
+      continue;
+    }
     // Ore on the ground (knocked loose by a guard, or set down by a worker to dig): just the ore lying there, no ring or label, gone once picked up.
     if (d.dropped) {
       if (d.amt <= 0) continue;
@@ -419,12 +442,24 @@ export function drawMap(
   // Agents. Another fleet's show where the fleet in view has seen, ringed in their fleet's color. A
   // rival's are drawn after, in red.
   for (const a of s.agents) {
+    // Resting inside the nest (Relocation): off the map, counted at the nest's name instead.
+    if (a.nest && a.nest.inside >= 0) continue;
     a.rx += (a.x - a.rx) * 0.3;
     a.ry += (a.y - a.ry) * 0.3;
     if (s.fleets[a.fleet].opponent) continue;
     if (viewFleet != null && a.fleet !== viewFleet && !seen[s.grid.idx(a.x, a.y)]) continue;
     const px = (a.rx + 0.5) * c;
     const py = (a.ry + 0.5) * c;
+    // Exploring beyond foraging range (Relocation): a faint ring about it.
+    if (a.nest && a.nest.explore !== -1) {
+      cx.strokeStyle = P.ink;
+      cx.globalAlpha = 0.55;
+      cx.lineWidth = 1;
+      cx.beginPath();
+      cx.arc(px, py, Math.max(5, c * 1.2), 0, TAU);
+      cx.stroke();
+      cx.globalAlpha = 1;
+    }
     if (!detailed) {
       // Zoomed out: one dot per agent, colored by what it is doing (another fleet's, by its fleet).
       const r = Math.max(2.5, c * 0.8);
@@ -594,6 +629,8 @@ export function drawMap(
       }
     }
   }
+
+  if (s.level.relocate) drawNestMarks(cx, s, c, P, detailed);
 
   // Camouflage: each line runs from a guard to a hauler of yours it saw this moment; a guard hunting a coat wears a ring
   // of it, which runs down, clockwise from the top, as the guard forgets and fills again at each catch. For the observer only.
@@ -789,6 +826,111 @@ export function drawMap(
 }
 
 /** A hexagon's path, centred on (px, py), `k` from centre to corner. */
+/** Relocation: candidate site `k`'s color, home in ink and each other site one of the type colors. */
+const siteHex = (k: number, P: Palette) => (k === 0 ? P.ink : P.sites[(k - 1) % 5]);
+
+/**
+ * Relocation: each candidate site, a dashed ring in its own color with its name, and around each home the colony lives
+ * at now, its foraging range, faint. A second home while the colony is split gets a base of its own.
+ */
+function drawSites(cx: CanvasRenderingContext2D, s: Sim, c: number, P: Palette) {
+  const R = s.level.relocate!;
+  const f = player(s);
+  R.sites.forEach((site, k) => {
+    const [x, y] = site.at;
+    const px = (x + 0.5) * c;
+    const py = (y + 0.5) * c;
+    const home = f.homes.includes(k);
+    cx.strokeStyle = siteHex(k, P);
+    if (home) {
+      cx.globalAlpha = 0.22;
+      cx.lineWidth = 1;
+      cx.setLineDash([2, 5]);
+      cx.beginPath();
+      cx.arc(px, py, R.forage * c, 0, TAU);
+      cx.stroke();
+      // The farthest it forages, once its searches are long: fainter still.
+      cx.globalAlpha = 0.12;
+      cx.beginPath();
+      cx.arc(px, py, R.reach * c, 0, TAU);
+      cx.stroke();
+    }
+    cx.globalAlpha = home ? 0.9 : 0.6;
+    cx.lineWidth = home ? 2 : 1.5;
+    cx.setLineDash([6, 4]);
+    cx.beginPath();
+    cx.arc(px, py, R.radius * c, 0, TAU);
+    cx.stroke();
+    cx.setLineDash([]);
+    cx.globalAlpha = 1;
+    if (home && (f.base.x !== x || f.base.y !== y)) {
+      cx.lineWidth = 1.5;
+      cx.strokeRect((x - 1) * c + 0.5, (y - 1) * c + 0.5, c * 3 - 1, c * 3 - 1);
+    }
+    if (c >= 6) {
+      cx.fillStyle = siteHex(k, P);
+      cx.font = `600 ${Math.max(10, c * 0.55)}px "IBM Plex Sans", sans-serif`;
+      cx.textAlign = 'center';
+      // Above the ring, or below it where the ring meets the top of the map.
+      const above = y - R.radius - 1.5 >= 3;
+      // A home names how many of its haulers rest inside, off the map.
+      const inside = home ? s.agents.filter((a) => a.nest && a.nest.inside >= 0 && a.nest.home === k).length : 0;
+      cx.fillText(site.name + (home ? ` · home${inside ? ` · ${inside} inside` : ''}` : ''), px, above ? py - (R.radius + 0.6) * c : py + (R.radius + 1.4) * c);
+    }
+  });
+  // The store left at a nest the colony moved from, while it is carried over: what is left of it, named.
+  if (c >= 6)
+    for (const d of f.caches) {
+      cx.fillStyle = P.ink;
+      cx.font = `600 ${Math.max(10, c * 0.5)}px "IBM Plex Sans", sans-serif`;
+      cx.textAlign = 'center';
+      cx.fillText(`store left · ${d.amt}`, (d.x + 0.5) * c, (d.y + 3) * c);
+    }
+}
+
+/**
+ * Relocation: what each agent is doing about home. A scout recruiting at base wears a pulsing ring in its site's
+ * color; a hauler willing to move, a ring in the color of the site it would move to; one that committed and shuttles
+ * between nests, a doubled ring in its new home's color; one whose home was left behind, a dashed grey ring.
+ */
+function drawNestMarks(cx: CanvasRenderingContext2D, s: Sim, c: number, P: Palette, detailed: boolean) {
+  for (const a of s.agents) {
+    const n = a.nest;
+    if (!n || a.fleet || n.inside >= 0) continue;
+    const px = (a.rx + 0.5) * c;
+    const py = (a.ry + 0.5) * c;
+    const k = recruitingFor(a);
+    const ring = (color: string, r: number, w: number, dash?: number[]) => {
+      cx.strokeStyle = color;
+      cx.lineWidth = w;
+      if (dash) cx.setLineDash(dash);
+      cx.beginPath();
+      cx.arc(px, py, r, 0, TAU);
+      cx.stroke();
+      cx.setLineDash([]);
+    };
+    const base = detailed ? c * 0.62 : Math.max(3, c * 0.9);
+    if (k >= 0) {
+      const pulse = 0.5 + 0.5 * Math.sin((s.tick / TPS) * 4 + a.id);
+      cx.globalAlpha = 0.5 + 0.5 * pulse;
+      ring(siteHex(k, P), base * (1.1 + 0.5 * pulse), Math.max(1.5, c * 0.14));
+      cx.globalAlpha = 1;
+    } else if (n.shuttle > s.tick) {
+      ring(siteHex(n.home, P), base, Math.max(1.2, c * 0.1));
+      ring(siteHex(n.home, P), base * 1.35, Math.max(1.2, c * 0.1));
+    } else if (n.ferry && (a.target?.cache || (a.carry && a.mem?.cache))) {
+      // Carrying the old nest's store over: a square ring, like the store's box.
+      cx.strokeStyle = P.ink;
+      cx.lineWidth = Math.max(1.2, c * 0.1);
+      cx.strokeRect(px - base, py - base, base * 2, base * 2);
+    } else if (!homeActive(s, a)) {
+      ring(P.mute, base, Math.max(1.2, c * 0.1), [3, 3]);
+    } else if (n.willing >= 0) {
+      ring(siteHex(n.willing, P), base, Math.max(1.5, c * 0.14));
+    }
+  }
+}
+
 function hexPath(cx: CanvasRenderingContext2D, px: number, py: number, k: number) {
   cx.beginPath();
   for (let i = 0; i < 6; i++) {
@@ -912,6 +1054,7 @@ function drawMinimap(cx: CanvasRenderingContext2D, s: Sim, view: View, P: Palett
   for (const a of s.agents) {
     const rival = s.fleets[a.fleet].opponent;
     if ((rival || (viewFleet != null && a.fleet !== viewFleet)) && !seen[s.grid.idx(a.x, a.y)]) continue;
+    if (a.nest && a.nest.inside >= 0) continue;
     cx.fillStyle = a.role === 'miner' ? agentColor(a, P) : rival ? P.danger : a.fleet ? P.fleetB : agentColor(a, P);
     cx.fillRect(m.x + a.x * k - 0.75, m.y + a.y * k - 0.75, 1.5, 1.5);
   }

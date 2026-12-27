@@ -1,32 +1,23 @@
 import { LEVELS, levelSeed } from '../sim';
 
 /**
- * Missions with more than one map or set of dice: a random map (Free Play, Sandbox), or ground that falls in at
- * random (Shifting Ground, All Hands). Opening one deals a new seed; the rest always play on their own seed.
+ * Every start of a run rolls new dice: its chances (where agents wander, what each happens to pick, where ground
+ * falls in) are never the same twice. The map stays: a scripted mission's is laid out by hand, and a random one
+ * (Free Play, Sandbox) keeps its map until the player asks for a new one.
  */
-export const dealsNew = (levelIndex: number) => {
-  const l = LEVELS[levelIndex];
-  return !!(l.random || l.faults || l.rockfalls);
-};
+export const newMaps = (levelIndex: number) => !!LEVELS[levelIndex].random;
 
-/** The button that deals a new seed, named for what changes: the map, or where the ground falls in on the same map. */
+/** The button that deals a new map, on the missions whose maps are random. */
 export function newSeedLabel(levelIndex: number): string | null {
-  const l = LEVELS[levelIndex];
-  if (l.random) return 'New map';
-  // All Hands has a fault too, but its falls are the rockfalls.
-  if (l.rockfalls) return 'New rockfalls';
-  if (l.faults) return 'New cave-ins';
-  return null;
+  return newMaps(levelIndex) ? 'New map' : null;
 }
 
-/** A seed for a fresh deal: the mission's own seed, unless it deals new ones. */
-export const freshSeed = (levelIndex: number, random: () => number = Math.random) =>
-  dealsNew(levelIndex) ? (random() * 1e9) | 0 : levelSeed(levelIndex);
+/** New dice for a run. */
+export const freshDice = (random: () => number = Math.random) => (random() * 1e9) | 0;
 
 /**
- * The seed for the next run of a mission. Opening a mission, or asking for a new map, deals afresh. Reset map,
- * Try again and starting again after a run keep the current seed, so a player who changes one rule and runs
- * again is comparing like with like.
+ * The seed the next run's map is built from. A scripted mission's map is its own. A random one is dealt afresh on
+ * opening the mission or asking for a new map, and kept otherwise (Reset map, Try again, starting again after a run).
  */
-export const seedForNext = (how: 'open' | 'new' | 'again', levelIndex: number, current: number, random?: () => number) =>
-  how === 'again' ? current : freshSeed(levelIndex, random);
+export const mapSeedFor = (how: 'open' | 'new' | 'again', levelIndex: number, current: number, random?: () => number) =>
+  !newMaps(levelIndex) ? levelSeed(levelIndex) : how === 'again' ? current : freshDice(random);

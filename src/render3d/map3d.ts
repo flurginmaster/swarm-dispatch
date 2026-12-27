@@ -48,7 +48,7 @@ import {
 import type { Intersection, Texture } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { TPS } from '../sim';
+import { TPS, homeActive, player, recruitingFor } from '../sim';
 import type { Role, Sim } from '../sim';
 import type { Speed } from '../game/frame';
 import type { Camera } from '../render/camera';
@@ -1531,6 +1531,81 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
     if (tradeChunkPool.mesh) finalizeInstancedMesh(tradeChunkPool.mesh, n, true);
     tradeLines.commit();
     tradeSolidLines.commit();
+  };
+
+  // Relocation: each site's dashed ring in its color, faint foraging rings about a home, the old store's box, and
+  // rings on agents for what each is doing about home, as 2D draws them (drawSites, drawNestMarks).
+  const relocDashed = new DynamicLinePool(
+    scene,
+    new LineDashedMaterial({ vertexColors: true, dashSize: 0.6, gapSize: 0.4, transparent: true, opacity: 0.8, depthWrite: false }),
+    true,
+    true,
+  );
+  const relocFaint = new DynamicLinePool(
+    scene,
+    new LineDashedMaterial({ vertexColors: true, dashSize: 0.2, gapSize: 0.5, transparent: true, opacity: 0.3, depthWrite: false }),
+    true,
+    true,
+  );
+  const relocSolid = new DynamicLinePool(scene, new LineBasicMaterial({ vertexColors: true }), false, true);
+  for (const pool of [relocDashed, relocFaint, relocSolid]) tracker.add(() => { pool.line.removeFromParent(); pool.line.geometry.dispose(); pool.material.dispose(); });
+  const relocColor = new Color();
+  const siteColor = (k: number) => (k === 0 ? palette.ink : palette.sites[(k - 1) % palette.sites.length]);
+  /** Relocation's layer, drawn straight from the run each frame: it reads the Sim and never changes it. */
+  const applyReloc = (s: Sim, snap: AgentFrameSnapshot) => {
+    relocDashed.begin();
+    relocFaint.begin();
+    relocSolid.begin();
+    const R = s.level.relocate;
+    if (R) {
+      const halfW = s.grid.w / 2;
+      const halfH = s.grid.h / 2;
+      const f = player(s);
+      R.sites.forEach((site, k) => {
+        const [x, y] = site.at;
+        const wx = x + 0.5 - halfW;
+        const wz = y + 0.5 - halfH;
+        const home = f.homes.includes(k);
+        relocColor.set(siteColor(k));
+        if (home) {
+          relocFaint.pushCircle(wx, DEPOSIT_RING_Y, wz, R.forage, 64, relocColor);
+          relocFaint.pushCircle(wx, DEPOSIT_RING_Y, wz, R.reach, 96, relocColor.clone().multiplyScalar(0.6));
+          // A second home while the colony is split: a base of its own.
+          if (f.base.x !== x || f.base.y !== y) relocSolid.pushRect(wx, BASE_Y, wz, 1.5, relocColor);
+        }
+        relocDashed.pushCircle(wx, DEPOSIT_RING_Y, wz, R.radius, 48, home ? relocColor : relocColor.clone().multiplyScalar(0.7));
+      });
+      // The store left at an old nest: a box about it.
+      relocColor.set(palette.ink);
+      for (const d of f.caches) if (d.amt > 0) relocSolid.pushRect(d.x + 0.5 - halfW, BASE_Y, d.y + 0.5 - halfH, 1.3, relocColor);
+      const at = new Map<number, { wx: number; wz: number }>();
+      for (let i = 0; i < snap.count; i++) at.set(snap.agents[i].id, snap.agents[i]);
+      for (const a of s.agents) {
+        const n = a.nest;
+        const p = at.get(a.id);
+        if (!n || a.fleet || !p) continue;
+        // Out exploring beyond foraging range: a faint ring.
+        if (n.explore !== -1) relocFaint.pushCircle(p.wx, PING_RING_Y, p.wz, 1.2, 20, relocColor.set(palette.ink));
+        const k = recruitingFor(a);
+        if (k >= 0) {
+          const pulse = 0.5 + 0.5 * Math.sin((s.tick / TPS) * 4 + a.id);
+          relocSolid.pushCircle(p.wx, PING_RING_Y, p.wz, 0.7 * (1.1 + 0.5 * pulse), 20, relocColor.set(siteColor(k)).multiplyScalar(0.5 + 0.5 * pulse));
+        } else if (n.shuttle > s.tick) {
+          relocColor.set(siteColor(n.home));
+          relocSolid.pushCircle(p.wx, PING_RING_Y, p.wz, 0.6, 20, relocColor);
+          relocSolid.pushCircle(p.wx, PING_RING_Y, p.wz, 0.82, 20, relocColor);
+        } else if (n.ferry && (a.target?.cache || (a.carry && a.mem?.cache))) {
+          relocSolid.pushRect(p.wx, PING_RING_Y, p.wz, 0.6, relocColor.set(palette.ink));
+        } else if (!homeActive(s, a)) {
+          relocDashed.pushCircle(p.wx, PING_RING_Y, p.wz, 0.6, 16, relocColor.set(palette.mute));
+        } else if (n.willing >= 0) {
+          relocSolid.pushCircle(p.wx, PING_RING_Y, p.wz, 0.6, 20, relocColor.set(siteColor(n.willing)));
+        }
+      }
+    }
+    relocDashed.commit();
+    relocFaint.commit();
+    relocSolid.commit();
   };
 
   for (const pool of [scentPool, forgedPool, wearPool, surveyPool, oreChunkPool, pingRingPool, forkRingPool, beaconPulsePool]) {
@@ -3167,6 +3242,7 @@ function buildMap3D(options: Map3DOptions, tracker: DisposalTracker): Map3DHandl
       cellPx,
     });
     applyTrade(s);
+    applyReloc(s, agentSnap);
     accumulatedDtMs = 0;
     setGlow();
     const animFrame = currentStyle === 'diorama' ? agentAnimation.update(agentSnap, { speed, running }) : null;

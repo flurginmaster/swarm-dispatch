@@ -31,7 +31,8 @@ export function checkCompared(id: string) {
   for (const start of [{}, lesson.other!(player(base).startCfg).patch]) {
     const s0 = createSim(level, withDefaults(level, { ...level.defaults, ...start, crew: { ...level.defaults.crew, ...start.crew } }), levelSeed(li));
     const side = lesson.other!(player(s0).startCfg);
-    const v = seeds.map((seed) => judge(lesson, side, runWith(s0, {}, seed), runWith(s0, side.patch, seed)).verdict);
+    const stop = lesson.measure?.done;
+    const v = seeds.map((seed) => judge(lesson, side, runWith(s0, {}, seed, stop), runWith(s0, side.patch, seed, stop)).verdict);
     const shown = v.filter((x) => x === 'shown').length;
     const against = v.filter((x) => x === 'against').length;
     expect(shown, id).toBeGreaterThanOrEqual(seeds.length * 0.4);
@@ -52,7 +53,8 @@ export function checkGrowing(id: string) {
   for (const start of [{}, lesson.other!(player(base).startCfg).patch]) {
     const s0 = createSim(level, withDefaults(level, { ...level.defaults, ...start }), levelSeed(li));
     const side = lesson.other!(player(s0).startCfg);
-    const judged = (seed: number) => judge(lesson, side, runWith(s0, {}, seed), runWith(s0, side.patch, seed)).verdict;
+    const stop = lesson.measure?.done;
+    const judged = (seed: number) => judge(lesson, side, runWith(s0, {}, seed, stop), runWith(s0, side.patch, seed, stop)).verdict;
     expect(judged(levelSeed(li)), `${id} own seed`).toBe('shown');
     const v = seeds.map(judged);
     expect(v.filter((x) => x === 'shown').length, id).toBeGreaterThanOrEqual(seeds.length * 0.75);

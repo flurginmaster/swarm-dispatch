@@ -67,20 +67,22 @@ export interface RunBase {
   start: Settings;
   /** Every other fleet's, as otherFleets gives them. */
   others: Config[];
+  /** The map's seed, and the run's dice. */
   seed: number;
+  dice: number;
 }
-export const runBaseOf = (s: Sim): RunBase => ({ levelId: s.level.id, start: player(s).startCfg, others: otherFleets(s), seed: s.seed });
+export const runBaseOf = (s: Sim): RunBase => ({ levelId: s.level.id, start: player(s).startCfg, others: otherFleets(s), seed: s.seed, dice: s.dice });
 /** The mission a RunBase names. */
 export function levelOf(b: RunBase): Level {
   const level = LEVELS.find((l) => l.id === b.levelId);
   if (!level) throw new Error(`No mission "${b.levelId}"`);
   return level;
 }
-/** A run from a RunBase, on the player's opening rules with `patch` laid over them, played to the end. */
-export function runFrom(b: RunBase, patch: Partial<Settings>, seed = b.seed): Sim {
+/** A run from a RunBase, on the player's opening rules with `patch` laid over them, on its map and the given dice, played to the end. */
+export function runFrom(b: RunBase, patch: Partial<Settings>, dice = b.dice, stop?: (s: Sim) => boolean): Sim {
   const level = levelOf(b);
   const c = b.start;
-  return runToEnd(createSim(level, [withDefaults(level, { ...c, ...patch, crew: { ...c.crew, ...patch.crew } }), ...b.others], seed));
+  return runToEnd(createSim(level, [withDefaults(level, { ...c, ...patch, crew: { ...c.crew, ...patch.crew } }), ...b.others], b.seed, dice), stop);
 }
 /** The settings fleet k of a mission starts on: the mission's defaults, laid over by that fleet's own. */
 export function fleetDefaults(level: Level, k: number): Settings {
@@ -152,7 +154,11 @@ export function fleetPlan(s: Sim, f: Fleet = s.fleets[0]): Record<Role, number> 
  * A run of a mission. `cfg` is the player's fleet's config, or one per fleet; a fleet given none starts
  * on its defaults (fleetDefaults).
  */
-export function createSim(level: Level, cfgIn: Config | Config[], seed: number): Sim {
+/**
+ * A run of a mission: its map built from `seed`, its chances (every agent's choices, the world's falls) rolled from
+ * `dice`. With the same number for both, as the tests use, a run is exactly what one seed always gave.
+ */
+export function createSim(level: Level, cfgIn: Config | Config[], seed: number, dice = seed): Sim {
   const cfgs = Array.isArray(cfgIn) ? cfgIn : [cfgIn];
   const cfg = cfgs[0];
   const rand = mulberry32(seed);
@@ -212,6 +218,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     else rubbleCells.push(i);
   }
 
+  // The run's own dice, once the map is built: a random map's builder draws from the seed's stream first.
+  const play = dice === seed ? rand : mulberry32(dice);
   const fleets: Fleet[] = [
     {
       id: 0,
@@ -230,7 +238,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       picture: level.board ? { rock: new Uint8Array(grid.size), at: new Int32Array(grid.size), known: new Map(), syncs: 0, staleness: 0 } : null,
       seen: new Uint8Array(grid.size),
       seenCount: 0,
-      rand,
+      rand: play,
       counters: Object.fromEntries(ROLE_LIST.map((d) => [d.role, 0])) as Record<Role, number>,
       series: [0],
       announced: new Set(),
@@ -245,6 +253,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       work: [],
       alarm: 0,
       lost: 0,
+      homes: level.relocate ? [0] : [], caches: [],
+      movedAt: -1,
     },
   ];
   // Fleets besides the player's: their own base, rules and dice.
@@ -273,7 +283,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       picture: level.board ? { rock: new Uint8Array(grid.size), at: new Int32Array(grid.size), known: new Map(), syncs: 0, staleness: 0 } : null,
       seen: new Uint8Array(grid.size),
       seenCount: 0,
-      rand: mulberry32((seed ^ Math.imul(0x9e3779b9, k)) >>> 0),
+      rand: mulberry32((dice ^ Math.imul(0x9e3779b9, k)) >>> 0),
       counters: Object.fromEntries(ROLE_LIST.map((d) => [d.role, 0])) as Record<Role, number>,
       series: [0],
       announced: new Set(),
@@ -288,11 +298,14 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       work: [],
       alarm: 0,
       lost: 0,
+      homes: [], caches: [],
+      movedAt: -1,
     });
   });
   const s: Sim = {
     level,
     seed,
+    dice,
     fleets,
     changes: 0,
     changeLog: [],
@@ -304,9 +317,10 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
       switches: 0, richOut: [], richGuards: [], setDown: 0, pickedUp: 0, lureTicks: 0, caught: { hidden: 0, shown: 0, dark: 0, pale: 0 }, caughtHidden: [], caughtShown: [], lastCatch: {}, evaded: 0, evadedSeries: [], lastSight: {}, hunts: [], misled: 0, deadEnds: 0, onLure: [], lost: [], growth: [],
       mimicry: { given: 0, duped: 0, doubted: 0, trips: 0, blind: 0, byDeposit: {} }, mimicSeries: [],
       trade: { swaps: 0, free: { trips: [0, 0], got: [0, 0] }, stashed: 0, dropped: { ore: 0, food: 0 }, taken: { ore: 0, food: 0 } }, tradeSeries: [],
+      moves: [], relocSeries: [],
     },
     grid,
-    rand,
+    rand: play,
     rock,
     hasRubble: rubbleCells.length > 0 || !!level.faults?.length || level.ore?.rule === 'buried',
     rubble,
@@ -318,8 +332,8 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
     pileAt: -1,
     wear: new Float32Array(grid.size),
     handled: new Uint16Array(grid.size),
-    caveRand: mulberry32(seed ^ 0x5eed5),
-    falls: drawFalls(level, seed),
+    caveRand: mulberry32(dice ^ 0x5eed5),
+    falls: drawFalls(level, dice),
     view: null,
     deposits: [],
     agents: [],
@@ -381,6 +395,7 @@ export function createSim(level: Level, cfgIn: Config | Config[], seed: number):
   sampleFlows(s, 0);
   sampleMimicry(s, 0);
   sampleTrade(s, 0);
+  sampleReloc(s, 0);
   return s;
 }
 
@@ -723,6 +738,7 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
     mimic: role === 'mimic' ? { restUntil: 0, met: -1, dest: null, goal: -1, steps: 0, seen: new Map(), extra: 0, blind: false } : null,
     // A trader starts at home, about to pick its first errand.
     trader: s.level.trade && (role === 'hauler' || role === 'miner') ? { phase: 'home', since: -1, cargo: null, dest: null, goal: -1, stash: false } : null,
+    nest: newNest(s, f, role),
   };
   if (VARY.speed) a.pace = 1 + VARY.speed * (2 * f.rand() - 1);
   // (pace is time per action: varying it evenly keeps the average trip as long as the role's.)
@@ -742,6 +758,13 @@ function spawn(s: Sim, f: Fleet, role: Role, reach = Math.max(s.grid.w, s.grid.h
   // From birth onward, ore knowledge changes only by what an agent sees itself, hears, or reads from its board.
   if (role !== 'beacon' && s.tick === 0 && (s.level.surveyed || f.cfg.prior === 'survey'))
     for (const d of s.deposits) a.known.set(d, { has: d.amt > 0, t: 0, first: false, hop: 0 });
+  // Where the colony may move, it has lived at its first nest a while: the starting crew knows the ground about it, out to
+  // the farthest it forages, but nothing of the other sites.
+  const R = s.level.relocate;
+  if (R && role !== 'beacon' && s.tick === 0) {
+    const [hx, hy] = R.sites[0].at;
+    for (const d of s.deposits) if (Math.hypot(d.x - hx, d.y - hy) <= R.reach) a.known.set(d, { has: d.amt > 0, t: 0, first: false, hop: 0 });
+  }
   if (role === 'beacon') setOut(s, f, a);
   s.occ[s.grid.idx(a.x, a.y)] = a.id;
   s.agents.push(a);
@@ -1194,7 +1217,12 @@ function plan(s: Sim, f: Field | null, x: number, y: number, force: boolean): Fi
 
 function homeField(s: Sim, force = false): Field {
   const k = mind(s);
-  return (k.home = plan(s, k.home, s.home.x, s.home.y, force));
+  // A route home planned to where home used to be is no route home: the colony has moved since.
+  const at = s.grid.idx(s.home.x, s.home.y);
+  if (k.home && k.home.at !== undefined && k.home.at !== at) k.home = { ...k.home, v: -1, t: -Infinity };
+  k.home = plan(s, k.home, s.home.x, s.home.y, force);
+  k.home.at = at;
+  return k.home;
 }
 function siteField(s: Sim, d: Deposit, force = false): Field {
   const k = mind(s);
@@ -1204,7 +1232,7 @@ function siteField(s: Sim, d: Deposit, force = false): Field {
 }
 
 /** The base an agent works from: its own fleet's. */
-const baseOf = (s: Sim, a: Agent) => fleetOf(s, a).base;
+const baseOf = (s: Sim, a: Agent) => (a.nest ? sitePoint(s, a.nest.home) : fleetOf(s, a).base);
 /**
  * Agents are machines: never two in one cell. So that a crowd can unload side by side, an agent unloads at
  * base from the 3×3 pad or any cell of the ring around it; it works a deposit from the deposit's own cells.
@@ -2194,7 +2222,8 @@ function stepAway(s: Sim, a: Agent) {
 
 /**
  * What an agent does when another agent stands in the cell it wants. Agents are machines: they never share a
- * cell, and pass one another only where Priority lets a loaded hauler past an empty agent.
+ * cell, and pass one another only where Priority lets a loaded hauler past an empty agent, or, where the colony
+ * may move (Relocation), where nestmates squeeze past one another.
  */
 function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
   a.blocked++;
@@ -2215,6 +2244,17 @@ function handleBlocked(s: Sim, a: Agent, blocker: Agent | undefined) {
   if (other && pushy(s, blocker!) && a.blocked >= 3) {
     stepAway(s, a);
     return;
+  }
+  // Where the colony may move, nestmates squeeze past one another, as ants do on a crowded trail: a crowd slows,
+  // but never jams. Not past one loading ore, nor one already going its way: that one is about to move on.
+  if (s.level.relocate && blocker && !other && blocker.state !== 'mining' && !planted(blocker)) {
+    const [ax, ay] = DIRS[a.heading];
+    const [bx, by] = DIRS[blocker.heading];
+    if (ax * bx + ay * by <= 0 || blocker.blocked > 0 || a.blocked >= 3) {
+      swapPlaces(s, a, blocker);
+      a.blocked = 0;
+      return;
+    }
   }
   const pol = cfgOf(s, a).policy;
   if (pol === 1 && a.blocked >= 4) {
@@ -2400,6 +2440,7 @@ function navStep(s: Sim, a: Agent, base: Int16Array): 'moved' | 'blocked' | 'non
 
 function stepOn(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'none' {
   const cur = field[s.grid.idx(a.x, a.y)];
+  if (wiggle(s, a, field, cur)) return 'moved';
   const c: { dx: number; dy: number; v: number; r: number }[] = [];
   for (const [dx, dy] of DIRS) {
     if (!s.grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
@@ -2426,6 +2467,35 @@ function stepOn(s: Sim, a: Agent, field: Int16Array): 'moved' | 'blocked' | 'non
   if (cfgOf(s, a).policy === 1 && blocker && sidestep(s, a, field, cur)) return 'moved';
   handleBlocked(s, a, blocker);
   return 'blocked';
+}
+
+/** Where the colony may move, the chance a hauler or scout on its way steps sideways instead of nearer (wiggle). */
+const WIGGLE = 0.2;
+
+/**
+ * Where the colony may move, a hauler or scout now and then steps sideways, to a free cell just as near its goal: ants walk
+ * a wavering line, not a ruled one, so a busy trail spreads a little instead of running single file. It loses
+ * no distance, only the step, and never steps straight back to the cell it just left.
+ */
+function wiggle(s: Sim, a: Agent, field: Int16Array, cur: number): boolean {
+  if (!s.level.relocate || (a.role !== 'hauler' && a.role !== 'scout') || cur <= 1 || roll(s, a) >= WIGGLE) return false;
+  const { grid } = s;
+  const here = grid.idx(a.x, a.y);
+  const opts: [number, number][] = [];
+  for (const [dx, dy] of DIRS) {
+    if (!grid.canStep(s.rock, a.x, a.y, dx, dy)) continue;
+    const j = grid.idx(a.x + dx, a.y + dy);
+    if (field[j] === cur && j !== a.aside && !s.occ[j]) opts.push([dx, dy]);
+  }
+  if (!opts.length) return false;
+  const [dx, dy] = opts[(roll(s, a) * opts.length) | 0];
+  if (!tryMove(s, a, dx, dy).ok) return false;
+  // A sideways step is no nearer the ore: it does not count toward the hauler's search (its caller counts every step on).
+  const n = a.nest;
+  if (n && a.role === 'hauler' && !a.carry && a.state === 'seek' && a.target && !n.giving && !n.ferry && n.shuttle < 0 && searching(n)) n.look = Math.max(0, n.look - ROLES[a.role].stride);
+  a.aside = here;
+  a.heading = dirIndex(dx, dy);
+  return true;
 }
 
 /**
@@ -2849,7 +2919,8 @@ const nearShunned = (s: Sim, a: Agent) =>
 // ---------------------------------------------------------------- scouts
 
 function actScout(s: Sim, a: Agent) {
-  a.cd = ROLES[a.role].stride;
+  a.cd = s.level.relocate?.scoutStride ?? ROLES[a.role].stride;
+  if (a.nest && a.state === 'explore' && scoutNest(s, a)) return;
   if (a.state === 'recruit') {
     // Walking a find home: as a trail on trails, or to the board, to upload it, when there is one.
     const toBoard = cfgOf(s, a).comm !== 'trails' && !!fleetOf(s, a).picture && cfgOf(s, a).board !== 'none';
@@ -3311,7 +3382,7 @@ function crowded(s: Sim, a: Agent): boolean {
 
 function chooseTarget(s: Sim, a: Agent) {
   const reach = reachable(s, a);
-  const canReach = (d: Deposit) => !putOff(s, a, d) && reach(d);
+  const canReach = (d: Deposit) => !putOff(s, a, d) && reach(d) && inRange(s, a, d);
   if (cfgOf(s, a).comm === 'radio' || surveyed(s, a) || (fleetOf(s, a).picture && cfgOf(s, a).board !== 'none')) {
     // Only what this hauler has actually heard, seen or been told by the survey counts, ranked by
     // its own route home. Crowding is judged from destinations heard on the radio, so only with radio.
@@ -3319,7 +3390,23 @@ function chooseTarget(s: Sim, a: Agent) {
     const home = homeField(s).f;
     let best: Deposit | null = null;
     let bestRep: Report | null = null;
-    if (radio) {
+    // Where the colony may move, a hauler picks among the deposits it has heard of at random, nearer ones more
+    // likely, as a silent one does, so haulers spread over the ground instead of all going for the nearest.
+    if (radio && s.level.relocate) {
+      let total = 0;
+      const opts: [Deposit, Report, number][] = [];
+      for (const [d, rep] of a.known) {
+        if (groundPile(s, d) || !rep.has || !canReach(d) || claimsHeard(s, a, d) >= MAX_CLAIMS) continue;
+        const w = (1 / Math.max(1, home[s.grid.idx(d.x, d.y)])) ** HAUL.pull;
+        opts.push([d, rep, w]);
+        total += w;
+      }
+      let r = roll(s, a) * total;
+      for (const [d, rep, w] of opts) {
+        [best, bestRep] = [d, rep];
+        if ((r -= w) < 0) break;
+      }
+    } else if (radio) {
       let bv = Infinity;
       for (const [d, rep] of a.known) {
         // Ore on the ground: a worker goes for its own set-down load, or for ore it sees on its way, never for a pile it only remembers.
@@ -3433,7 +3520,7 @@ function oreInSight(s: Sim, a: Agent) {
   let best: Deposit | null = null;
   let bd = Infinity;
   for (const d of s.deposits) {
-    if (d.amt <= 0 || shunned(s, a, d) || putOff(s, a, d)) continue;
+    if (d.amt <= 0 || shunned(s, a, d) || putOff(s, a, d) || !inRange(s, a, d)) continue;
     const dd = Math.hypot(a.x - d.x, a.y - d.y) - d.r;
     if (dd > vr || dd >= bd) continue;
     if (d !== a.target && radio && claimsHeard(s, a, d) >= MAX_CLAIMS) continue;
@@ -3533,6 +3620,14 @@ function actHauler(s: Sim, a: Agent) {
       const take = Math.min(loadLimit(s, a), d.amt);
       d.amt -= take;
       a.carry = take;
+      // Where the colony may move, a hauler keeps its own account of how long it searched for this load.
+      if (a.nest && !d.cache) {
+        const dt = a.nest.look / TPS;
+        // A load found exploring says nothing of how hard ore is to find about home: it leaves the hauler's account as it was.
+        if (a.nest.explore === -1) a.nest.search = a.nest.search ? a.nest.search + 0.35 * (dt - a.nest.search) : dt;
+        a.nest.look = 0;
+        a.nest.from = -1;
+      }
       if (groundPile(s, d)) s.trace.pickedUp += take;
       if (!d.amt) {
         s.trace.deposits[d.id - 1].emptied = s.tick;
@@ -3561,6 +3656,11 @@ function actHauler(s: Sim, a: Agent) {
   if (a.carry) {
     if (cfgOf(s, a).comm === 'trails') lay(s, a, a.x, a.y, 1);
     if (atBase(s, a)) {
+      // A home the colony has left holds no store: the hauler keeps its load, and waits for word of where the colony went.
+      if (a.nest && !homeActive(s, a)) {
+        strayAtOldHome(s, a);
+        return;
+      }
       fleetOf(s, a).delivered += a.carry;
       if (s.level.growth) fleetOf(s, a).store += a.carry;
       if (s.level.growth && a.gene !== null && fleetOf(s, a).cfg.evolve) credit(fleetOf(s, a), a.gene, a.carry);
@@ -3576,6 +3676,18 @@ function actHauler(s: Sim, a: Agent) {
       a.carry = 0;
       a.state = 'seek';
       a.cd = 2;
+      if (a.nest) {
+        a.nest.from = s.tick;
+        a.nest.sawStore = fleetOf(s, a).store;
+        a.nest.transit = false;
+        if (a.nest.explore !== -1) {
+          // Home from exploring: it forages within range again, though the far ore it found is known now.
+          a.nest.explore = -1;
+          if (a.target && !inRange(s, a, a.target)) dropTarget(a);
+        }
+        if (a.nest.ferry && a.mem?.cache) enlist(s, a);
+        lookAtBase(s, a);
+      }
       return;
     }
     // Where mimics have laid the scent of home, a loaded hauler that crosses it follows it, to whatever nest it leads.
@@ -3587,6 +3699,16 @@ function actHauler(s: Sim, a: Agent) {
     a.cd = ROLES[a.role].loadedStride;
     return;
   }
+  if (a.nest) {
+    afield(s, a);
+    if (shuttle(s, a)) return;
+    if (!homeActive(s, a) && atBase(s, a)) {
+      strayAtOldHome(s, a);
+      return;
+    }
+    if (ferry(s, a)) return;
+    if (giveUp(s, a)) return;
+  }
   a.state = 'seek';
   // Keeping clear: a hauler that has just seen rivals working where it is heading turns away.
   if (a.target && shunned(s, a, a.target)) dropTarget(a);
@@ -3594,21 +3716,50 @@ function actHauler(s: Sim, a: Agent) {
   if (a.target && HAUL.sight) oreInSight(s, a);
   if (a.target) {
     if (inArea(a, a.target)) {
+      // Where the colony may move, a hauler that finds as many nestmates already digging here as there is ore left
+      // leaves the deposit to them, as foragers leave a crowded, failing food source: its search goes on.
+      if (crowdedDig(s, a, a.target)) {
+        a.putOff = a.target;
+        a.putOffUntil = s.tick + HAUL.putOff;
+        dropTarget(a);
+        a.cd = ROLES[a.role].stride;
+        return;
+      }
       a.state = 'mining';
       a.cd = 5 + workTime(s, a.target);
       return;
     }
-    if (goTo(s, a, a.target) === 'none') dropTarget(a);
+    const went = goTo(s, a, a.target);
+    if (went === 'none') dropTarget(a);
+    // Where the colony may move, a hauler keeps count of the time it spends walking to find its next load: not time
+    // held up by others, nor time spent loading.
+    else if (went === 'moved' && a.nest && searching(a.nest)) a.nest.look += ROLES[a.role].stride;
     a.cd = ROLES[a.role].stride;
     return;
   }
+  // No deposit in mind: it is looking for ore, and that counts too.
+  if (a.nest && searching(a.nest)) a.nest.look += ROLES[a.role].stride;
   // A hauler keeping clear does not follow scent while it is near a deposit it is avoiding: the trail leads back there.
   if (cfgOf(s, a).comm === 'trails' && !nearShunned(s, a) && s.tick >= a.doubtUntil && followTrail(s, a)) {
     a.cd = ROLES[a.role].stride;
     return;
   }
   if (!a.onTrail) a.lead = null;
+  // Where the colony may move, a hauler searches only within its foraging range of home: past it, it turns back.
+  if (s.level.relocate && homeField(s).f[s.grid.idx(a.x, a.y)] > rangeOf(s, a)) {
+    goHome(s, a);
+    a.cd = ROLES[a.role].stride;
+    return;
+  }
   if (fleetOf(s, a).picture && cfgOf(s, a).board !== 'none' && !linked(s, a) && s.tick - a.synced > BOARD_CHECK && goHome(s, a) === 'moved') {
+    a.cd = ROLES[a.role].stride;
+    return;
+  }
+  if (a.nest && a.nest.explore >= 0) {
+    // Exploring: out along its own bearing, weaving a little; a new bearing when the way is shut.
+    const e = roll(s, a);
+    a.heading = e < 0.6 ? a.nest.exploreDir : (a.nest.exploreDir + (e < 0.8 ? 1 : 7)) % 8;
+    if (!wander(s, a, [0, 1, -1, 2, -2, 3, -3, 4])) a.nest.exploreDir = (roll(s, a) * 8) | 0;
     a.cd = ROLES[a.role].stride;
     return;
   }
@@ -3869,7 +4020,10 @@ function lifeAndDeath(s: Sim, f: Fleet) {
     const gene = f.cfg.evolve ? inherit(s, f) : undefined;
     // Where colonies breed guards, a newborn's role follows the alarm its haulers brought home, not the crew mix.
     const role = f.cfg.breed && !f.cfg.breed.frozen ? breedRole(s, f) : nextRole(s, f);
-    if (spawn(s, f, role, REACH.base, gene)) {
+    // Where the colony may move and grows without a cap, a crowd at base must not hold its births back: a newborn
+    // takes the nearest free cell out to twice the cells nestmates mill in.
+    const room = s.level.relocate ? 2 * s.level.relocate.near : REACH.base;
+    if (spawn(s, f, role, room, gene)) {
       f.store -= g.cost;
       f.born++;
     }
@@ -4700,6 +4854,843 @@ function actTrader(s: Sim, a: Agent) {
   roam();
 }
 
+// ---------------------------------------------------------------- a colony that may move (Relocation)
+
+/** Where candidate site `k` is, on a mission where the colony may move. */
+export const sitePoint = (s: Sim, k: number): Point => {
+  const [x, y] = s.level.relocate!.sites[k].at;
+  return { x, y };
+};
+
+/** Whether the site an agent believes is home is one its colony lives at now: one that was left behind is not. */
+export const homeActive = (s: Sim, a: Agent) => !a.nest || fleetOf(s, a).homes.includes(a.nest.home);
+
+/**
+ * How ready a hauler is to listen to scouts recruiting for another site, 0 to 1: a response threshold on how long it
+ * searches before a load (its own average, or the search it is on now, if that is longer), half ready at `Config.listen`
+ * seconds. Its own experience of the ground; nothing tells it how much ore is left.
+ */
+export function readiness(s: Sim, a: Agent): number {
+  const n = a.nest;
+  if (!n || a.role !== 'hauler') return 0;
+  const felt = Math.max(n.search, n.look / TPS);
+  const L = Math.max(1, cfgOf(s, a).listen ?? 20);
+  // A store well stocked, as it saw it unloading, damps its interest: a colony with food put by is slow to move.
+  const sated = s.level.relocate!.sated;
+  return (felt ** LISTEN_POWER / (felt ** LISTEN_POWER + L ** LISTEN_POWER)) * (sated / (sated + n.sawStore));
+}
+
+/** How sharply a hauler's readiness turns with its searches: half ready at the listen time, all but deaf at half of it, all ears at half again. */
+const LISTEN_POWER = 6;
+
+/** A scout recruiting at base for a site: which one, or -1. */
+export const recruitingFor = (a: Agent) => (a.nest && a.role === 'scout' && a.nest.phase === 'recruit' ? a.nest.site : -1);
+
+/** A new agent's view of home, on a mission where the colony may move: the colony's home it was born at. */
+function newNest(s: Sim, f: Fleet, role: Role): Agent['nest'] {
+  const R = s.level.relocate;
+  if (!R || (role !== 'hauler' && role !== 'scout')) return null;
+  const k = R.sites.length;
+  return {
+    home: f.homes[0] ?? 0, heard: 0, from: s.tick, search: 0, look: 0, sawStore: 0, willing: -1, until: -1, met: -1, metFor: new Array(k).fill(0), crowd: 0,
+    shuttle: -1, back: false, giving: false, rest: -1, ferry: false, ferryFor: -1, inside: -1, explore: -1, exploreDir: 0, transit: false,
+    // A scout starts by sampling home, so it has something to judge other sites against.
+    phase: role === 'scout' ? 'sample' : 'roam', site: f.homes[0] ?? 0, steps: 0, seen: 0, census: new Map(), wp: 0, wp0: 0, wpSteps: 0, cand: -1, until2: -1, hold: -1, settled: 0, patrol: -1, patrolSteps: 0,
+    worth: new Array(k).fill(-1), at: new Array(k).fill(-Infinity), told: new Array(k).fill(0),
+  };
+}
+
+/** Takes up news of where home is: a new home, the routes to it, and nothing of the vote it was part of. */
+function adopt(s: Sim, a: Agent, home: number, heard: number) {
+  // Resting inside, it comes out at once, where it is, and goes.
+  if (a.nest && a.nest.inside >= 0) a.nest.inside = s.tick;
+  // Digging, it stops at once: word of the move outweighs the load it was working for.
+  if (a.state === 'mining' && !a.carry) a.cd = Math.min(a.cd, 1);
+  const n = a.nest!;
+  // A hauler already willing to move here is one of those that committed to it: it carries the old nest's store over.
+  const carrier = a.role === 'hauler' && n.willing === home;
+  n.home = home;
+  // An agent taking up a new home in its own turn plans the rest of that turn toward it.
+  if (s.view === a.mind) s.home = sitePoint(s, home);
+  // An empty hauler forgets the deposit it was making for, and the one it last loaded from: they lay about the old home.
+  if (!a.carry) {
+    dropTarget(a);
+    a.mem = null;
+    a.lead = null;
+  }
+  n.ferry = carrier && fleetOf(s, a).caches.some((d) => d.amt > 0);
+  n.heard = heard;
+  a.mind.home = null;
+  n.willing = -1;
+  n.until = -1;
+  n.met = -1;
+  n.metFor.fill(0);
+  n.crowd = 0;
+  n.search = 0;
+  n.look = 0;
+  n.sawStore = 0;
+  n.from = -1;
+  n.told.fill(0);
+  // Its look at the new home was taken from the old one, less the cost of the move there: it forgets it, and weighs
+  // no other site against the new home until it has looked at it again.
+  n.worth[home] = -1;
+  n.at[home] = -Infinity;
+  n.cand = -1;
+  n.settled = s.tick;
+  n.patrol = -1;
+  // A hauler walks to the new home before its search begins again, at the new home's foraging range.
+  n.transit = a.role === 'hauler';
+  n.explore = -1;
+  if (a.role === 'scout') {
+    n.phase = 'sample';
+    n.site = home;
+    n.steps = 0;
+    n.seen = 0;
+  } else if (!a.carry) {
+    // An empty hauler drops what it was after near the old home, and makes for the new one.
+    dropTarget(a);
+    a.mem = null;
+    a.state = 'seek';
+  }
+}
+
+/** The colony's main home: where it builds new agents and keeps its store. */
+function setMain(s: Sim, f: Fleet) {
+  if (f.homes.length) f.base = sitePoint(s, f.homes[0]);
+}
+
+/**
+ * A hauler at base that has met enough willing nestmates commits to the move: the colony now lives at the new site (its
+ * store goes with it), and this hauler carries word of it, shuttling between the old nest and the new for a while so
+ * nobody is left behind. A hauler that never heard of a move made moments ago, and commits to another site, splits the
+ * colony: each half lives at its own site until the smaller rejoins the larger.
+ */
+function commit(s: Sim, a: Agent, to: number) {
+  const R = s.level.relocate!;
+  const f = fleetOf(s, a);
+  const n = a.nest!;
+  const from = n.home;
+  const stale = !f.homes.includes(from);
+  const split = stale && f.movedAt >= 0 && s.tick - f.movedAt <= R.split * TPS && !f.homes.includes(to);
+  if (stale && !split) return;
+  if (split) f.homes = [...f.homes, to].slice(-2);
+  else f.homes = f.homes.length > 1 ? [...f.homes.filter((h) => h !== from), to] : [to];
+  f.homes = [...new Set(f.homes)];
+  setMain(s, f);
+  f.movedAt = s.tick;
+  // The store does not move by itself: it stays at the old nest, for haulers to carry over a load at a time.
+  if (!split && f.store >= 1) {
+    const p = sitePoint(s, from);
+    const amt = Math.floor(f.store);
+    f.store -= amt;
+    addDeposit(s, { x: p.x, y: p.y, r: 1, amt, dropped: true, cache: true, rot: 0 });
+    f.caches.push(s.deposits[s.deposits.length - 1]);
+  }
+  adopt(s, a, to, s.tick);
+  n.shuttle = s.tick + R.shuttle * TPS;
+  n.site = from;
+  n.back = false;
+  const by = agentLabel(a);
+  // For the report only (no agent reads it): the ore within foraging range of each site, and who was willing for which.
+  const ore = R.sites.map((_, k) => {
+    const p = sitePoint(s, k);
+    let n = 0;
+    for (const d of s.deposits) if (!d.dropped && d.amt > 0 && Math.hypot(d.x - p.x, d.y - p.y) <= R.forage) n += d.amt;
+    return Math.round(n);
+  });
+  const willing = R.sites.map(() => 0);
+  for (const o of s.agents) if (!o.fleet && willingFor(s, o) >= 0) willing[willingFor(s, o)]++;
+  s.trace.moves.push({ t: s.tick, from, to, split, by, ore, willing });
+  const name = (k: number) => R.sites[k].name;
+  moment(s, 'moved', split ? `The colony split: part of it moved to ${name(to)}` : `The colony moved from ${name(from)} to ${name(to)}`);
+  note(s, by, `met enough willing nestmates at base: moving to ${name(to)}`, 'h', a.fleet);
+}
+
+/**
+ * A carrier (a hauler that had committed to the new home before it heard of the move) carries the store left at the old
+ * nest over, a load at a time, back and forth until the old nest is empty, as the ants that committed to a new nest carry
+ * their nestmates and brood to it. Everyone else just goes to the new home. Returns whether it used its turn.
+ */
+function ferry(s: Sim, a: Agent): boolean {
+  const n = a.nest!;
+  if (!n.ferry) return false;
+  const c = fleetOf(s, a).caches.find((d) => d.amt > 0);
+  if (!c || !homeActive(s, a)) {
+    n.ferry = false;
+    return false;
+  }
+  a.target = c;
+  a.state = 'seek';
+  if (inArea(a, c)) {
+    a.state = 'mining';
+    a.cd = 5;
+    return true;
+  }
+  if (goTo(s, a, c) === 'none') {
+    n.ferry = false;
+    dropTarget(a);
+  }
+  a.cd = ROLES[a.role].stride;
+  return true;
+}
+
+/**
+ * A carrier home with a load of the old store may enlist a nestmate it meets at base, one not carrying yet, to carry too:
+ * as ants carried to a new nest often turn carrier themselves, the carrying force grows while the move goes on.
+ */
+function enlist(s: Sim, a: Agent) {
+  const R = s.level.relocate!;
+  if (roll(s, a) >= R.enlist) return;
+  let best: Agent | null = null;
+  let bd = Infinity;
+  for (const o of s.agents) {
+    if (o === a || o.fleet !== a.fleet || o.role !== 'hauler' || !o.nest || o.nest.ferry || o.nest.home !== a.nest!.home) continue;
+    const d = Math.max(Math.abs(o.x - a.x), Math.abs(o.y - a.y));
+    if (d <= R.near && d < bd) {
+      bd = d;
+      best = o;
+    }
+  }
+  if (best) best.nest!.ferry = true;
+}
+
+/** Least ore a store left at an old nest loses a minute, however little is left. */
+const SPOIL_MIN = 5;
+
+/** Stores left at old nests spoil while they lie there, `Relocate.spoil` of what is left each minute; empty ones are forgotten. */
+function tendCaches(s: Sim) {
+  if (s.tick % TPS) return;
+  const R = s.level.relocate!;
+  for (const f of s.fleets) {
+    for (const d of f.caches) {
+      // A share of what is left, but never less than SPOIL_MIN a minute: left long enough, it is all gone.
+      d.rot = (d.rot ?? 0) + Math.max(d.amt * R.spoil, SPOIL_MIN) / 60;
+      const n = Math.min(d.amt, Math.floor(d.rot));
+      if (n > 0) {
+        d.amt -= n;
+        d.rot -= n;
+        f.spoilt = (f.spoilt ?? 0) + n;
+      }
+    }
+    f.caches = f.caches.filter((d) => d.amt > 0);
+  }
+}
+
+/** Points on a scout's loop about a site it samples. */
+const LOOP = 8;
+
+/** How strongly a hauler takes up recruiting it sees: each recruiter for a site adds to the chance, 1 - KEEP ** recruiters. */
+const KEEP = 0.6;
+
+/**
+ * A hauler at its home looks around: the scouts recruiting there, and the haulers it meets, and how many of those are
+ * willing to move to each site. It may become willing itself, the readier the longer it has had to search; and a
+ * willing hauler that has met enough nestmates willing for the same site commits to the move.
+ */
+function lookAtBase(s: Sim, a: Agent) {
+  const R = s.level.relocate!;
+  const n = a.nest!;
+  const c = cfgOf(s, a);
+  const b = baseOf(s, a);
+  const k = R.sites.length;
+  let met = 0;
+  let crowd = 1;
+  const metFor = new Array(k).fill(0);
+  const rec = new Array(k).fill(0);
+  for (const o of s.agents) {
+    if (o === a || o.fleet !== a.fleet || !o.nest || Math.max(Math.abs(o.x - b.x), Math.abs(o.y - b.y)) > R.near) continue;
+    if (o.nest.home === n.home) crowd++;
+    if (o.role === 'hauler') {
+      met++;
+      if (o.nest.willing >= 0) metFor[o.nest.willing]++;
+    } else {
+      const j = recruitingFor(o);
+      if (j >= 0 && o.nest.home === n.home) rec[j]++;
+    }
+  }
+  const w = 0.3;
+  if (n.met < 0) {
+    n.met = met;
+    for (let j = 0; j < k; j++) n.metFor[j] = metFor[j];
+  } else {
+    n.met += w * (met - n.met);
+    for (let j = 0; j < k; j++) n.metFor[j] += w * (metFor[j] - n.metFor[j]);
+  }
+  n.crowd = n.crowd ? n.crowd + w * (crowd - n.crowd) : crowd;
+  const ready = readiness(s, a);
+  // The recruiter it happens to heed: a site's chance in proportion to the scouts recruiting for it here, as a recruit
+  // follows whichever recruiter it meets. So sites gather support at the rate their scouts recruit, not winner take all.
+  let all = 0;
+  for (let j = 0; j < k; j++) if (j !== n.home) all += rec[j];
+  let best = -1;
+  let pick = roll(s, a) * all;
+  for (let j = 0; j < k; j++) {
+    if (j === n.home || !rec[j]) continue;
+    best = j;
+    if ((pick -= rec[j]) < 0) break;
+  }
+  // Won over, or won over again (which keeps it willing a while longer): the readier it is, and the more scouts recruit
+  // here, the likelier. A hauler that is no longer ready lets its willingness lapse.
+  if (best >= 0 && roll(s, a) < ready * (1 - KEEP ** all)) {
+    n.willing = best;
+    n.until = s.tick + R.willing * TPS;
+  }
+  if (n.willing >= 0 && (s.tick > n.until || n.willing === n.home)) n.willing = -1;
+  if (n.willing >= 0 && n.met >= 2 && n.metFor[n.willing] / n.met >= (c.quorum ?? 0.15)) {
+    const to = n.willing;
+    const share = n.metFor[to] / n.met;
+    const moves = s.trace.moves.length;
+    commit(s, a, to);
+    // The share the move was decided on, for the vote chart's next sample: the hauler's estimates reset with the move.
+    if (s.trace.moves.length > moves) {
+      const p = COMMITTED.get(s) ?? new Array(R.sites.length).fill(0);
+      p[to] = Math.max(p[to], share);
+      COMMITTED.set(s, p);
+    }
+  }
+}
+
+/** Shares that moves were decided on since the last sample, by site: the vote chart shows each at its move. */
+const COMMITTED = new WeakMap<Sim, number[]>();
+
+/**
+ * A scout's part in choosing a home. It samples sites it passes (home among them), walking about each and counting
+ * the ore it sees, and judges each by that, less for the walk from home. One that beats home by enough, it takes word
+ * of home, and recruits for at base a while: the longer the better the site looks, and less each time it goes back
+ * (the dance of a honeybee scout, or an ant's recruiting, wears off). Then it goes back to check the site again.
+ * A scout at base may follow a recruiter to the site it recruits for. Returns whether it used its turn.
+ */
+/**
+ * A scout that finds a site better than home lingers there before it takes word home: the poorer the site in itself,
+ * the longer, as house-hunting ant scouts are slower to start recruiting to a poorer site. A rich site's word gets home
+ * sooner, even from farther away; a sparse one's, later.
+ */
+function hesitate(s: Sim, n: NonNullable<Agent['nest']>, j: number) {
+  const R = s.level.relocate!;
+  n.hold = s.tick + Math.round(R.hesitate * (1 - quality(R, n.worth[j])) * TPS);
+}
+
+/** How good a site is in itself, 0 to 1, from what a scout reckons it worth: half way at `Relocate.quality`. */
+function quality(R: NonNullable<Sim['level']['relocate']>, worth: number): number {
+  return Math.max(0, worth) / (Math.max(0, worth) + R.quality);
+}
+
+/**
+ * A roaming scout patrols the ground about home: it walks to a point within its range, then picks another, going over
+ * ground it knows again and again. Its range starts near home and widens the longer it has lived there, so it finds
+ * nearby sites first and far ones only later, as house-hunting ant scouts do.
+ */
+function patrol(s: Sim, a: Agent) {
+  const R = s.level.relocate!;
+  const n = a.nest!;
+  const hf = homeField(s).f;
+  const range = R.scoutRange + (R.scoutWiden * (s.tick - n.settled)) / (60 * TPS);
+  const here = s.grid.idx(a.x, a.y);
+  const arrived = n.patrol >= 0 && Math.max(Math.abs(a.x - (n.patrol % s.grid.w)), Math.abs(a.y - ((n.patrol / s.grid.w) | 0))) <= 1;
+  if (n.patrol < 0 || arrived || n.patrolSteps > 400) {
+    n.patrol = -1;
+    n.patrolSteps = 0;
+    const b = baseOf(s, a);
+    for (let tries = 0; tries < 16 && n.patrol < 0; tries++) {
+      const ang = roll(s, a) * 2 * Math.PI;
+      const r = range * Math.sqrt(roll(s, a));
+      const x = Math.round(b.x + r * Math.cos(ang));
+      const y = Math.round(b.y + r * Math.sin(ang));
+      if (!s.grid.inBounds(x, y)) continue;
+      const i = s.grid.idx(x, y);
+      if (!s.rock[i] && hf[i] <= range && i !== here) n.patrol = i;
+    }
+    if (n.patrol < 0) {
+      goHome(s, a);
+      return;
+    }
+  }
+  n.patrolSteps++;
+  const goal = n.patrol;
+  if (travel(s, a, (force) => cellField(s, goal, force)) === 'none') n.patrol = -1;
+}
+
+function scoutNest(s: Sim, a: Agent): boolean {
+  const R = s.level.relocate!;
+  const n = a.nest!;
+  const dist = (k: number) => {
+    const p = sitePoint(s, k);
+    return Math.max(Math.abs(a.x - p.x), Math.abs(a.y - p.y));
+  };
+  if (n.phase === 'roam') {
+    for (let k = 0; k < R.sites.length; k++)
+      if (dist(k) <= vision(a) && s.tick - n.at[k] > R.stale * TPS) {
+        n.phase = 'sample';
+        n.site = k;
+        n.steps = 0;
+        n.seen = 0;
+        break;
+      }
+    // A scout at base that sees another recruiting may follow it: it goes to see that site for itself.
+    if (n.phase === 'roam' && atBase(s, a)) {
+      for (const o of s.agents) {
+        const j = o.fleet === a.fleet && o !== a ? recruitingFor(o) : -1;
+        if (j >= 0 && j !== n.home && s.tick - n.at[j] > R.stale * TPS && dist(j) > R.radius && roll(s, a) < 0.5) {
+          n.phase = 'sample';
+          n.site = j;
+          n.steps = 0;
+          n.seen = 0;
+          break;
+        }
+      }
+    }
+    // A scout long away comes back to look at home again.
+    if (n.phase === 'roam' && s.tick - n.at[n.home] > 3 * R.stale * TPS) {
+      n.phase = 'sample';
+      n.site = n.home;
+      n.steps = 0;
+      n.seen = 0;
+    }
+    if (n.phase === 'roam') {
+      patrol(s, a);
+      return true;
+    }
+  }
+  if (n.phase === 'sample') {
+    const p = sitePoint(s, n.site);
+    if (dist(n.site) > R.radius) {
+      // Back to a site it has seen before, it knows the way and hurries; to a new one, it goes at its patrolling pace.
+      if (n.at[n.site] > -Infinity) a.cd = R.scoutRush;
+      if (travel(s, a, (force) => cellField(s, s.grid.idx(p.x, p.y), force)) === 'none') n.phase = 'roam';
+      return true;
+    }
+    // It tallies each deposit it sees within foraging range of the site, once: how much ore a colony living there could
+    // reach, spread thin or close together alike. It walks a loop about the site to see all of it.
+    if (n.steps === 0) {
+      n.census.clear();
+      n.wp = 0;
+      n.wp0 = Math.atan2(a.y - p.y, a.x - p.x);
+      n.wpSteps = 0;
+    }
+    const vr = vision(a);
+    for (const d of s.deposits)
+      if (!d.dropped && Math.hypot(a.x - d.x, a.y - d.y) <= vr + d.r && Math.hypot(p.x - d.x, p.y - d.y) <= R.forage) n.census.set(d.id, d.amt);
+    n.steps++;
+    if (n.wp >= LOOP || n.steps >= R.sample) {
+      let ore = 0;
+      for (const v of n.census.values()) ore += v;
+      n.seen = ore;
+      const k = n.site;
+      const walk = k === n.home ? 0 : homeField(s).f[s.grid.idx(p.x, p.y)];
+      // Less what the move would cost: the farther, the more.
+      n.worth[k] = walk >= UNREACHED ? 0 : Math.max(0, ore - R.toll * walk);
+      n.at[k] = s.tick;
+      const home = n.worth[n.home];
+      const beats = (j: number) => j !== n.home && home >= 0 && n.worth[j] > home * R.margin && n.worth[j] > 0;
+      // Back from home with a site in mind: it recruits for it if it still beats home as home is now.
+      if (k === n.home && n.cand >= 0) {
+        const j = n.cand;
+        n.cand = -1;
+        if (beats(j)) {
+          n.site = j;
+          n.phase = 'report';
+          hesitate(s, n, j);
+          return true;
+        }
+        n.phase = 'roam';
+        return false;
+      }
+      if (beats(k) && s.tick - n.at[n.home] > R.stale * TPS) {
+        // A better site, against a look at home grown old: it looks at home again before it says so.
+        n.cand = k;
+        n.site = n.home;
+        n.phase = 'sample';
+        n.steps = 0;
+        return true;
+      }
+      if (beats(k)) hesitate(s, n, k);
+      n.phase = beats(k) ? 'report' : 'roam';
+      return n.phase === 'report';
+    }
+    // About the site, sampling: the next point of its loop, LOOP points evenly round at the site's radius.
+    const ang = n.wp0 + (2 * Math.PI * n.wp) / LOOP;
+    const qx = Math.max(1, Math.min(s.grid.w - 2, Math.round(p.x + R.radius * Math.cos(ang))));
+    const qy = Math.max(1, Math.min(s.grid.h - 2, Math.round(p.y + R.radius * Math.sin(ang))));
+    n.wpSteps++;
+    if (Math.max(Math.abs(a.x - qx), Math.abs(a.y - qy)) <= 1 || n.wpSteps > 12 ||
+        travel(s, a, (force) => cellField(s, s.grid.idx(qx, qy), force)) === 'none') {
+      n.wp++;
+      n.wpSteps = 0;
+    }
+    return true;
+  }
+  if (n.phase === 'report') {
+    // Lingering at the site, looking it over, before it takes word of it home.
+    if (s.tick < n.hold) return true;
+    if (!atBase(s, a)) {
+      // With news of a site, it races home.
+      a.cd = R.scoutRush;
+      goHome(s, a);
+      return true;
+    }
+    const k = n.site;
+    // No look at home since a move: nothing to weigh the site against yet.
+    if (n.worth[n.home] < 0) {
+      n.phase = 'roam';
+      return false;
+    }
+    const home = Math.max(0.01, n.worth[n.home]);
+    const better = n.worth[k] / home;
+    // How long it recruits goes by how good the site is in itself, not by how it compares with home (that only decides
+    // whether it recruits at all): a rich site, long; a sparse one, briefly. Less each time it tells of the same site.
+    const secs = R.most * quality(R, n.worth[k]) * R.fade ** n.told[k];
+    n.told[k]++;
+    if (secs < 3) {
+      n.phase = 'roam';
+      return false;
+    }
+    n.phase = 'recruit';
+    n.until2 = s.tick + Math.round(secs * TPS);
+    note(s, agentLabel(a), `recruiting at base for ${R.sites[k].name}: it looks ${better >= 10 ? 'many' : better.toFixed(1)} times as rich as home`, 's', a.fleet);
+    return true;
+  }
+  // Recruiting: about base until it wears off, then back to the site to see it again.
+  if (s.tick >= n.until2) {
+    n.phase = 'sample';
+    n.steps = 0;
+    n.seen = 0;
+    return false;
+  }
+  if (!atBase(s, a)) {
+    a.cd = R.scoutRush;
+    goHome(s, a);
+  } else {
+    const b = baseOf(s, a);
+    const order = [0, 1, -1, 2, -2, 3, -3, 4];
+    a.heading = (roll(s, a) * 8) | 0;
+    for (const t of order) {
+      const h = (a.heading + t + 8) % 8;
+      const [dx, dy] = DIRS[h];
+      if (Math.max(Math.abs(a.x + dx - b.x), Math.abs(a.y + dy - b.y)) > REACH.base) continue;
+      if (tryMove(s, a, dx, dy).ok) {
+        a.heading = h;
+        break;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * An empty hauler that has searched `Relocate.giveUp` seconds without a load gives up and goes home, as an ant
+ * forager back from a fruitless trip: the search counts in its account, and at home it looks around (lookAtBase)
+ * before it sets out again.
+ */
+function giveUp(s: Sim, a: Agent): boolean {
+  const R = s.level.relocate!;
+  const n = a.nest!;
+  if (!n.giving) {
+    if (n.look < R.giveUp * TPS || (a.target && a.state === 'mining')) return false;
+    const dt = n.look / TPS;
+    n.search = n.search ? n.search + 0.35 * (dt - n.search) : dt;
+    n.giving = true;
+    dropTarget(a);
+  }
+  if (atBase(s, a)) {
+    n.giving = false;
+    n.from = s.tick;
+    n.look = 0;
+    const was = n.home;
+    if (homeActive(s, a)) {
+      lookAtBase(s, a);
+      // Back from a fruitless search, and not just committed to a move: it rests inside a while.
+      if (n.home === was && n.shuttle < 0) goInside(s, a);
+    }
+    a.cd = 2;
+    return true;
+  }
+  goHome(s, a);
+  a.cd = ROLES[a.role].stride;
+  return true;
+}
+
+/**
+ * A hauler back from a fruitless search goes inside the nest and rests there, off the map, as unsuccessful ant foragers
+ * stay in the nest while successful ones keep going out. It still belongs to the colony: it eats, ages, and is among the
+ * nestmates the vote is counted at base, and the signal to move reaches it there.
+ */
+function goInside(s: Sim, a: Agent) {
+  const R = s.level.relocate!;
+  const n = a.nest!;
+  const i = s.grid.idx(a.x, a.y);
+  if (s.occ[i] === a.id) s.occ[i] = 0;
+  const b = sitePoint(s, n.home);
+  a.x = b.x;
+  a.y = b.y;
+  a.blocked = 0;
+  a.yielding = null;
+  a.detour = null;
+  dropTarget(a);
+  n.inside = s.tick + Math.round(R.rest * TPS * (0.5 + roll(s, a)));
+}
+
+/** A hauler resting inside the nest: it waits out its rest, then comes out to the nearest free cell about the nest and looks around. */
+function restInside(s: Sim, a: Agent) {
+  const R = s.level.relocate!;
+  const n = a.nest!;
+  if (s.tick < n.inside) {
+    a.cd = TPS;
+    return;
+  }
+  const { grid } = s;
+  const open = (x: number, y: number) => grid.inBounds(x, y) && !s.rock[grid.idx(x, y)] && !s.occ[grid.idx(x, y)];
+  let at = -1;
+  for (let r = 0; r <= 2 * R.near && at < 0; r++) {
+    const ring: number[] = [];
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++)
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === r && open(a.x + dx, a.y + dy)) ring.push(grid.idx(a.x + dx, a.y + dy));
+    if (ring.length) at = ring[(roll(s, a) * ring.length) | 0];
+  }
+  if (at < 0) {
+    a.cd = 2 * TPS;
+    return;
+  }
+  a.x = a.rx = at % grid.w;
+  a.y = a.ry = (at / grid.w) | 0;
+  s.occ[at] = a.id;
+  n.inside = -1;
+  n.from = s.tick;
+  a.state = 'seek';
+  a.cd = 1;
+  reveal(s, a);
+  if (homeActive(s, a)) lookAtBase(s, a);
+}
+
+/** Steps for a hauler that committed to a move: between the new home and the old, until its shuttling is done. */
+function shuttle(s: Sim, a: Agent): boolean {
+  const n = a.nest!;
+  if (n.shuttle < 0) return false;
+  if (s.tick >= n.shuttle) {
+    n.shuttle = -1;
+    return false;
+  }
+  if (a.carry) return false;
+  if (!n.back) {
+    if (atBase(s, a)) n.back = true;
+    else goHome(s, a);
+  } else {
+    const p = sitePoint(s, n.site);
+    if (Math.max(Math.abs(a.x - p.x), Math.abs(a.y - p.y)) <= REACH.base) {
+      // At the old nest it meets everyone still milling about there, and each takes up the new home. A visit that
+      // finds nobody left ends its shuttling: there is no one left to fetch.
+      const R = s.level.relocate!;
+      let met = 0;
+      for (const o of s.agents)
+        if (o !== a && o.fleet === a.fleet && o.nest && o.nest.home === n.site && Math.max(Math.abs(o.x - p.x), Math.abs(o.y - p.y)) <= R.near) {
+          adopt(s, o, n.home, s.tick);
+          met++;
+        }
+      if (!met) {
+        n.shuttle = -1;
+        return false;
+      }
+      n.back = false;
+    }
+    else if (travel(s, a, (force) => cellField(s, s.grid.idx(p.x, p.y), force)) === 'none') n.back = false;
+  }
+  a.cd = ROLES[a.role].stride;
+  return true;
+}
+
+/** A hauler whose home was left behind waits about it, load and all, until someone tells it where the colony went. */
+function strayAtOldHome(s: Sim, a: Agent) {
+  const b = baseOf(s, a);
+  if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) > REACH.base + 1) goHome(s, a);
+  else {
+    a.heading = (roll(s, a) * 8) | 0;
+    wander(s, a, [0, 1, -1, 2, -2]);
+  }
+  a.cd = a.carry ? ROLES[a.role].loadedStride : ROLES[a.role].stride;
+}
+
+/** Where the colony may move: whether the nestmates already digging at this deposit are as many as the ore left in it. */
+function crowdedDig(s: Sim, a: Agent, d: Deposit): boolean {
+  if (!a.nest || d.dropped || d.cache) return false;
+  let n = 0;
+  for (const o of s.agents) if (o !== a && o.fleet === a.fleet && o.state === 'mining' && o.target === d && ++n >= d.amt) return true;
+  return false;
+}
+
+/** Whether a deposit lies within a hauler's foraging range of its home, by its own route. Always, where the colony cannot move. */
+function inRange(s: Sim, a: Agent, d: Deposit): boolean {
+  if (!s.level.relocate) return true;
+  const f = homeField(s).f[s.grid.idx(d.x, d.y)];
+  // Exploring, only ore beyond the farthest foraging range draws it.
+  if (a.nest && a.nest.explore >= 0) return f > s.level.relocate.reach && f < UNREACHED;
+  return f <= rangeOf(s, a);
+}
+
+/** A hauler's search clock runs only while it searches about its home: not in transit to a new home, nor exploring. */
+function searching(n: NonNullable<Agent['nest']>): boolean {
+  return n.explore === -1 && !n.transit;
+}
+
+const EXPLORING = new WeakMap<Sim, { t: number; n: number; of: number }>();
+/** How many of the colony's haulers are out exploring this tick, and of how many. */
+function exploring(s: Sim) {
+  let c = EXPLORING.get(s);
+  if (!c || c.t !== s.tick) {
+    c = { t: s.tick, n: 0, of: 0 };
+    for (const a of s.agents)
+      if (a.role === 'hauler' && !a.fleet && a.nest) {
+        c.of++;
+        if (a.nest.explore !== -1) c.n++;
+      }
+    EXPLORING.set(s, c);
+  }
+  return c;
+}
+
+/**
+ * Haulers away from the ground about home. One walking to a new home starts its search again once inside the new home's
+ * foraging range. And a few at a time, up to the share the player sets, set out from base to explore beyond foraging
+ * range, as a few ant foragers search far afield on their own: along a bearing of their own a while, for ore farther
+ * out. One that finds it brings a load home; one that does not turns back, and the walk home is no search.
+ */
+function afield(s: Sim, a: Agent) {
+  const R = s.level.relocate;
+  const n = a.nest!;
+  if (!R || a.role !== 'hauler') return;
+  const out = homeField(s).f[s.grid.idx(a.x, a.y)];
+  if (n.transit && out <= R.forage) {
+    n.transit = false;
+    n.look = 0;
+  }
+  if (n.explore >= 0) {
+    if (s.tick >= n.explore && !a.target) n.explore = -2;
+    return;
+  }
+  if (n.explore === -2) {
+    if (out <= rangeOf(s, a)) {
+      n.explore = -1;
+      n.look = 0;
+    }
+    return;
+  }
+  const share = cfgOf(s, a).explore ?? 0.03;
+  if (share <= 0 || n.transit || n.giving || n.ferry || n.shuttle >= 0 || !atBase(s, a) || !homeActive(s, a)) return;
+  const c = exploring(s);
+  if (c.n + 1 > share * c.of || roll(s, a) >= 0.3) return;
+  c.n++;
+  n.explore = s.tick + Math.round(R.exploreFor * TPS * (0.5 + roll(s, a)));
+  n.exploreDir = (roll(s, a) * 8) | 0;
+  n.look = 0;
+  dropTarget(a);
+  a.mem = null;
+}
+
+/**
+ * How far from home, by its own route, a hauler forages now: `Relocate.forage` at first, widening toward `Relocate.reach`
+ * as its own searches lengthen, the one it is on included. As the ore near home runs out, the colony fans out farther.
+ */
+function rangeOf(s: Sim, a: Agent): number {
+  const R = s.level.relocate!;
+  const n = a.nest;
+  if (!n) return R.forage;
+  if (n.explore >= 0) return 1e6;
+  const felt = Math.max(n.search, n.look / TPS);
+  return R.forage + (R.reach - R.forage) * Math.min(1, felt / R.widen);
+}
+
+/**
+ * Word of where home is passes from agent to agent, within `Relocate.signal` cells: one whose home was left behind
+ * takes up the home of anyone it meets who lives where the colony lives now. While the colony is split, an agent of
+ * the half with fewer nestmates at home takes up the other half's home when it meets one of them: each judges its
+ * own half by the nestmates it meets there.
+ */
+function spreadHome(s: Sim) {
+  const R = s.level.relocate;
+  if (!R) return;
+  for (const f of s.fleets) {
+    if (f.movedAt < 0) continue;
+    const mine = s.agents.filter((a) => a.fleet === f.id && a.nest);
+    const split = f.homes.length > 1;
+    const lost = mine.filter((a) => !f.homes.includes(a.nest!.home));
+    if (!lost.length && !split) continue;
+    for (const a of mine) {
+      if (!f.homes.includes(a.nest!.home)) continue;
+      for (const b of split ? mine : lost) {
+        if (b === a || b.nest!.home === a.nest!.home || Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) > R.signal) continue;
+        const bLost = !f.homes.includes(b.nest!.home);
+        if (bLost || (split && a.nest!.crowd > b.nest!.crowd + 1)) adopt(s, b, a.nest!.home, s.tick);
+      }
+    }
+    // A home nobody believes in any more is no home of the colony's.
+    if (split) {
+      const live = f.homes.filter((h) => mine.some((a) => a.nest!.home === h));
+      if (live.length && live.length < f.homes.length) {
+        f.homes = live;
+        setMain(s, f);
+      }
+    }
+  }
+}
+
+/**
+ * The site a hauler is willing to move to, for the record only, or -1. A hauler lets its willingness lapse only when it
+ * next weighs the scouts at base, so one out in the field may still hold a willingness that has run out: the record
+ * counts it no longer.
+ */
+const willingFor = (s: Sim, a: Agent) => (a.nest && a.nest.willing >= 0 && s.tick <= a.nest.until ? a.nest.willing : -1);
+
+/** Missions where the colony may move, for the record only: the vote by site, and the colony's homes (Trace.relocSeries). */
+function sampleReloc(s: Sim, k: number) {
+  const R = s.level.relocate;
+  if (!R) return;
+  const n = R.sites.length;
+  const willing = new Array(n).fill(0);
+  const recruit = new Array(n).fill(0);
+  const willingHome = new Array(n).fill(0);
+  let haulers = 0;
+  let interest = 0;
+  let atHome = 0;
+  const felt: number[] = [];
+  for (const a of s.agents) {
+    if (a.fleet || !a.nest) continue;
+    if (a.role === 'hauler') {
+      haulers++;
+      // Out exploring, it is not searching about home: the chart leaves it out until it is back.
+      if (a.nest.explore === -1) felt.push(Math.max(a.nest.search, a.nest.look / TPS));
+      const w = willingFor(s, a);
+      if (w >= 0) willing[w]++;
+      const b = sitePoint(s, a.nest.home);
+      // The haulers at home: those the vote is counted among, and whose readiness the chart shows beside it.
+      if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= R.near) {
+        atHome++;
+        interest += readiness(s, a);
+        if (w >= 0) willingHome[w]++;
+      }
+    } else if (recruitingFor(a) >= 0) recruit[recruitingFor(a)]++;
+  }
+  felt.sort((p, q) => p - q);
+  const at = (p: number) => (felt.length ? felt[Math.min(felt.length - 1, Math.floor(p * felt.length))] : 0);
+  // What the willing haulers sense, by site: each its own estimate, from the haulers it has met at base.
+  const est: number[][] = R.sites.map(() => []);
+  for (const a of s.agents) {
+    const m = a.nest;
+    if (a.fleet || a.role !== 'hauler' || !m || willingFor(s, a) < 0 || m.met < 2) continue;
+    est[m.willing].push(m.metFor[m.willing] / m.met);
+  }
+  const done = COMMITTED.get(s);
+  COMMITTED.delete(s);
+  const sensed = est.map((e, j) => Math.max(done?.[j] ?? 0, ...e, 0));
+  const sensedMid = est.map((e, j) => {
+    if (!e.length) return done?.[j] ?? 0;
+    e.sort((p, q) => p - q);
+    return e[Math.floor((e.length - 1) / 2)];
+  });
+  s.trace.relocSeries[k] = {
+    willing, recruit, atHome, willingHome, haulers, interest: atHome ? interest / atHome : 0, homes: [...player(s).homes],
+    search: at(0.5), searchLong: at(0.9), sensed, sensedMid,
+  };
+}
+
 /** Living agents of the player's fleet, beacons apart: the colony's size. */
 export const population = (s: Sim) => s.agents.filter((a) => !a.fleet && a.role !== 'beacon').length;
 
@@ -4778,11 +5769,16 @@ export function step(s: Sim) {
     // Time left over from a fractional wait carries into the next, so an agent's average speed is exact.
     const over = a.cd;
     a.cd = 0;
+    // A hauler resting inside the nest is off the map: it only waits to come out.
+    if (a.nest && a.nest.inside >= 0) {
+      restInside(s, a);
+      continue;
+    }
     // An agent looks first, then plans everything this turn on its own map alone.
     senseMind(s, a);
     if (contested) senseRivals(s, a);
     if (fleetOf(s, a).picture && cfgOf(s, a).board !== 'none' && atBase(s, a)) syncBoard(s, a);
-    s.home = fleetOf(s, a).base;
+    s.home = baseOf(s, a);
     s.view = a.mind;
     // A yielding worker still weighs switching task; if it turns to digging, that ends the retreat.
     const decided = a.worker && !!a.yielding;
@@ -4805,6 +5801,10 @@ export function step(s: Sim) {
   }
   if (s.level.lure) s.trace.lureTicks += astray(s);
   if (s.level.camo) watchEvasions(s);
+  if (s.level.relocate) {
+    spreadHome(s);
+    tendCaches(s);
+  }
   if (stuck >= 2 && s.peakStuck < 2) moment(s, 'deadlock', `${stuck} agents stuck facing each other`);
   s.stuck = stuck;
   s.peakStuck = Math.max(s.peakStuck, stuck);
@@ -4823,6 +5823,7 @@ export function step(s: Sim) {
     if (s.level.route) sampleRoute(s);
     sampleMimicry(s, k);
     sampleTrade(s, k);
+    sampleReloc(s, k);
     if (s.level.camo) {
       s.trace.caughtHidden[k] = s.trace.caught.hidden;
       s.trace.caughtShown[k] = s.trace.caught.shown;
@@ -5093,10 +6094,80 @@ function growthObservations(s: Sim): string[] {
   return out;
 }
 
+/** What a Relocation run shows: how the colony decided, and what to watch for. */
+function relocObservations(s: Sim): string[] {
+  const R = s.level.relocate!;
+  const c = player(s).cfg;
+  const q = c.quorum ?? 0.15;
+  const listen = c.listen ?? 20;
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const clock = (t: number) => { const v = Math.round(t / TPS); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
+  const name = (k: number) => R.sites[k].name;
+  const popAt = (t: number) => {
+    const g = s.trace.growth[Math.min(s.trace.growth.length - 1, Math.round(t / TRACE_EVERY))];
+    return g ? Object.values(g.pop).reduce((n, v) => n + (v ?? 0), 0) : 0;
+  };
+  const apart = (j: number, k: number) => {
+    const [ax, ay] = R.sites[j].at, [bx, by] = R.sites[k].at;
+    return Math.max(Math.abs(ax - bx), Math.abs(ay - by));
+  };
+  const m = s.trace.moves;
+  const pop = population(s);
+  const out: string[] = [];
+  if (pop === 0)
+    out.push(m.length
+      ? `The colony died out, ${m.length} move${m.length === 1 ? '' : 's'} in.`
+      : `The colony died out without moving. Its haulers' searches lengthened, but willingness for no site reached ${pct(q)} of the haulers they met before the colony starved. Try a lower threshold, or a shorter listen time.`);
+  else out.push(`The colony moved ${m.length} time${m.length === 1 ? '' : 's'} and ended with ${pop} agents.`);
+  // A near site chosen while a richer one farther off also had willing haulers: the cost of deciding on early news.
+  const hasty = m.flatMap((x) => {
+    if (!x.ore || !x.willing || x.split) return [];
+    let best = -1;
+    x.willing.forEach((w, j) => {
+      // A real contest: the richer site had at least half as many willing haulers as the one chosen.
+      if (j === x.to || j === x.from || w < Math.max(1, x.willing![x.to] / 2) || x.ore![j] < 1.5 * x.ore![x.to] || apart(x.from, j) <= apart(x.from, x.to)) return;
+      if (best < 0 || x.ore![j] > x.ore![best]) best = j;
+    });
+    return best < 0 ? [] : [{ x, j: best }];
+  });
+  if (hasty.length) {
+    const { x, j } = hasty[hasty.length - 1];
+    const more = hasty.length > 1 ? ` It happened ${hasty.length} times this run; this is the last.` : '';
+    out.push(`At ${clock(x.t)} the colony moved to ${name(x.to)}, the nearer site, with ${x.ore![x.to]} ore about it, while ${name(j)}, farther off with ${x.ore![j]}, had willing haulers too. News of a near site comes home first, so it can gather enough willing haulers before word of a richer one spreads.${more}`);
+  }
+  // Since its last move the colony shrank by half or more, its haulers ready to listen, and no site won.
+  const lastAt = m.length ? m[m.length - 1].t : 0;
+  const before = popAt(lastAt);
+  const tail = s.trace.relocSeries.filter((r, k) => r && k * TRACE_EVERY >= lastAt + 120 * TPS);
+  const ready = tail.length > 0 && tail.filter((r) => r.search > listen).length >= tail.length / 2;
+  if (pop > 0 && before >= 20 && pop <= before / 2 && ready && s.tick - lastAt >= 4 * 60 * TPS)
+    out.push(`Since ${m.length ? `moving to ${name(m[m.length - 1].to)} at ${clock(lastAt)}` : 'the start'}, the colony shrank from ${before} to ${pop}. Its haulers mostly searched longer than the listen time, ready to move, yet no site reached ${pct(q)}. A smaller colony has fewer scouts recruiting and fewer nestmates to meet at base, so agreement builds more slowly just when a move matters most.`);
+  // A circuit: in the last ten minutes the colony came back to sites it had left, and the ore in the ground did not run down.
+  const since = s.tick - 10 * 60 * TPS;
+  const recent = m.filter((x) => x.t >= since && !x.split);
+  const ground = s.trace.growth.filter((g, k) => g && k * TRACE_EVERY >= since).map((g) => g.ground);
+  const lo = Math.min(...ground), hi = Math.max(...ground);
+  const visits = new Map<number, number[]>();
+  for (const x of m) if (!x.split) (visits.get(x.to) ?? visits.set(x.to, []).get(x.to)!).push(x.t);
+  const gaps: number[] = [];
+  for (const ts of visits.values()) for (let i = 1; i < ts.length; i++) if (ts[i] >= since) gaps.push(ts[i] - ts[i - 1]);
+  // Steady: it swings as each site is grazed and grows back, but ends the stretch about where it began.
+  if (pop > 0 && recent.length >= 3 && gaps.length >= 2 && ground.length > 1 && lo >= 0.6 * hi && ground[ground.length - 1] >= 0.85 * ground[0]) {
+    const ring = [...new Set(recent.map((x) => x.to))].map(name);
+    const list = ring.length > 1 ? `${ring.slice(0, -1).join(', ')} and ${ring[ring.length - 1]}` : ring[0];
+    const back = Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length / TPS / 60);
+    out.push(`Over the last ten minutes the colony went round a circuit of ${list}, coming back to each every ${back} minutes or so, while the ore in the ground held between ${Math.round(lo)} and ${Math.round(hi)}. Moving on before a site is stripped gives it time to grow back: nobody planned the circuit, yet the colony grazed in step with the ground.`);
+  }
+  out.push('Watch for a near site winning over a richer one farther off. Word of a near site comes home sooner, so a low threshold can settle on it before news of the richer site spreads; the more agreement a hauler waits for, the more time that news has, and the longer the colony stays on ground that is running out.');
+  out.push('Watch the vote chart against the search chart: a move comes when searches pass the listen time and, at about the same time, willingness for one site reaches the threshold. Shorten the listen time and the colony starts to decide sooner; raise the threshold and it needs more of the colony to agree.');
+  return out;
+}
+
 /** What an experiment run suggests trying next. Not hints toward a win: there is none. */
 function observations(s: Sim): string[] {
   if (player(s).cfg.breed) return raceObservations(s);
   if (player(s).cfg.evolve && s.fleets.length === 1) return evolutionObservations(s);
+  if (s.level.relocate) return relocObservations(s);
   if (s.level.growth && s.fleets.length === 1) return growthObservations(s);
   if (s.level.lure) return lureObservations(s);
   if (s.level.camo) return camoObservations(s);
@@ -5198,8 +6269,9 @@ export function minedOut(s: Sim): boolean {
 }
 
 /** Run until the mission ends. Used by replays, tests and balance scripts. */
-export function runToEnd(s: Sim) {
-  while (!s.over) step(s);
+/** Plays a run to its end, or until `stop` says it may end early (a run made only to read one thing off it). */
+export function runToEnd(s: Sim, stop?: (s: Sim) => boolean) {
+  while (!s.over && !stop?.(s)) step(s);
   return s;
 }
 

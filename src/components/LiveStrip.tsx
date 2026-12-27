@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ACTIVITY_LABEL } from '../sim';
 import type { Sim } from '../sim';
-import { ACTIVITY_SLOT, ActivityTimeline, FleetOre, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, MimicLoads, MimicPop, MimicTrust, TradeGiven, TradeGoods, TradePop, RoleTimeline, ShareChart, CamoChart, HuntChart, TypeMix, TypeYield } from './Dynamics';
+import { ACTIVITY_SLOT, ActivityTimeline, FleetOre, FlowChart, GrowthChart, GuardRace, HAULER_KEYS, LureChart, MimicLoads, MimicPop, MimicTrust, RelocSearch, RelocVote, TradeGiven, TradeGoods, TradePop, RoleTimeline, ShareChart, CamoChart, HuntChart, TypeMix, TypeYield } from './Dynamics';
 
 /** The charts that carry a mission's lesson, as the run goes, each under its heading. */
 function chartsFor(sim: Sim): ReactNode {
@@ -48,6 +48,17 @@ function chartsFor(sim: Sim): ReactNode {
       <>
         <h3>The canyon: rubble in, rubble out</h3>
         <FlowChart sim={sim} compact />
+      </>
+    );
+  if (level.relocate)
+    return (
+      <>
+        <h3>The vote: haulers willing to move, by site</h3>
+        <RelocVote sim={sim} compact />
+        <h3>Haulers' search for ore, in seconds</h3>
+        <RelocSearch sim={sim} compact />
+        <h3>The colony and its ore</h3>
+        <GrowthChart sim={sim} compact />
       </>
     );
   if (level.trade)
