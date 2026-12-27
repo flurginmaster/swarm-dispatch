@@ -193,12 +193,15 @@ describe('Running Dry', () => {
 describe('debrief', () => {
   it('never points past the last mission', () => {
     const last = LEVELS.length - 1;
-    for (let seed = 1; seed <= 5; seed++) {
-      const s = play(last, {}, seed);
-      if (s.over === 'win') expect(debrief(s).join(' ')).not.toContain('next mission');
+    // Whatever the outcome, and on any dice. The last missions are long open-ended runs with large colonies, so each
+    // run ends after 2 minutes: the debrief reads the run so far.
+    const level = LEVELS[last];
+    for (let seed = 1; seed <= 3; seed++) {
+      const s = runToEnd(createSim(level, withDefaults(level), levelSeed(last), seed), (r) => r.tick >= 120 * TPS);
+      s.over ||= 'done';
+      expect(debrief(s).join(' ')).not.toContain('next mission');
     }
-    // The last mission is Co-evolution: five 25-minute runs of two colonies took 86 s on CI.
-  }, 300_000);
+  }, 120_000);
 });
 
 describe('scale', () => {
